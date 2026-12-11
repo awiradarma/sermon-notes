@@ -3,7 +3,7 @@ import { db } from './firebase';
 import { 
   collection, doc, setDoc, getDoc, updateDoc, deleteDoc, 
   query, where, orderBy, onSnapshot, serverTimestamp, 
-  Timestamp
+  Timestamp, increment
 } from 'firebase/firestore';
 import { useAuth } from '../components/auth/AuthProvider';
 import type { Note, UserProfile } from './types';
@@ -49,9 +49,9 @@ export function usePublicNotes() {
     return unsubscribe;
   }, []);
 
-  const likeNote = useCallback(async (docId: string, currentHearts: number) => {
+  const likeNote = useCallback(async (docId: string) => {
     const ref = doc(db, 'notes', docId);
-    await updateDoc(ref, { heartCount: currentHearts + 1 });
+    await updateDoc(ref, { heartCount: increment(1) });
   }, []);
 
   return { publicNotes, loading, likeNote };

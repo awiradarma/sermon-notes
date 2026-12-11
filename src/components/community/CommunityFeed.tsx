@@ -4,6 +4,7 @@ import { fetchBibleText } from '../../lib/bibleApi';
 import type { Note } from '../../lib/types';
 import { Calendar, User, Heart, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { getGroupTheme } from '../../lib/theme';
+import { sanitizeHtml } from '../../lib/sanitize';
 
 export function CommunityFeed() {
   const { publicNotes, loading, likeNote } = usePublicNotes();
@@ -78,10 +79,10 @@ export function CommunityFeed() {
     setCollapsedGroups(newSet);
   };
 
-  const handleLike = (noteId: string, currentHearts: number) => {
+  const handleLike = (noteId: string) => {
     if (likedLocal[noteId]) return; // disable double liking for now in UI
     setLikedLocal(p => ({ ...p, [noteId]: true }));
-    likeNote(noteId, currentHearts).catch(console.error);
+    likeNote(noteId).catch(console.error);
   };
 
   if (loading) {
@@ -114,7 +115,7 @@ export function CommunityFeed() {
         >
           <div 
             className="prose dark:prose-invert prose-sm line-clamp-4 text-muted-foreground my-2 group-hover:text-foreground transition-colors" 
-            dangerouslySetInnerHTML={{ __html: note.content || '' }} 
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }} 
           />
           <p className="text-primary text-xs font-bold mt-1 opacity-0 group-hover:opacity-100 transition-opacity">Read Full Note &rarr;</p>
         </div>
@@ -127,7 +128,7 @@ export function CommunityFeed() {
 
           <div className="flex items-center gap-3">
             <button 
-              onClick={() => handleLike(note.docId!, note.heartCount)}
+              onClick={() => handleLike(note.docId!)}
               disabled={isLiked}
               className={`flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-full transition-colors ${
                 isLiked ? 'text-destructive bg-destructive/10 cursor-not-allowed' : 'text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer'
@@ -232,14 +233,14 @@ export function CommunityFeed() {
                     {isVersesCollapsed ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronUp className="w-4 h-4 text-muted-foreground" />}
                   </button>
                   {!isVersesCollapsed && (
-                    <div className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-64 overflow-y-auto" dangerouslySetInnerHTML={{ __html: fetchedVerses }} />
+                    <div className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-64 overflow-y-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }} />
                   )}
                 </div>
               )}
 
               <div 
                 className="prose dark:prose-invert prose-blue max-w-none" 
-                dangerouslySetInnerHTML={{ __html: viewingNote.content || '' }} 
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(viewingNote.content) }} 
               />
             </div>
           </div>

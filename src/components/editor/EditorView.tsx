@@ -4,11 +4,12 @@ import { useNotes, fetchUserProfile } from '../../lib/hooks';
 import { fetchBibleText } from '../../lib/bibleApi';
 import { TipTapEditor } from './TipTapEditor';
 import { BIBLE_BOOKS } from '../../lib/bibleBooks';
+import { sanitizeHtml } from '../../lib/sanitize';
 import { Save, Calendar, User, Book as BookIcon, Hash, FolderOpen, ChevronUp, ChevronDown, Trash2, RefreshCw } from 'lucide-react';
 
 export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existingNoteId?: string, onSaved?: () => void, onNoteCreated?: (id: string) => void }) {
   const { user } = useAuth();
-  const { addNote, removeNote, notes, generateNoteId } = useNotes();
+  const { addNote, updateNote, removeNote, notes, generateNoteId } = useNotes();
   const [loading, setLoading] = useState(!!existingNoteId);
   const [knownPreachers, setKnownPreachers] = useState<string[]>([]);
   const [knownTags, setKnownTags] = useState<string[]>([]);
@@ -127,6 +128,7 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
   };
 
   useEffect(() => {
+    if (loading) return;
     const versesArr = versesText.split(',').map(v => v.trim()).filter(Boolean);
     if (versesArr.length === 0) {
       setFetchedVerses(null);
@@ -145,7 +147,7 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
       });
     }, 1000);
     return () => clearTimeout(timer);
-  }, [versesText, scriptureRefLoaded]);
+  }, [versesText, scriptureRefLoaded, loading]);
 
   // Scroll handler for distraction free
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -175,12 +177,16 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
         imageUrls: [] // Required by schema
       };
 
-      // Always explicitly save using local determinisic ID
-      addNote(payload, state.localNoteId).then(ref => {
-        if (!existingNoteId && onNoteCreated) onNoteCreated(ref.id);
-      }).catch(console.error);
+      // Update existing notes without overwriting heartCount; create new notes with local deterministic ID
+      if (existingNoteId) {
+        updateNote(existingNoteId, payload).catch(console.error);
+      } else {
+        addNote(payload, state.localNoteId).then(ref => {
+          if (onNoteCreated) onNoteCreated(ref.id);
+        }).catch(console.error);
+      }
     };
-  }, [addNote, existingNoteId, onNoteCreated]);
+  }, [addNote, updateNote, existingNoteId, onNoteCreated]);
 
   const handleDelete = async () => {
     if (!existingNoteId) return;
@@ -211,11 +217,12 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
         imageUrls: [] 
       };
 
-      if (!existingNoteId) {
+      if (existingNoteId) {
+        await updateNote(existingNoteId, noteData);
+      } else {
         if (onNoteCreated) onNoteCreated(localNoteId);
+        await addNote(noteData, localNoteId);
       }
-      
-      await addNote(noteData, localNoteId);
       
       if (onSaved) onSaved();
       isDirty.current = false;
@@ -398,7 +405,7 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
               {isVersesCollapsed ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronUp className="w-4 h-4 text-muted-foreground" />}
             </button>
             {!isVersesCollapsed && (
-              <div className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto" dangerouslySetInnerHTML={{ __html: fetchedVerses }} />
+              <div className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }} />
             )}
           </div>
         )}

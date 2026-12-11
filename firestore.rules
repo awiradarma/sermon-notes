@@ -1,0 +1,58 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidNoteShape(data) {
+      return data.title is string
+        && data.title.size() > 0
+        && data.isPublic is bool
+        && data.content is string
+        && data.verses is list
+        && data.tags is list;
+    }
+
+    function isPublicHeartIncrement() {
+      return resource.data.isPublic == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heartCount'])
+        && request.resource.data.heartCount is int
+        && resource.data.heartCount is int
+        && request.resource.data.heartCount == resource.data.heartCount + 1;
+    }
+
+    match /notes/{noteId} {
+      allow read: if resource.data.isPublic == true || isOwner(resource.data.userId);
+
+      allow create: if isOwner(request.resource.data.userId)
+        && request.resource.data.heartCount == 0
+        && isValidNoteShape(request.resource.data);
+
+      allow update: if (
+          isOwner(resource.data.userId)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.heartCount == resource.data.heartCount
+          && isValidNoteShape(request.resource.data)
+        )
+        || isPublicHeartIncrement();
+
+      allow delete: if isOwner(resource.data.userId);
+    }
+
+    match /userProfiles/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isOwner(userId) && request.resource.data.userId == resource.data.userId;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
