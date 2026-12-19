@@ -65,6 +65,10 @@ beforeEach(async () => {
     const db = ctx.firestore()
     await setDoc(doc(db, 'notes', 'private-alice'), validNote('alice', { isPublic: false, heartCount: 0 }))
     await setDoc(doc(db, 'notes', 'public-alice'), validNote('alice', { isPublic: true, heartCount: 3 }))
+    await setDoc(doc(db, 'notes', 'private-bob'), validNote('bob', { isPublic: false, heartCount: 0 }))
+    await setDoc(doc(db, 'notes', 'private-charlie'), validNote('charlie', { isPublic: false, heartCount: 0 }))
+
+    // alice: grandfathered pre-gate profile (no inviteVerified field)
     await setDoc(doc(db, 'userProfiles', 'alice'), {
       userId: 'alice',
       displayName: 'Alice',
@@ -72,6 +76,27 @@ beforeEach(async () => {
       knownTags: [],
       themePreference: 'auto',
     })
+    // bob: new invite-verified member (tests unverified email + inviteVerified=true)
+    await setDoc(doc(db, 'userProfiles', 'bob'), {
+      userId: 'bob',
+      displayName: 'Bob',
+      knownPreachers: [],
+      knownTags: [],
+      themePreference: 'auto',
+      inviteVerified: true,
+      inviteCodeHash: SAMPLE_HASH,
+    })
+    // dave: profile explicitly marked inviteVerified=false
+    await setDoc(doc(db, 'userProfiles', 'dave'), {
+      userId: 'dave',
+      displayName: 'Dave',
+      knownPreachers: [],
+      knownTags: [],
+      themePreference: 'auto',
+      inviteVerified: false,
+    })
+    // charlie: non-invite / orphan user (no userProfiles doc)
+
     await setDoc(doc(db, 'inviteCodes', SAMPLE_HASH), { active: true, label: 'Church 2027' })
     await setDoc(doc(db, 'inviteCodes', INACTIVE_HASH), { active: false, label: 'Rotated Old Code' })
   })
@@ -82,42 +107,61 @@ afterAll(async () => {
 })
 
 describe('firestore.rules', () => {
-  describe('notes read access (Community signed-in only)', () => {
-    it('denies unauthenticated reads on both public and private notes', async () => {
+  describe('notes read access (Community invite-member only)', () => {
+    it('denies unauthenticated and non-invite reads on public notes', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
+      const charlieDb = verifiedCtx('charlie').firestore()
+      const daveDb = verifiedCtx('dave').firestore()
 
       await assertFails(getDoc(doc(anonDb, 'notes', 'public-alice')))
       await assertFails(getDoc(doc(anonDb, 'notes', 'private-alice')))
       await assertFails(
         getDocs(query(collection(anonDb, 'notes'), where('isPublic', '==', true))),
       )
+      // Non-invite user (no profile) and inviteVerified=false cannot read Community
+      await assertFails(getDoc(doc(charlieDb, 'notes', 'public-alice')))
+      await assertFails(getDoc(doc(daveDb, 'notes', 'public-alice')))
     })
 
-    it('allows signed-in users to read public notes, and only owners to read private notes', async () => {
-      const bobDb = verifiedCtx('bob').firestore()
+    it('allows grandfathered and unverified invite-verified users to read public notes, and only owners to read private notes', async () => {
       const unverifiedBobDb = unverifiedCtx('bob').firestore()
       const aliceDb = verifiedCtx('alice').firestore()
 
-      await assertSucceeds(getDoc(doc(bobDb, 'notes', 'public-alice')))
       await assertSucceeds(getDoc(doc(unverifiedBobDb, 'notes', 'public-alice')))
-      await assertFails(getDoc(doc(bobDb, 'notes', 'private-alice')))
+      await assertFails(getDoc(doc(unverifiedBobDb, 'notes', 'private-alice')))
       await assertSucceeds(getDoc(doc(aliceDb, 'notes', 'private-alice')))
     })
   })
 
-  describe('notes create access & email verification gate', () => {
-    it('allows unverified signed-in users to create private notes, but denies publishing public notes', async () => {
-      const unverifiedDb = unverifiedCtx('alice').firestore()
-      const verifiedDb = verifiedCtx('alice').firestore()
+  describe('notes create & publish access (invite-verified gate, no email_verified gate)', () => {
+    it('allows unverified invite-verified user to publish/share public notes, while denying non-invite users', async () => {
+      const unverifiedBobDb = unverifiedCtx('bob').firestore()
+      const charlieDb = verifiedCtx('charlie').firestore()
+      const daveDb = verifiedCtx('dave').firestore()
 
+      // Unverified email + inviteVerified=true CAN publish public notes & share private -> public
       await assertSucceeds(
-        setDoc(doc(unverifiedDb, 'notes', 'priv-1'), validNote('alice', { isPublic: false })),
+        setDoc(doc(unverifiedBobDb, 'notes', 'pub-bob'), validNote('bob', { isPublic: true })),
+      )
+      await assertSucceeds(
+        updateDoc(doc(unverifiedBobDb, 'notes', 'private-bob'), { isPublic: true }),
+      )
+
+      // Non-invite users (no profile doc or inviteVerified=false) CANNOT publish/share even if email_verified=true
+      await assertFails(
+        setDoc(doc(charlieDb, 'notes', 'pub-charlie'), validNote('charlie', { isPublic: true })),
       )
       await assertFails(
-        setDoc(doc(unverifiedDb, 'notes', 'pub-unverified'), validNote('alice', { isPublic: true })),
+        updateDoc(doc(charlieDb, 'notes', 'private-charlie'), { isPublic: true }),
       )
+      await assertFails(
+        setDoc(doc(daveDb, 'notes', 'pub-dave'), validNote('dave', { isPublic: true })),
+      )
+
+      // Grandfathered pre-gate account (alice) can publish even with unverified email
+      const unverifiedAliceDb = unverifiedCtx('alice').firestore()
       await assertSucceeds(
-        setDoc(doc(verifiedDb, 'notes', 'pub-verified'), validNote('alice', { isPublic: true })),
+        setDoc(doc(unverifiedAliceDb, 'notes', 'pub-alice-2'), validNote('alice', { isPublic: true })),
       )
     })
 
@@ -179,42 +223,40 @@ describe('firestore.rules', () => {
     })
   })
 
-  describe('notes update and like access', () => {
-    it('allows verified owner to edit public note while blocking unverified owner from publishing', async () => {
-      const verifiedAlice = verifiedCtx('alice').firestore()
-      const unverifiedAlice = unverifiedCtx('alice').firestore()
+  describe('notes update and heart access', () => {
+    it('allows owner edits while preserving userId and heartCount', async () => {
+      const aliceDb = verifiedCtx('alice').firestore()
 
-      await assertSucceeds(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { title: 'Updated Title' }))
-      // Unverified owner cannot flip private note to public
-      await assertFails(updateDoc(doc(unverifiedAlice, 'notes', 'private-alice'), { isPublic: true }))
-      // Unverified owner can still edit private note
-      await assertSucceeds(updateDoc(doc(unverifiedAlice, 'notes', 'private-alice'), { title: 'Private Edit' }))
-
-      // Cannot reassign ownership or arbitrarily inflate heartCount
-      await assertFails(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { userId: 'bob' }))
-      await assertFails(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { heartCount: 99 }))
+      await assertSucceeds(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { title: 'Updated Title' }))
+      await assertFails(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { userId: 'bob' }))
+      await assertFails(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { heartCount: 99 }))
     })
 
-    it('requires signed-in user for atomic +1 heartCount increment on public notes only', async () => {
+    it('allows unverified invite-verified user to heart public notes, while denying anon and non-invite users', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const bobDb = verifiedCtx('bob').firestore()
+      const unverifiedBobDb = unverifiedCtx('bob').firestore()
+      const charlieDb = verifiedCtx('charlie').firestore()
+      const daveDb = verifiedCtx('dave').firestore()
 
-      // Unauthenticated heart increment is now denied
+      // Unauthenticated and non-invite heart increments are denied
       await assertFails(updateDoc(doc(anonDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
-      // Signed-in heart increment succeeds
-      await assertSucceeds(updateDoc(doc(bobDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
+      await assertFails(updateDoc(doc(charlieDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
+      await assertFails(updateDoc(doc(daveDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
+
+      // Unverified email + invite-verified user CAN heart
+      await assertSucceeds(updateDoc(doc(unverifiedBobDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
 
       // Disallowed: +5 jump, decrement, editing content alongside like, or liking private notes
-      await assertFails(updateDoc(doc(bobDb, 'notes', 'public-alice'), { heartCount: increment(5) }))
-      await assertFails(updateDoc(doc(bobDb, 'notes', 'public-alice'), { heartCount: increment(-1) }))
+      await assertFails(updateDoc(doc(unverifiedBobDb, 'notes', 'public-alice'), { heartCount: increment(5) }))
+      await assertFails(updateDoc(doc(unverifiedBobDb, 'notes', 'public-alice'), { heartCount: increment(-1) }))
       await assertFails(
-        updateDoc(doc(bobDb, 'notes', 'public-alice'), {
+        updateDoc(doc(unverifiedBobDb, 'notes', 'public-alice'), {
           heartCount: increment(1),
           title: 'Hacked',
         }),
       )
-      await assertFails(updateDoc(doc(bobDb, 'notes', 'private-alice'), { heartCount: increment(1) }))
-      await assertFails(updateDoc(doc(bobDb, 'notes', 'public-alice'), { content: '<p>Tampered</p>' }))
+      await assertFails(updateDoc(doc(unverifiedBobDb, 'notes', 'private-alice'), { heartCount: increment(1) }))
+      await assertFails(updateDoc(doc(unverifiedBobDb, 'notes', 'public-alice'), { content: '<p>Tampered</p>' }))
     })
   })
 
@@ -230,7 +272,7 @@ describe('firestore.rules', () => {
     })
   })
 
-  describe('userProfiles caps, inviteCodes, and catch-all deny', () => {
+  describe('userProfiles caps, inviteVerified anti-forgery, inviteCodes, and catch-all deny', () => {
     it('restricts userProfiles strictly to owner and enforces schema/size caps', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
       const bobDb = verifiedCtx('bob').firestore()
@@ -259,61 +301,64 @@ describe('firestore.rules', () => {
       )
     })
 
-    it('prevents clients from forging inviteVerified=true without an active inviteCodeHash proof', async () => {
-      const bobDb = verifiedCtx('bob').firestore()
+    it('prevents non-invite clients from creating a profile or forging inviteVerified=true without active inviteCodeHash', async () => {
+      const charlieDb = verifiedCtx('charlie').firestore()
+      const daveDb = verifiedCtx('dave').firestore()
 
-      // Forgery 1: self-setting inviteVerified=true with no inviteCodeHash
+      // Forgery 1: creating profile without inviteVerified / inviteCodeHash
       await assertFails(
-        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
-          userId: 'bob',
-          displayName: 'Bob',
+        setDoc(doc(charlieDb, 'userProfiles', 'charlie'), {
+          userId: 'charlie',
+          displayName: 'Charlie',
+        }),
+      )
+
+      // Forgery 2: self-setting inviteVerified=true with no inviteCodeHash
+      await assertFails(
+        setDoc(doc(charlieDb, 'userProfiles', 'charlie'), {
+          userId: 'charlie',
+          displayName: 'Charlie',
           inviteVerified: true,
         }),
       )
 
-      // Forgery 2: self-setting inviteVerified=true with a fake 64-char hash
+      // Forgery 3: fake or rotated/inactive hash
       await assertFails(
-        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
-          userId: 'bob',
-          displayName: 'Bob',
+        setDoc(doc(charlieDb, 'userProfiles', 'charlie'), {
+          userId: 'charlie',
+          displayName: 'Charlie',
           inviteVerified: true,
           inviteCodeHash: 'f'.repeat(64),
         }),
       )
-
-      // Forgery 3: self-setting inviteVerified=true with a rotated/inactive code hash
       await assertFails(
-        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
-          userId: 'bob',
-          displayName: 'Bob',
+        setDoc(doc(charlieDb, 'userProfiles', 'charlie'), {
+          userId: 'charlie',
+          displayName: 'Charlie',
           inviteVerified: true,
           inviteCodeHash: INACTIVE_HASH,
         }),
       )
 
-      // Forgery 4: creating unverified profile then attempting to elevate inviteVerified=true on update
+      // Forgery 4: elevating inviteVerified=false -> true on update without active hash
+      await assertFails(
+        updateDoc(doc(daveDb, 'userProfiles', 'dave'), { inviteVerified: true }),
+      )
+      await assertFails(
+        updateDoc(doc(daveDb, 'userProfiles', 'dave'), {
+          inviteVerified: true,
+          inviteCodeHash: INACTIVE_HASH,
+        }),
+      )
+
+      // Legitimate: creating profile WITH active inviteCodeHash proof succeeds
       await assertSucceeds(
-        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
-          userId: 'bob',
-          displayName: 'Bob',
+        setDoc(doc(charlieDb, 'userProfiles', 'charlie'), {
+          userId: 'charlie',
+          displayName: 'Charlie',
           knownPreachers: [],
           knownTags: [],
           themePreference: 'auto',
-        }),
-      )
-      await assertFails(
-        updateDoc(doc(bobDb, 'userProfiles', 'bob'), { inviteVerified: true }),
-      )
-      await assertFails(
-        updateDoc(doc(bobDb, 'userProfiles', 'bob'), {
-          inviteVerified: true,
-          inviteCodeHash: INACTIVE_HASH,
-        }),
-      )
-
-      // Legitimate: setting inviteVerified=true WITH active inviteCodeHash proof succeeds
-      await assertSucceeds(
-        updateDoc(doc(bobDb, 'userProfiles', 'bob'), {
           inviteVerified: true,
           inviteCodeHash: SAMPLE_HASH,
         }),
@@ -321,7 +366,7 @@ describe('firestore.rules', () => {
 
       // Subsequent normal profile updates by verified user continue to succeed
       await assertSucceeds(
-        updateDoc(doc(bobDb, 'userProfiles', 'bob'), { displayName: 'Bob Smith' }),
+        updateDoc(doc(charlieDb, 'userProfiles', 'charlie'), { displayName: 'Charlie S' }),
       )
     })
 
@@ -333,7 +378,7 @@ describe('firestore.rules', () => {
       await assertFails(getDoc(doc(anonDb, 'inviteCodes', 'short')))
       await assertFails(getDocs(collection(anonDb, 'inviteCodes')))
       await assertFails(getDocs(collection(aliceDb, 'inviteCodes')))
-      await assertFails(setDoc(doc(aliceDb, 'inviteCodes', 'b'.repeat(64)), { active: true }))
+      await assertFails(setDoc(doc(aliceDb, 'inviteCodes', 'c'.repeat(64)), { active: true }))
     })
 
     it('denies access to unspecified collections', async () => {
@@ -344,14 +389,14 @@ describe('firestore.rules', () => {
   })
 
   describe('plan notes optional fields', () => {
-    it('allows verified owner to create and signed-in user to like a public plan reflection note', async () => {
+    it('allows unverified invite-verified owner to create and like a public plan reflection note', async () => {
+      const bobDb = unverifiedCtx('bob').firestore()
       const aliceDb = verifiedCtx('alice').firestore()
-      const bobDb = verifiedCtx('bob').firestore()
 
       await assertSucceeds(
         setDoc(
-          doc(aliceDb, 'notes', 'plan-day-1'),
-          validNote('alice', {
+          doc(bobDb, 'notes', 'plan-day-1'),
+          validNote('bob', {
             preacher: '',
             seriesTitle: 'Two-Year Reading Plan',
             isPublic: true,
@@ -362,7 +407,7 @@ describe('firestore.rules', () => {
       )
 
       await assertSucceeds(
-        updateDoc(doc(bobDb, 'notes', 'plan-day-1'), { heartCount: increment(1) }),
+        updateDoc(doc(aliceDb, 'notes', 'plan-day-1'), { heartCount: increment(1) }),
       )
     })
 
@@ -390,7 +435,7 @@ describe('firestore.rules', () => {
       ...overrides,
     })
 
-    it('allows owner CRUD on their own planProgress doc (including unverified users reading/writing plan progress)', async () => {
+    it('allows owner CRUD on their own planProgress doc', async () => {
       const aliceDb = unverifiedCtx('alice').firestore()
       const ref = doc(aliceDb, 'planProgress', 'alice_two-year-volume-1')
 

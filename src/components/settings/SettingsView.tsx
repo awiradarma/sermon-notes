@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { sendEmailVerification } from 'firebase/auth';
 import { signOutAndClearLocalData } from '../../lib/firebase';
+import { formatResendVerificationError } from '../../lib/authErrors';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID } from '../../lib/readingPlan';
@@ -46,7 +47,9 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
   const [draftStartDate, setDraftStartDate] = useState(startDate);
   const [savingStartDate, setSavingStartDate] = useState(false);
   const [savedStartDate, setSavedStartDate] = useState(false);
+  const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
   const [reloadingAuth, setReloadingAuth] = useState(false);
   const isEmailUnverified = user?.emailVerified === false;
 
@@ -221,22 +224,37 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2"
               >
                 <p>
-                  Verify your email address before sharing notes with the group. Private notes and the reading plan work anytime.
+                  Verify your email so you can recover your account if you forget your password.
                 </p>
+                {verificationError && (
+                  <p role="alert" className="text-destructive font-medium">
+                    {verificationError}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    disabled={sendingVerification}
                     onClick={async () => {
+                      setSendingVerification(true);
+                      setVerificationError(null);
+                      setVerificationSent(false);
                       try {
                         await sendEmailVerification(user);
                         setVerificationSent(true);
-                      } catch {
-                        // Ignore resend rate limits
+                      } catch (err) {
+                        setVerificationError(formatResendVerificationError(err));
+                      } finally {
+                        setSendingVerification(false);
                       }
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700"
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700 disabled:opacity-60"
                   >
-                    {verificationSent ? 'Verification email sent' : 'Send verification email'}
+                    {sendingVerification
+                      ? 'Sending...'
+                      : verificationSent
+                        ? 'Verification email sent'
+                        : 'Resend verification email'}
                   </button>
                   <button
                     type="button"

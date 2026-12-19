@@ -535,4 +535,27 @@ describe('EditorView', () => {
     second.unmount();
     expect(addNote).not.toHaveBeenCalled();
   });
+
+  it('allows an unverified email/password user to check Share with group and publish without a hard block', async () => {
+    useAuthMock.mockReturnValue({
+      user: { uid: 'u-yahoo', email: 'member@yahoo.com', emailVerified: false },
+      loading: false,
+    });
+    const user = userEvent.setup();
+    render(<EditorView />);
+
+    const shareCheckbox = screen.getByLabelText(/Share with group/i);
+    expect(shareCheckbox).toBeEnabled();
+
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Shared By Unverified User');
+    await user.click(shareCheckbox);
+    expect(shareCheckbox).toBeChecked();
+
+    await user.click(screen.getByTestId('sticky-save-btn'));
+    await waitFor(() => expect(addNote).toHaveBeenCalledTimes(1));
+    expect(addNote.mock.calls[0][0]).toMatchObject({
+      title: 'Shared By Unverified User',
+      isPublic: true,
+    });
+  });
 });

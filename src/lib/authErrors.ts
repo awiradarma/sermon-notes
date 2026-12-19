@@ -65,6 +65,24 @@ export function formatGenericAuthError(
   return 'Sign-in failed. Please try again.';
 }
 
+export function formatResendVerificationError(err: unknown): string {
+  const code =
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+
+  if (code === 'auth/too-many-requests') {
+    return 'Too many requests — please wait a few minutes before resending.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error — check your connection and try again.';
+  }
+  return 'Could not send verification email right now. Please try again later.';
+}
+
 export async function verifyInviteCode(
   code: string,
 ): Promise<{ valid: boolean; codeHash?: string; error?: string }> {

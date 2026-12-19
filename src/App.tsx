@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
+import { EmailVerificationBanner } from './components/common/EmailVerificationBanner';
 import { AuthProvider, useAuth } from './components/auth/AuthProvider';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { LibraryView } from './components/library/LibraryView';
@@ -249,6 +250,7 @@ function AppContent() {
 
   return (
     <AppShell activeTab={activeTab} setActiveTab={handleTabChange} advancedViews={advancedViews}>
+      <EmailVerificationBanner />
       {activeTab === 'plan' && (
         <PlanView
           initialDateIso={deepLinkDateIso}

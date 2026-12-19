@@ -6,12 +6,28 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidInviteProof(data) {
+      return 'inviteCodeHash' in data
+        && data.inviteCodeHash is string
+        && data.inviteCodeHash.size() == 64
+        && exists(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash))
+        && get(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash)).data.active == true;
+    }
+
+    // Allows invite-verified members (regardless of email_verified) and grandfathered
+    // pre-gate profiles (which existed before inviteVerified was introduced).
+    // Denies non-invite / orphan accounts that lack a verified profile doc.
+    function isInviteMember() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/userProfiles/$(request.auth.uid))
+        && (
+          !('inviteVerified' in get(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data)
+          || get(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data.inviteVerified == true
+        );
     }
 
     function isValidNoteShape(data) {
@@ -76,14 +92,6 @@ service cloud.firestore {
         && data.completedDays.size() <= 731;
     }
 
-    function hasValidInviteProof(data) {
-      return 'inviteCodeHash' in data
-        && data.inviteCodeHash is string
-        && data.inviteCodeHash.size() == 64
-        && exists(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash))
-        && get(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash)).data.active == true;
-    }
-
     function isValidUserProfileShape(data, userId) {
       return data.keys().hasOnly([
           'userId',
@@ -107,12 +115,6 @@ service cloud.firestore {
         && (!('inviteCodeHash' in data) || (data.inviteCodeHash is string && data.inviteCodeHash.size() == 64));
     }
 
-    function canSetInviteVerifiedOnCreate(data) {
-      return !('inviteVerified' in data)
-        || data.inviteVerified == false
-        || (data.inviteVerified == true && hasValidInviteProof(data));
-    }
-
     function canSetInviteVerifiedOnUpdate(existing, incoming) {
       return !('inviteVerified' in incoming)
         || incoming.inviteVerified == false
@@ -121,7 +123,7 @@ service cloud.firestore {
     }
 
     function isPublicHeartIncrement() {
-      return isSignedIn()
+      return isInviteMember()
         && resource.data.isPublic == true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heartCount'])
         && request.resource.data.heartCount is int
@@ -130,21 +132,22 @@ service cloud.firestore {
     }
 
     match /notes/{noteId} {
-      // Community notes require authentication; private notes strictly owner-only
-      allow read: if isSignedIn() && (resource.data.isPublic == true || isOwner(resource.data.userId));
+      // Community notes require signed-in invite member; private notes strictly owner-only
+      allow read: if isOwner(resource.data.userId)
+        || (resource.data.isPublic == true && isInviteMember());
 
-      // Publishing to Community requires verified email; private notes allowed for any signed-in owner
+      // Publishing/sharing requires invite membership (no email_verified gate)
       allow create: if isOwner(request.resource.data.userId)
         && request.resource.data.heartCount == 0
         && isValidNoteShape(request.resource.data)
-        && (request.resource.data.isPublic == false || isEmailVerified());
+        && (request.resource.data.isPublic == false || isInviteMember());
 
       allow update: if (
           isOwner(resource.data.userId)
           && request.resource.data.userId == resource.data.userId
           && request.resource.data.heartCount == resource.data.heartCount
           && isValidNoteShape(request.resource.data)
-          && (request.resource.data.isPublic == false || isEmailVerified())
+          && (request.resource.data.isPublic == false || isInviteMember())
         )
         || isPublicHeartIncrement();
 
@@ -171,9 +174,11 @@ service cloud.firestore {
 
     match /userProfiles/{userId} {
       allow read, delete: if isOwner(userId);
+      // Creating a new profile requires an active invite code hash proof
       allow create: if isOwner(userId)
         && isValidUserProfileShape(request.resource.data, userId)
-        && canSetInviteVerifiedOnCreate(request.resource.data);
+        && request.resource.data.inviteVerified == true
+        && hasValidInviteProof(request.resource.data);
       allow update: if isOwner(userId)
         && request.resource.data.userId == resource.data.userId
         && isValidUserProfileShape(request.resource.data, userId)

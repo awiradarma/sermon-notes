@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { sendEmailVerification } from 'firebase/auth';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
 import {
@@ -136,11 +135,8 @@ export function EditorView({
   const [versesText, setVersesText] = useState(prefillVersesString);
   const [tags, setTags] = useState<string[]>(initialPrefill ? initialPrefill.tags : []);
   const [content, setContent] = useState('');
-  const isEmailUnverified = user?.emailVerified === false;
-  const [verificationSent, setVerificationSent] = useState(false);
-
   const [isPublic, setIsPublic] = useState<boolean>(() =>
-    initialPrefill && !isEmailUnverified ? defaultReflectionPublic : false,
+    initialPrefill ? defaultReflectionPublic : false,
   );
   const [planId, setPlanId] = useState<string | undefined>(initialPrefill?.planId);
   const [planDay, setPlanDay] = useState<number | undefined>(initialPrefill?.planDay);
@@ -1168,56 +1164,30 @@ export function EditorView({
                 </datalist>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <label
-                  title={
-                    isEmailUnverified
-                      ? 'Verify your email to share notes with the group'
-                      : isPublic
-                        ? 'Shared with group — visible in Community'
-                        : 'Private — only visible to you'
-                  }
-                  className={`flex items-center gap-1.5 text-xs font-medium shrink-0 ${
-                    isEmailUnverified
-                      ? 'text-muted-foreground cursor-not-allowed opacity-75'
-                      : 'text-foreground cursor-pointer'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isEmailUnverified ? false : isPublic}
-                    disabled={isEmailUnverified}
-                    onChange={(e) => {
-                      if (isEmailUnverified) return;
-                      markUserEdited();
-                      setIsPublic(e.target.checked);
-                    }}
-                    className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5 disabled:opacity-50"
-                  />
-                  {isPublic && !isEmailUnverified ? (
-                    <Globe className="w-3.5 h-3.5 text-primary" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
-                  )}
-                  <span>Share with group</span>
-                </label>
-                {isEmailUnverified && user && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await sendEmailVerification(user);
-                        setVerificationSent(true);
-                      } catch {
-                        // Ignore resend errors
-                      }
-                    }}
-                    className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline"
-                  >
-                    {verificationSent ? 'Verification sent' : 'Verify email to share'}
-                  </button>
+              <label
+                title={
+                  isPublic
+                    ? 'Shared with group — visible in Community'
+                    : 'Private — only visible to you'
+                }
+                className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer font-medium shrink-0"
+              >
+                <input
+                  type="checkbox"
+                  checked={isPublic}
+                  onChange={(e) => {
+                    markUserEdited();
+                    setIsPublic(e.target.checked);
+                  }}
+                  className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5"
+                />
+                {isPublic ? (
+                  <Globe className="w-3.5 h-3.5 text-primary" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-muted-foreground" />
                 )}
-              </div>
+                <span>Share with group</span>
+              </label>
             </div>
           </div>
         </div>
