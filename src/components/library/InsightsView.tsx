@@ -227,7 +227,7 @@ export function InsightsView() {
                 {canonCoverage.otCovered} / {canonCoverage.otTotal} ch
               </span>
             </div>
-            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))] gap-1.5">
               {otBooks.map((b) => (
                 <div
                   key={b.osis}
@@ -250,7 +250,7 @@ export function InsightsView() {
                 {canonCoverage.ntCovered} / {canonCoverage.ntTotal} ch
               </span>
             </div>
-            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 xl:grid-cols-[repeat(13,minmax(0,1fr))] gap-1.5">
               {ntBooks.map((b) => (
                 <div
                   key={b.osis}

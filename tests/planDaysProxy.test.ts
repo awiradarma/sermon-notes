@@ -172,8 +172,9 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
     expect(res.headers.get('Content-Type')).toBe('audio/mpeg');
     expect(res.headers.get('Accept-Ranges')).toBe('bytes');
     expect(res.headers.get('Content-Range')).toBe('bytes 0-2/3500000');
-    // Verify true stream passthrough
+    // Verify true stream passthrough via drive.usercontent.google.com
     expect(res.body).toBe(stream);
+    expect(fetchMock.mock.calls[1][0]).toContain('drive.usercontent.google.com/download');
     expect(fetchMock.mock.calls[1][1].headers.Range).toBe('bytes=0-2');
 
     // Subsequent HEAD call reuses the 60s cached folder listing (no extra Drive list call)

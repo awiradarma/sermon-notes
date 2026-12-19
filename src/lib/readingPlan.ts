@@ -175,12 +175,30 @@ export function toApiBiblePassageId(reading: PlanReading): string {
   return `${osis}.${chapterStart}-${osis}.${chapterEnd}`;
 }
 
+export const DEFAULT_YOUVERSION_VERSION_ID = 59; // ESV
+
+const API_BIBLE_TO_YOUVERSION: Record<string, number> = {
+  'de4e12af7f28f599-01': 1,   // KJV
+  '06125adad2d5898a-01': 12,  // ASV
+  '9879dbb7cfe39e4d-01': 206, // WEBUS (World English Bible)
+};
+
+export function resolveYouVersionId(preferredBibleId?: string | null): number {
+  if (!preferredBibleId) return DEFAULT_YOUVERSION_VERSION_ID;
+  return API_BIBLE_TO_YOUVERSION[preferredBibleId] ?? DEFAULT_YOUVERSION_VERSION_ID;
+}
+
 /**
- * External Bible.com link for a reading (uses NIV 111 as friendly default landing;
- * users logged into Bible.com see their own preferred version).
+ * External Bible.com link for a reading.
+ * Maps from the user's explicit Preferred Translation where a YouVersion
+ * equivalent exists, falling back to ESV (59).
  */
-export function toBibleComUrl(reading: PlanReading): string {
-  return `https://www.bible.com/bible/111/${reading.osis}.${reading.chapterStart}`;
+export function toBibleComUrl(
+  reading: PlanReading,
+  preferredBibleId?: string | null,
+): string {
+  const versionId = resolveYouVersionId(preferredBibleId);
+  return `https://www.bible.com/bible/${versionId}/${reading.osis}.${reading.chapterStart}`;
 }
 
 export interface PlanStats {

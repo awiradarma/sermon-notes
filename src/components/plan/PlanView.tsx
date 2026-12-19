@@ -123,6 +123,8 @@ export function PlanView({
   );
 
   const completedSet = useMemo(() => new Set(completedDays), [completedDays]);
+  const preferredBibleId =
+    typeof window !== 'undefined' ? localStorage.getItem('preferredBibleId') : null;
   const isCompleted = completedSet.has(selectedDay);
 
   const existingReflection = useMemo(
@@ -399,147 +401,154 @@ export function PlanView({
       )}
 
       {subView === 'today' ? (
-        <div className="space-y-6">
-          {/* Day Navigation Bar + Mark Complete */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-3 shadow-sm">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => jumpToDay(selectedDay - 1)}
-                disabled={selectedDay <= 1}
-                aria-label="Previous day"
-                className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => jumpToDay(selectedDay + 1)}
-                disabled={selectedDay >= plan.days.length}
-                aria-label="Next day"
-                className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              {selectedDay !== todayInfo.day && (
+        <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+          {/* Left Column on Desktop: Day Controls + Comfortable-Measure Reading Cards */}
+          <div className="space-y-6 lg:col-span-7">
+            {/* Day Navigation Bar + Mark Complete */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-3 shadow-sm">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => jumpToDay(todayInfo.day)}
-                  className="px-3 py-1.5 rounded-lg bg-secondary text-secondary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+                  onClick={() => jumpToDay(selectedDay - 1)}
+                  disabled={selectedDay <= 1}
+                  aria-label="Previous day"
+                  className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  Jump to Today (Day {todayInfo.day})
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => jumpToDay(selectedDay + 1)}
+                  disabled={selectedDay >= plan.days.length}
+                  aria-label="Next day"
+                  className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                {selectedDay !== todayInfo.day && (
+                  <button
+                    type="button"
+                    onClick={() => jumpToDay(todayInfo.day)}
+                    className="px-3 py-1.5 rounded-lg bg-secondary text-secondary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+                  >
+                    Jump to Today (Day {todayInfo.day})
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleComplete}
+                disabled={toggling}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+                  isCompleted
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                    : 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm'
+                }`}
+              >
+                {isCompleted ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" /> Completed
+                  </>
+                ) : (
+                  <>
+                    <Circle className="w-4 h-4" /> Mark Complete
+                  </>
+                )}
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleComplete}
-              disabled={toggling}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                isCompleted
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
-                  : 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm'
-              }`}
-            >
-              {isCompleted ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> Completed
-                </>
+            {/* Readings or Rest Day */}
+            <section className="space-y-3" aria-label="Daily readings">
+              {restDay ? (
+                <div className="bg-card border border-border rounded-2xl p-6 text-center shadow-sm">
+                  <Coffee className="w-8 h-8 text-primary mx-auto mb-2" />
+                  <h3 className="text-lg font-bold text-foreground">
+                    {dayEntry.label || 'Catch-up / Rest Day'}
+                  </h3>
+                  <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
+                    No new chapters scheduled today. Use this day to catch up on any missed readings or meditate on a favorite passage.
+                  </p>
+                </div>
               ) : (
-                <>
-                  <Circle className="w-4 h-4" /> Mark Complete
-                </>
+                dayEntry.readings.map((reading) => {
+                  const key = `${selectedDay}:${reading.label}`;
+                  const isOpen = !!expandedReadings[key];
+                  const isLoading = !!loadingReadings[key];
+                  const html = passageHtml[key];
+                  const bibleComHref = toBibleComUrl(reading, preferredBibleId);
+
+                  return (
+                    <div
+                      key={key}
+                      className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden"
+                    >
+                      <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                            <BookMarked className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="text-lg font-bold text-foreground">{reading.label}</h3>
+                            <p className="text-xs text-muted-foreground">{reading.book}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleReading(reading)}
+                            className="px-3.5 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-sm font-semibold transition-colors"
+                          >
+                            {isOpen ? 'Hide Text' : 'Read'}
+                          </button>
+                          <a
+                            href={bibleComHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                          >
+                            Bible.com <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="border-t border-border bg-background/60 p-5 sm:p-6">
+                          {isLoading ? (
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+                              <Loader2 className="w-4 h-4 animate-spin" /> Loading passage...
+                            </div>
+                          ) : html ? (
+                            <div
+                              className="prose dark:prose-invert prose-sm max-w-[68ch] leading-relaxed"
+                              dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
+                            />
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              Could not load passage text right now. You can read{' '}
+                              <a
+                                href={bibleComHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary underline"
+                              >
+                                {reading.label} on Bible.com
+                              </a>
+                              .
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
-            </button>
+            </section>
           </div>
 
-          {/* Readings or Rest Day */}
-          <section className="space-y-3" aria-label="Daily readings">
-            {restDay ? (
-              <div className="bg-card border border-border rounded-2xl p-6 text-center shadow-sm">
-                <Coffee className="w-8 h-8 text-primary mx-auto mb-2" />
-                <h3 className="text-lg font-bold text-foreground">
-                  {dayEntry.label || 'Catch-up / Rest Day'}
-                </h3>
-                <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
-                  No new chapters scheduled today. Use this day to catch up on any missed readings or meditate on a favorite passage.
-                </p>
-              </div>
-            ) : (
-              dayEntry.readings.map((reading) => {
-                const key = `${selectedDay}:${reading.label}`;
-                const isOpen = !!expandedReadings[key];
-                const isLoading = !!loadingReadings[key];
-                const html = passageHtml[key];
-
-                return (
-                  <div
-                    key={key}
-                    className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden"
-                  >
-                    <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                          <BookMarked className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h3 className="text-lg font-bold text-foreground">{reading.label}</h3>
-                          <p className="text-xs text-muted-foreground">{reading.book}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleReading(reading)}
-                          className="px-3.5 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-sm font-semibold transition-colors"
-                        >
-                          {isOpen ? 'Hide Text' : 'Read'}
-                        </button>
-                        <a
-                          href={toBibleComUrl(reading)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        >
-                          Bible.com <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </div>
-                    </div>
-
-                    {isOpen && (
-                      <div className="border-t border-border bg-background/60 p-5">
-                        {isLoading ? (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-                            <Loader2 className="w-4 h-4 animate-spin" /> Loading passage...
-                          </div>
-                        ) : html ? (
-                          <div
-                            className="prose dark:prose-invert prose-sm max-w-none leading-relaxed"
-                            dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
-                          />
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            Could not load passage text right now. You can read{' '}
-                            <a
-                              href={toBibleComUrl(reading)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary underline"
-                            >
-                              {reading.label} on Bible.com
-                            </a>
-                            .
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </section>
+          {/* Right Column on Desktop: Podcast, Study Links, Discussion Questions, Reflection */}
+          <div className="space-y-6 lg:col-span-5">
 
           {/* Daily Podcast Card (shown only when enrichment has podcast) */}
           {enrichment?.podcast && (
@@ -699,6 +708,7 @@ export function PlanView({
               </div>
             )}
           </section>
+          </div>
         </div>
       ) : (
         /* Overview / Calendar View grouped by month */
@@ -719,7 +729,7 @@ export function PlanView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
                   {group.items.map(({ dayEntry: entry, dateIso }) => {
                     const done = completedSet.has(entry.day);
                     const hasNote = notesByDay.has(entry.day);

@@ -130,7 +130,7 @@ describe('AppShell', () => {
     expect(vv.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function))
   })
 
-  it('uses full-width layout without max-w-5xl on graph tab', () => {
+  it('uses full-width layout without max-w constraint on graph tab', () => {
     const { container } = render(
       <ThemeProvider defaultTheme="light">
         <AppShell activeTab="graph">
@@ -138,6 +138,6 @@ describe('AppShell', () => {
         </AppShell>
       </ThemeProvider>,
     )
-    expect(container.querySelector('main')!.className).not.toContain('max-w-5xl')
+    expect(container.querySelector('main')!.className).not.toContain('max-w-')
   })
 })

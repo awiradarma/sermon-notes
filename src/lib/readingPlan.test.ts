@@ -211,7 +211,31 @@ describe('toApiBiblePassageId & toBibleComUrl', () => {
     ).toBe('EXO.11.1-EXO.12.20');
     expect(
       toBibleComUrl({ book: 'Matthew', osis: 'MAT', chapterStart: 1, chapterEnd: 1, label: 'Matthew 1' }),
-    ).toBe('https://www.bible.com/bible/111/MAT.1');
+    ).toBe('https://www.bible.com/bible/59/MAT.1');
+    expect(
+      toBibleComUrl(
+        { book: 'Genesis', osis: 'GEN', chapterStart: 1, chapterEnd: 1, label: 'Genesis 1' },
+        'de4e12af7f28f599-01',
+      ),
+    ).toBe('https://www.bible.com/bible/1/GEN.1');
+    expect(
+      toBibleComUrl(
+        { book: 'Genesis', osis: 'GEN', chapterStart: 1, chapterEnd: 1, label: 'Genesis 1' },
+        '06125adad2d5898a-01',
+      ),
+    ).toBe('https://www.bible.com/bible/12/GEN.1');
+    expect(
+      toBibleComUrl(
+        { book: 'Genesis', osis: 'GEN', chapterStart: 1, chapterEnd: 1, label: 'Genesis 1' },
+        '9879dbb7cfe39e4d-01',
+      ),
+    ).toBe('https://www.bible.com/bible/206/GEN.1');
+    expect(
+      toBibleComUrl(
+        { book: 'Genesis', osis: 'GEN', chapterStart: 1, chapterEnd: 1, label: 'Genesis 1' },
+        'unknown-id',
+      ),
+    ).toBe('https://www.bible.com/bible/59/GEN.1');
   });
 });
 
