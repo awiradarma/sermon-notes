@@ -19,6 +19,9 @@ const fgCapture = vi.hoisted(() => ({
   d3ReheatSimulation: vi.fn(),
 }));
 
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { uid: 'u1', email: 'andre@church.org' }, loading: false }),
+}));
 vi.mock('../../lib/hooks', () => ({
   useNotes: useNotesMock,
   usePublicNotes: usePublicNotesMock,

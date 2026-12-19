@@ -47,7 +47,10 @@ describe('CommunityFeed', () => {
   beforeEach(() => {
     likeNote = vi.fn().mockResolvedValue(undefined);
     updateNote = vi.fn().mockResolvedValue(undefined);
-    useAuthMock.mockReturnValue({ user: null, loading: false });
+    useAuthMock.mockReturnValue({
+      user: { uid: 'viewer-1', email: 'viewer@church.org' },
+      loading: false,
+    });
     useNotesMock.mockReturnValue({ notes: [], loading: false, updateNote });
     useUserProfileMock.mockReturnValue({
       profile: null,

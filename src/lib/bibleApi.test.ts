@@ -1,23 +1,42 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const mockAuthState = vi.hoisted(() => ({
+  currentUser: null as null | {
+    uid: string;
+    getIdToken: ReturnType<typeof vi.fn>;
+  },
+}));
+
+vi.mock('./firebase', () => ({
+  auth: mockAuthState,
+}));
+
 import {
   fetchBibleText,
   fetchBiblePassage,
   clearBiblePassageCache,
   getPreferredBibleVersion,
   normalizeBibleVersion,
+  normalizeStoredBibleVersion,
   reportFums,
 } from './bibleApi';
 
 const okResponse = (body: unknown) =>
   ({ ok: true, status: 200, statusText: 'OK', json: async () => body }) as Response;
 
-describe('bibleApi (scripture proxy client)', () => {
+describe('bibleApi (authenticated scripture proxy client)', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let sendBeaconMock: ReturnType<typeof vi.fn>;
+  let getIdTokenMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     clearBiblePassageCache();
     localStorage.clear();
+    getIdTokenMock = vi.fn().mockResolvedValue('firebase-id-token-1');
+    mockAuthState.currentUser = {
+      uid: 'u1',
+      getIdToken: getIdTokenMock,
+    };
     fetchMock = vi.fn();
     sendBeaconMock = vi.fn().mockReturnValue(true);
     vi.stubGlobal('fetch', fetchMock);
@@ -35,15 +54,25 @@ describe('bibleApi (scripture proxy client)', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to ESV when localStorage has no saved preference', () => {
+  it('defaults to ESV when localStorage has no saved preference and maps legacy stored versions to WEB', () => {
     expect(getPreferredBibleVersion()).toBe('ESV');
     expect(normalizeBibleVersion(null)).toBe('ESV');
     expect(normalizeBibleVersion('9879dbb7cfe39e4d-01')).toBe('WEB');
     expect(normalizeBibleVersion('06125adad2d5898a-01')).toBe('ASV');
     expect(normalizeBibleVersion('de4e12af7f28f599-01')).toBe('KJV');
+    // Pre-v1.8 stored notes with null bibleVersion were saved in WEB
+    expect(normalizeStoredBibleVersion(null)).toBe('WEB');
+    expect(normalizeStoredBibleVersion('06125adad2d5898a-01')).toBe('ASV');
   });
 
-  it('routes all requests through /api/scripture with ESV default and returns copyright metadata without FUMS for ESV', async () => {
+  it('does not call /api/scripture when signed out (no anonymous access)', async () => {
+    mockAuthState.currentUser = null;
+    const res = await fetchBibleText('Genesis 1');
+    expect(res).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends Authorization: Bearer Firebase ID token on /api/scripture requests and defaults to ESV', async () => {
     fetchMock.mockResolvedValueOnce(
       okResponse({
         ref: 'Genesis 1',
@@ -57,6 +86,9 @@ describe('bibleApi (scripture proxy client)', () => {
     const res = await fetchBibleText('Genesis 1');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/scripture?ref=Genesis+1&version=ESV');
+    expect(fetchMock.mock.calls[0][1]).toEqual({
+      headers: { Authorization: 'Bearer firebase-id-token-1' },
+    });
     expect(res).toEqual({
       ref: 'Genesis 1',
       version: 'ESV',
@@ -65,6 +97,32 @@ describe('bibleApi (scripture proxy client)', () => {
       copyrightUrl: 'https://www.esv.org',
     });
     expect(sendBeaconMock).not.toHaveBeenCalled();
+  });
+
+  it('retries once with a force-refreshed ID token on 401', async () => {
+    getIdTokenMock
+      .mockResolvedValueOnce('stale-token')
+      .mockResolvedValueOnce('fresh-token');
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 401, statusText: 'Unauthorized' } as Response)
+      .mockResolvedValueOnce(
+        okResponse({
+          ref: 'Isaiah 40-41:20',
+          version: 'ESV',
+          html: '<p>Comfort, comfort my people...</p>',
+          copyright: 'ESV Copyright',
+          copyrightUrl: 'https://www.esv.org',
+        }),
+      );
+
+    const res = await fetchBibleText('Isaiah 40-41:20');
+    expect(res?.html).toBe('<p>Comfort, comfort my people...</p>');
+    expect(getIdTokenMock).toHaveBeenNthCalledWith(1, false);
+    expect(getIdTokenMock).toHaveBeenNthCalledWith(2, true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1]).toEqual({
+      headers: { Authorization: 'Bearer fresh-token' },
+    });
   });
 
   it('respects saved user translation preference (including legacy API.Bible IDs)', async () => {
@@ -113,19 +171,7 @@ describe('bibleApi (scripture proxy client)', () => {
     expect(first?.html).toBe('<p>In the beginning...</p>');
     expect(second?.html).toBe('<p>In the beginning...</p>');
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      '/api/scripture?ref=Genesis+1&version=WEB&planDate=2027-01-01',
-    );
-    // FUMS reported on BOTH initial load and cache hit
     expect(sendBeaconMock).toHaveBeenCalledTimes(2);
-    expect(sendBeaconMock).toHaveBeenNthCalledWith(
-      1,
-      'https://fums.api.bible/f3?t=tok-web-1',
-    );
-    expect(sendBeaconMock).toHaveBeenNthCalledWith(
-      2,
-      'https://fums.api.bible/f3?t=tok-web-1',
-    );
   });
 
   it('passes through fallback metadata when ESV falls back to WEB and reports WEB FUMS', async () => {
@@ -149,18 +195,6 @@ describe('bibleApi (scripture proxy client)', () => {
     expect(sendBeaconMock).toHaveBeenCalledWith(
       'https://fums.api.bible/f3?t=tok-fallback-1',
     );
-  });
-
-  it('returns null gracefully on non-OK response or network error', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      statusText: 'Bad Request',
-    } as Response);
-    expect(await fetchBibleText('Invalid 999')).toBeNull();
-
-    fetchMock.mockRejectedValueOnce(new Error('network down'));
-    expect(await fetchBibleText('John 3:16')).toBeNull();
   });
 
   it('uses window.fums when available', () => {

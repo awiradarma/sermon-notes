@@ -212,6 +212,8 @@ export function PlanView({
     const willOpen = !expandedReadings[toggleKey];
     setExpandedReadings((prev) => ({ ...prev, [toggleKey]: willOpen }));
 
+    if (!user) return;
+
     const existing = passageResults[resultKey];
     if (willOpen && existing === undefined) {
       setLoadingReadings((prev) => ({ ...prev, [resultKey]: true }));
@@ -582,7 +584,29 @@ export function PlanView({
 
                         {isOpen && (
                           <div className="border-t border-border bg-background/60 p-5 sm:p-6">
-                            {isLoading ? (
+                            {!user ? (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-muted-foreground">
+                                <p>
+                                  Sign in to read Scripture inline, or open{' '}
+                                  <a
+                                    href={bibleComHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary underline"
+                                  >
+                                    {reading.label} on Bible.com
+                                  </a>
+                                  .
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={onRequestSignIn}
+                                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 shrink-0"
+                                >
+                                  <LogIn className="w-3.5 h-3.5" /> Sign In
+                                </button>
+                              </div>
+                            ) : isLoading ? (
                               <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
                                 <Loader2 className="w-4 h-4 animate-spin" /> Loading passage...
                               </div>

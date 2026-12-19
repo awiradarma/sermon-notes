@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   PenSquare,
@@ -16,7 +16,11 @@ import {
 import { useNotes } from '../../lib/hooks';
 import {
   fetchBibleText,
+  getPreferredBibleVersion,
+  normalizeBibleVersion,
+  normalizeStoredBibleVersion,
   reportFums,
+  type BibleVersionCode,
   type ScriptureResult,
 } from '../../lib/bibleApi';
 import {
@@ -27,17 +31,59 @@ import { sanitizeHtml } from '../../lib/sanitize';
 
 interface NoteReadViewProps {
   noteId: string;
+  preferredBibleId?: string | null;
   onBack: () => void;
   onEdit: (noteId: string) => void;
 }
 
-export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
+export function NoteReadView({
+  noteId,
+  preferredBibleId,
+  onBack,
+  onEdit,
+}: NoteReadViewProps) {
   const { notes, loading } = useNotes();
   const note = notes.find((n) => n.docId === noteId);
 
+  const preferredVersion: BibleVersionCode = preferredBibleId
+    ? normalizeBibleVersion(preferredBibleId)
+    : getPreferredBibleVersion();
+
   const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
+  const [fetchedForVersion, setFetchedForVersion] = useState<BibleVersionCode | null>(null);
+  const [attemptedVersion, setAttemptedVersion] = useState<BibleVersionCode | null>(null);
   const [loadingScripture, setLoadingScripture] = useState(false);
   const [isScriptureOpen, setIsScriptureOpen] = useState(false);
+
+  // Single source of truth: fetch when Scripture panel is open and needs current preferred translation
+  useEffect(() => {
+    if (!isScriptureOpen || !note || note.verses.length === 0) return;
+    if (attemptedVersion === preferredVersion) return;
+    const storedVer = note.scriptureContent
+      ? normalizeStoredBibleVersion(note.bibleVersion)
+      : null;
+    if (note.scriptureContent && storedVer === preferredVersion && !fetchedScripture) return;
+
+    let active = true;
+    const query = note.verses.join('; ');
+    Promise.resolve().then(() => {
+      if (active) {
+        setAttemptedVersion(preferredVersion);
+        setLoadingScripture(true);
+      }
+    });
+    fetchBibleText(query, { version: preferredVersion }).then((res) => {
+      if (!active) return;
+      if (res) {
+        setFetchedScripture(res);
+        setFetchedForVersion(preferredVersion);
+      }
+      setLoadingScripture(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isScriptureOpen, preferredVersion, note, attemptedVersion, fetchedScripture]);
 
   if (loading) {
     return (
@@ -65,18 +111,20 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
     );
   }
 
-  const scriptureHtml = note.scriptureContent || fetchedScripture?.html || null;
+  const storedVersion = note.scriptureContent
+    ? normalizeStoredBibleVersion(note.bibleVersion)
+    : null;
+  const activeFetched =
+    fetchedForVersion === preferredVersion ? fetchedScripture : null;
+  const usingStoredFallback = Boolean(!activeFetched && note.scriptureContent);
+  const scriptureHtml = activeFetched?.html || note.scriptureContent || null;
+  const displayedVersion = activeFetched?.version || storedVersion || preferredVersion;
 
-  const handleToggleScripture = async () => {
+  const handleToggleScripture = () => {
     const nextOpen = !isScriptureOpen;
     setIsScriptureOpen(nextOpen);
-    if (nextOpen && !scriptureHtml && note.verses.length > 0) {
-      setLoadingScripture(true);
-      const res = await fetchBibleText(note.verses.join('; '));
-      setFetchedScripture(res);
-      setLoadingScripture(false);
-    } else if (nextOpen && fetchedScripture?.fumsToken) {
-      reportFums(fetchedScripture.fumsToken);
+    if (nextOpen && activeFetched?.fumsToken) {
+      reportFums(activeFetched.fumsToken);
     }
   };
 
@@ -188,12 +236,15 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
                 aria-expanded={isScriptureOpen}
                 className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted/50 transition-colors"
               >
-                <span className="inline-flex items-center gap-2">
+                <span className="inline-flex flex-wrap items-center gap-2">
                   <BookOpen className="w-4 h-4 text-primary" />
-                  Scripture Reference
+                  <span>
+                    Scripture Reference ({displayedVersion}
+                    {usingStoredFallback ? ' · saved' : ''})
+                  </span>
                   {note.verses.length > 0 && (
                     <span className="text-xs font-normal text-muted-foreground">
-                      ({note.verses.join(', ')})
+                      {note.verses.join(', ')}
                     </span>
                   )}
                 </span>
@@ -212,15 +263,15 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
                   ) : scriptureHtml ? (
                     <div>
                       <ScriptureFallbackBanner
-                        fallback={fetchedScripture?.fallback}
-                        fallbackReason={fetchedScripture?.fallbackReason}
+                        fallback={activeFetched?.fallback}
+                        fallbackReason={activeFetched?.fallbackReason}
                       />
                       <div
                         className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
                         dangerouslySetInnerHTML={{ __html: sanitizeHtml(scriptureHtml) }}
                       />
-                      {fetchedScripture && (
-                        <ScriptureCopyrightFooter scripture={fetchedScripture} compact />
+                      {activeFetched && (
+                        <ScriptureCopyrightFooter scripture={activeFetched} compact />
                       )}
                     </div>
                   ) : (

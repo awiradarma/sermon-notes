@@ -6,6 +6,7 @@ import {
   getBibleVersionShortLabel,
   getPreferredBibleVersion,
   normalizeBibleVersion,
+  normalizeStoredBibleVersion,
   reportFums,
   type ScriptureResult,
 } from '../../lib/bibleApi';
@@ -67,6 +68,7 @@ const AUTOSAVE_DEBOUNCE_MS = 2500;
 
 export function EditorView({
   existingNoteId,
+  preferredBibleId: preferredBibleIdProp,
   planPrefill,
   todayReflectionPrefill,
   onSaved,
@@ -74,6 +76,7 @@ export function EditorView({
   onNoteCreated,
 }: {
   existingNoteId?: string;
+  preferredBibleId?: string | null;
   planPrefill?: PlanReflectionPrefill;
   todayReflectionPrefill?: PlanReflectionPrefill;
   onSaved?: (savedNoteId?: string) => void;
@@ -140,6 +143,7 @@ export function EditorView({
 
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
   const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
+  const [isStoredScripture, setIsStoredScripture] = useState(false);
   // Lock prefilled verses so plan reflections do NOT auto-fetch/save scriptureContent (stays on-demand)
   const [scriptureRefLoaded, setScriptureRefLoaded] = useState(prefillVersesString);
   const [isVersesCollapsed, setIsVersesCollapsed] = useState<boolean>(() => {
@@ -158,9 +162,10 @@ export function EditorView({
     // Default collapsed on mobile (<640px) so writing area stays >=50% on open, and for prefilled reflections
     return phone || Boolean(initialPrefill);
   });
-  const [currentBibleId, setCurrentBibleId] = useState<string>(
-    () => getPreferredBibleVersion(),
-  );
+  const preferredVersion = preferredBibleIdProp
+    ? normalizeBibleVersion(preferredBibleIdProp)
+    : getPreferredBibleVersion();
+  const [currentBibleId, setCurrentBibleId] = useState<string>(() => preferredVersion);
 
   // UI state
   const [isSaving, setIsSaving] = useState(false);
@@ -453,9 +458,11 @@ export function EditorView({
     setFetchedScripture(null);
     if (note.scriptureContent) {
       setFetchedVerses(note.scriptureContent);
-      if (note.bibleVersion) setCurrentBibleId(normalizeBibleVersion(note.bibleVersion));
+      setIsStoredScripture(true);
+      setCurrentBibleId(normalizeStoredBibleVersion(note.bibleVersion));
     } else if (note.verses.length > 0) {
       setFetchedVerses(null);
+      setIsStoredScripture(false);
     }
   }, []);
 
@@ -536,6 +543,7 @@ export function EditorView({
       setScriptureRefLoaded('');
       setFetchedVerses(null);
       setFetchedScripture(null);
+      setIsStoredScripture(false);
       setTags([]);
       setPlanId(undefined);
       setPlanDay(undefined);
@@ -566,6 +574,7 @@ export function EditorView({
     if (versesArr.length === 0) return;
     setFetchedVerses('Loading...');
     setFetchedScripture(null);
+    setIsStoredScripture(false);
     const result = await fetchBibleText(versesArr.join('; '));
     if (result) {
       setFetchedScripture(result);
@@ -588,6 +597,7 @@ export function EditorView({
     if (versesArr.length === 0) {
       setFetchedVerses(null);
       setFetchedScripture(null);
+      setIsStoredScripture(false);
       return;
     }
 
@@ -597,6 +607,7 @@ export function EditorView({
 
     const timer = setTimeout(() => {
       fetchBibleText(versesArr.join('; ')).then((result) => {
+        setIsStoredScripture(false);
         if (result) {
           setFetchedScripture(result);
           setFetchedVerses(result.html);
@@ -1197,25 +1208,45 @@ export function EditorView({
 
         {fetchedVerses && (
           <div className="mb-3 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
-            <button
-              type="button"
-              data-testid="scripture-ref-toggle"
-              aria-expanded={!isVersesCollapsed}
-              onClick={handleToggleScripture}
-              className="w-full flex items-center justify-between p-2.5 sm:p-3 bg-muted/40 hover:bg-muted text-xs sm:text-sm font-semibold transition-colors border-b border-transparent"
-            >
-              <div className="flex items-center gap-2">
-                <BookIcon className="w-4 h-4 text-primary" />
-                Scripture Reference (
-                {getBibleVersionShortLabel(fetchedScripture?.version || currentBibleId)}
-                )
-              </div>
-              {isVersesCollapsed ? (
-                <ChevronDown className="w-4 h-4 text-muted-foreground" />
-              ) : (
-                <ChevronUp className="w-4 h-4 text-muted-foreground" />
-              )}
-            </button>
+            <div className="flex items-center justify-between bg-muted/40 border-b border-transparent">
+              <button
+                type="button"
+                data-testid="scripture-ref-toggle"
+                aria-expanded={!isVersesCollapsed}
+                onClick={handleToggleScripture}
+                className="flex-1 flex items-center justify-between p-2.5 sm:p-3 hover:bg-muted text-xs sm:text-sm font-semibold transition-colors text-left"
+              >
+                <div className="flex items-center gap-2 flex-wrap">
+                  <BookIcon className="w-4 h-4 text-primary" />
+                  <span>
+                    Scripture Reference (
+                    {getBibleVersionShortLabel(fetchedScripture?.version || currentBibleId)}
+                    )
+                  </span>
+                  {isStoredScripture && (
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                      saved
+                    </span>
+                  )}
+                </div>
+                {isVersesCollapsed ? (
+                  <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
+                )}
+              </button>
+              {isStoredScripture &&
+                getBibleVersionShortLabel(currentBibleId) !== preferredVersion &&
+                versesText.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleManualFetch}
+                    className="mr-2.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-semibold transition-colors shrink-0"
+                  >
+                    Load {preferredVersion}
+                  </button>
+                )}
+            </div>
             {!isVersesCollapsed && (
               <div className="p-4 bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto">
                 <ScriptureFallbackBanner

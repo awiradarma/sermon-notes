@@ -147,6 +147,18 @@ export function parseVerseChapters(ref: string): Array<{ book: string; osis: str
     return out;
   }
 
+  // Chapter to chapter:verse range: "40-41:20"
+  const chapterToChapterVerse = rest.match(/^(\d+)\s*-\s*(\d+):\d+$/);
+  if (chapterToChapterVerse) {
+    const start = Math.max(1, Number(chapterToChapterVerse[1]));
+    const end = Math.min(meta.chapters, Number(chapterToChapterVerse[2]));
+    const out: Array<{ book: string; osis: string; chapter: number }> = [];
+    for (let ch = start; ch <= end; ch++) {
+      out.push({ book: meta.name, osis: meta.osis, chapter: ch });
+    }
+    return out;
+  }
+
   // Single chapter with verses: "1:1-38" or "3:16"
   const chapterVerse = rest.match(/^(\d+):\d+/);
   if (chapterVerse) {

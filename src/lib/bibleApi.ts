@@ -1,8 +1,10 @@
+import { auth } from './firebase';
 import type { PlanReading } from './readingPlan';
 
 /**
- * Client-side scripture loader routed strictly through the server-side
- * `/api/scripture` proxy so no Bible API keys exist in client assets.
+ * Client-side scripture loader routed strictly through the authenticated
+ * server-side `/api/scripture` proxy so no Bible API keys exist in client
+ * assets and no anonymous proxy access is permitted.
  */
 
 export type BibleVersionCode = 'ESV' | 'WEB' | 'ASV' | 'KJV';
@@ -52,6 +54,15 @@ export function normalizeBibleVersion(raw?: string | null): BibleVersionCode {
   return LEGACY_BIBLE_ID_MAP[raw.trim().toLowerCase()] ?? DEFAULT_BIBLE_VERSION;
 }
 
+/**
+ * Normalizes a legacy note's stored `bibleVersion` field.
+ * Pre-v1.8 notes stored passages in WEB when `bibleVersion` was unset.
+ */
+export function normalizeStoredBibleVersion(raw?: string | null): BibleVersionCode {
+  if (!raw || !raw.trim()) return 'WEB';
+  return LEGACY_BIBLE_ID_MAP[raw.trim().toLowerCase()] ?? 'WEB';
+}
+
 export function getPreferredBibleVersion(): BibleVersionCode {
   if (typeof window === 'undefined') return DEFAULT_BIBLE_VERSION;
   try {
@@ -63,6 +74,24 @@ export function getPreferredBibleVersion(): BibleVersionCode {
 
 export function getBibleVersionShortLabel(version?: string | null): BibleVersionCode {
   return normalizeBibleVersion(version);
+}
+
+export function isScriptureAuthAvailable(): boolean {
+  return Boolean(auth?.currentUser);
+}
+
+async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+    return null;
+  }
+  try {
+    const token = await currentUser.getIdToken(forceRefresh);
+    return token?.trim() || null;
+  } catch (err) {
+    console.warn('Failed to get Firebase ID token for scripture request:', err);
+    return null;
+  }
 }
 
 // In-memory cache ONLY for non-ESV translations (ESV caching is strictly bounded server-side)
@@ -102,7 +131,8 @@ export function reportFums(fumsToken?: string | null): void {
 }
 
 /**
- * Fetches a normalized scripture passage via `/api/scripture`.
+ * Fetches a normalized scripture passage via `/api/scripture` with a verified
+ * Firebase Auth ID token (no anonymous access).
  */
 export async function fetchScripture(
   ref: string,
@@ -110,6 +140,11 @@ export async function fetchScripture(
 ): Promise<ScriptureResult | null> {
   const trimmedRef = ref?.trim();
   if (!trimmedRef) return null;
+
+  const token = await getFirebaseIdToken(false);
+  if (!token) {
+    return null;
+  }
 
   const version = options?.version
     ? normalizeBibleVersion(options.version)
@@ -131,7 +166,25 @@ export async function fetchScripture(
       params.set('planDate', options.planDate);
     }
 
-    const response = await fetch(`/api/scripture?${params.toString()}`);
+    const endpoint = `/api/scripture?${params.toString()}`;
+    let response = await fetch(endpoint, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    // Retry once with a force-refreshed Firebase ID token if token just expired
+    if (response.status === 401) {
+      const refreshed = await getFirebaseIdToken(true);
+      if (refreshed && refreshed !== token) {
+        response = await fetch(endpoint, {
+          headers: {
+            Authorization: `Bearer ${refreshed}`,
+          },
+        });
+      }
+    }
+
     if (!response.ok) {
       console.warn('Scripture proxy error', response.status, response.statusText);
       return null;

@@ -105,6 +105,13 @@ function AppContent() {
     };
   }, [plan, startDate]);
 
+  // Clear client scripture cache on account sign-out / switch
+  useEffect(() => {
+    if (!user) {
+      clearBiblePassageCache();
+    }
+  }, [user]);
+
   // Listen to browser back/forward for all real URLs & deep links
   useEffect(() => {
     const onPopState = () => {
@@ -261,6 +268,7 @@ function AppContent() {
           viewingNoteId ? (
             <NoteReadView
               noteId={viewingNoteId}
+              preferredBibleId={preferredBibleId}
               onBack={handleCloseNoteRead}
               onEdit={(id) => handleEditNote(id, returnTabAfterRead)}
             />
@@ -305,6 +313,7 @@ function AppContent() {
           <EditorView
             key={editingNoteId || (planPrefill ? `plan-${planPrefill.planDay}` : 'new')}
             existingNoteId={editingNoteId}
+            preferredBibleId={preferredBibleId}
             planPrefill={planPrefill}
             todayReflectionPrefill={todayReflectionPrefill}
             onNoteCreated={(id) => setEditingNoteId(id)}

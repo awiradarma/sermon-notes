@@ -99,7 +99,7 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
 
   useEffect(() => {
     let active = true;
-    if (viewingNote && viewingNote.verses.length > 0) {
+    if (user && viewingNote && viewingNote.verses.length > 0) {
       const query = viewingNote.verses.join('; ');
       fetchBibleText(query).then((res) => {
         if (active) setFetchedScripture(res);
@@ -108,7 +108,7 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
     return () => {
       active = false;
     };
-  }, [viewingNote]);
+  }, [user, viewingNote]);
 
   const activeFetchedScripture =
     viewingNote && viewingNote.verses.length > 0 ? fetchedScripture : null;

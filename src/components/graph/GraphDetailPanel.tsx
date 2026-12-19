@@ -14,6 +14,7 @@ import {
   Network,
 } from 'lucide-react';
 import type { Note } from '../../lib/types';
+import { useAuth } from '../auth/AuthProvider';
 import { fetchBibleText, type ScriptureResult } from '../../lib/bibleApi';
 import {
   ScriptureCopyrightFooter,
@@ -54,6 +55,7 @@ export function GraphDetailPanel({
   onNavigateDataset,
   connectedNotes = [],
 }: GraphDetailPanelProps) {
+  const { user } = useAuth();
   const [selectedVerse, setSelectedVerse] = useState<string | null>(null);
   const [verseResult, setVerseResult] = useState<ScriptureResult | null>(null);
   const [loadingVerse, setLoadingVerse] = useState(false);
@@ -65,6 +67,7 @@ export function GraphDetailPanel({
     }
     setSelectedVerse(ref);
     setVerseResult(null);
+    if (!user) return;
     setLoadingVerse(true);
     const res = await fetchBibleText(ref);
     setVerseResult(res);
@@ -324,7 +327,11 @@ export function GraphDetailPanel({
             {selectedVerse && (
               <div className="rounded-xl border border-border bg-background/70 p-3 text-xs">
                 <p className="font-bold text-foreground mb-1">{selectedVerse}</p>
-                {loadingVerse ? (
+                {!user ? (
+                  <p className="text-muted-foreground">
+                    Sign in to preview Scripture passages inline.
+                  </p>
+                ) : loadingVerse ? (
                   <div className="flex items-center gap-1.5 text-muted-foreground py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading verse...
                   </div>

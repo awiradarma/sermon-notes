@@ -1,5 +1,11 @@
 import { getBookMeta } from '../src/lib/bibleBooks.js';
 import volume1Plan from '../src/lib/plans/two-year-volume-1.json' with { type: 'json' };
+import {
+  extractBearerToken,
+  getFirebaseProjectId,
+  resetFirebaseAuthCache,
+  verifyFirebaseIdToken,
+} from './_firebaseAuth.js';
 
 export type CanonicalBibleVersion = 'ESV' | 'WEB' | 'ASV' | 'KJV';
 
@@ -69,10 +75,11 @@ const MAX_VERSE_NUMBER = 176; // Psalm 119
 
 export const ESV_CACHE_TTL_MS = 36 * 60 * 60 * 1000; // 36 hours
 export const ESV_MAX_STORED_VERSES = 500; // Strict Crossway free non-commercial cap
-export const NON_ESV_EDGE_MAX_AGE_SECS = 14 * 24 * 60 * 60; // 14 days (<=14d)
+export const NON_ESV_MAX_AGE_SECS = 14 * 24 * 60 * 60; // 14 days (<=14d)
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const PER_IP_MAX_PER_MIN = 40;
+export const PER_IP_MAX_PER_MIN = 40;
+export const PER_USER_MAX_PER_MIN = 30;
 const GLOBAL_ESV_MAX_PER_MIN = 55; // Crossway hard limit is 60/min
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,14 +93,17 @@ interface EsvCacheEntry {
 // Server-side in-memory ESV cache restricted strictly to today's reading-plan chapters
 const esvPlanCache = new Map<string, EsvCacheEntry>();
 
-// Per-IP and global Crossway rate limit windows
+// Per-IP, per-user, and global Crossway rate limit windows
 const ipRequestTimestamps = new Map<string, number[]>();
+const userRequestTimestamps = new Map<string, number[]>();
 let globalEsvTimestamps: number[] = [];
 
 export function resetScriptureProxyState(): void {
   esvPlanCache.clear();
   ipRequestTimestamps.clear();
+  userRequestTimestamps.clear();
   globalEsvTimestamps = [];
+  resetFirebaseAuthCache();
 }
 
 export function getEsvCacheStats(now: number = Date.now()): {
@@ -159,7 +169,8 @@ function validateSingleSegment(rawSegment: string): ValidatedRefSegment | null {
       v1 < 1 ||
       v1 > MAX_VERSE_NUMBER ||
       v2 < 1 ||
-      v2 > MAX_VERSE_NUMBER
+      v2 > MAX_VERSE_NUMBER ||
+      (c1 === c2 && v2 < v1)
     ) {
       return null;
     }
@@ -175,8 +186,39 @@ function validateSingleSegment(rawSegment: string): ValidatedRefSegment | null {
     };
   }
 
+  // Chapter to chapter:verse range: "40-41:20"
+  const chapterToChapterVerse = rest.match(/^(\d+)\s*-\s*(\d+):(\d+)$/);
+  if (chapterToChapterVerse) {
+    const c1 = Number(chapterToChapterVerse[1]);
+    const c2 = Number(chapterToChapterVerse[2]);
+    const v2 = Number(chapterToChapterVerse[3]);
+    if (
+      c1 < 1 ||
+      c2 < c1 ||
+      c2 > meta.chapters ||
+      c2 - c1 + 1 > MAX_CHAPTERS_PER_SEGMENT ||
+      v2 < 1 ||
+      v2 > MAX_VERSE_NUMBER
+    ) {
+      return null;
+    }
+    const normalized =
+      c1 === c2 ? `${meta.name} ${c1}:1-${v2}` : `${meta.name} ${c1}-${c2}:${v2}`;
+    return {
+      book: meta.name,
+      osis: meta.osis,
+      chapterStart: c1,
+      chapterEnd: c2,
+      verseEnd: v2,
+      normalized,
+      osisId: `${meta.osis}.${c1}.1-${meta.osis}.${c2}.${v2}`,
+    };
+  }
+
   // Single chapter with single verse, verse range, or comma-separated verses: "3:16", "1:1-38", "8:1, 28"
-  const singleChapterVerse = rest.match(/^(\d+):(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)$/);
+  const singleChapterVerse = rest.match(
+    /^(\d+):(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)$/,
+  );
   if (singleChapterVerse) {
     const ch = Number(singleChapterVerse[1]);
     if (ch < 1 || ch > meta.chapters) return null;
@@ -261,12 +303,63 @@ function validateSingleSegment(rawSegment: string): ValidatedRefSegment | null {
 }
 
 /**
+ * Splits a multi-chapter segment (e.g. "Isaiah 40-41:20", "Exodus 11:1-12:20")
+ * into per-chapter chunks for graceful degradation when an upstream API rejects
+ * a cross-chapter range.
+ */
+export function expandSegmentToChapterChunks(seg: ValidatedRefSegment): ValidatedRefSegment[] {
+  if (seg.chapterStart === seg.chapterEnd) return [seg];
+
+  const chunks: ValidatedRefSegment[] = [];
+  for (let ch = seg.chapterStart; ch <= seg.chapterEnd; ch++) {
+    const isFirst = ch === seg.chapterStart;
+    const isLast = ch === seg.chapterEnd;
+
+    if (isFirst && seg.verseStart && seg.verseStart > 1) {
+      chunks.push({
+        book: seg.book,
+        osis: seg.osis,
+        chapterStart: ch,
+        chapterEnd: ch,
+        verseStart: seg.verseStart,
+        verseEnd: MAX_VERSE_NUMBER,
+        normalized: `${seg.book} ${ch}:${seg.verseStart}-${MAX_VERSE_NUMBER}`,
+        osisId: `${seg.osis}.${ch}.${seg.verseStart}-${seg.osis}.${ch}.${MAX_VERSE_NUMBER}`,
+      });
+    } else if (isLast && seg.verseEnd) {
+      chunks.push({
+        book: seg.book,
+        osis: seg.osis,
+        chapterStart: ch,
+        chapterEnd: ch,
+        verseStart: 1,
+        verseEnd: seg.verseEnd,
+        normalized: `${seg.book} ${ch}:1-${seg.verseEnd}`,
+        osisId: `${seg.osis}.${ch}.1-${seg.osis}.${ch}.${seg.verseEnd}`,
+      });
+    } else {
+      chunks.push({
+        book: seg.book,
+        osis: seg.osis,
+        chapterStart: ch,
+        chapterEnd: ch,
+        normalized: `${seg.book} ${ch}`,
+        osisId: `${seg.osis}.${ch}`,
+      });
+    }
+  }
+  return chunks;
+}
+
+/**
  * Validates a human scripture reference against bundled 66-book canonical bounds.
- * Supports single refs ("Genesis 1", "Luke 1:1-38", "Exodus 11:1-12:20", "Philemon")
- * and semicolon-separated multi-refs ("John 3:16; Romans 8:28").
+ * Supports single refs ("Genesis 1", "Luke 1:1-38", "Isaiah 40-41:20",
+ * "Exodus 11:1-12:20", "Philemon") and semicolon-separated multi-refs.
  * Rejects arbitrary text, out-of-range chapters, and oversized ranges.
  */
-export function validateScriptureRef(rawRef: string | null | undefined): ValidatedScriptureRef | null {
+export function validateScriptureRef(
+  rawRef: string | null | undefined,
+): ValidatedScriptureRef | null {
   if (!rawRef || typeof rawRef !== 'string') return null;
   const trimmed = rawRef.trim();
   if (!trimmed || trimmed.length > MAX_REF_LENGTH) return null;
@@ -347,7 +440,6 @@ function getNormalizedReadingsForIsoDate(dateIso: string): string[] {
  * Returns a cache key (`YYYY-MM-DD::NormalizedRef`) ONLY if `normalizedRef` is one of
  * today's scheduled reading-plan chapters (accepting an optional client `planDate` within
  * ±1 calendar day of server UTC date to cover all user timezones cleanly).
- * Returns null for all non-today readings, searches, and note lookups.
  */
 export function resolveTodaysPlanCacheKey(
   normalizedRef: string,
@@ -369,8 +461,6 @@ export function resolveTodaysPlanCacheKey(
     return `${dateKey}::${normalizedRef}`;
   }
 
-  // If no explicit planDate was passed, also check UTC±1 day so users in non-UTC timezones
-  // still benefit from today's plan chapter cache.
   if (!requestedPlanDate) {
     for (const offset of [-1, 1]) {
       const altDate = formatUtcIsoDate(now + offset * 86_400_000);
@@ -386,7 +476,6 @@ export function resolveTodaysPlanCacheKey(
 export function estimateVerseCount(html: string, totalChapters: number): number {
   const markers = html.match(/class=["'][^"']*(?:verse-num|chapter-num)[^"']*["']/gi);
   if (markers && markers.length > 0) return markers.length;
-  // Conservative upper-bound estimate when markup lacks explicit verse-num spans
   return Math.max(1, totalChapters * 40);
 }
 
@@ -422,7 +511,6 @@ function setCachedEsvPlanChapter(
   evictExpiredEsvCache(now);
   if (verseCount > ESV_MAX_STORED_VERSES) return false;
 
-  // Replace existing entry first so size math is exact
   esvPlanCache.delete(cacheKey);
 
   while (getTotalCachedEsvVerses() + verseCount > ESV_MAX_STORED_VERSES && esvPlanCache.size > 0) {
@@ -454,22 +542,26 @@ export function getClientIp(request: Request): string {
   return 'unknown';
 }
 
-function checkPerIpRateLimit(ip: string, now: number): { allowed: boolean; retryAfterSecs: number } {
+function checkSlidingWindowLimit(
+  store: Map<string, number[]>,
+  key: string,
+  maxPerMin: number,
+  now: number,
+): { allowed: boolean; retryAfterSecs: number } {
   const cutoff = now - RATE_LIMIT_WINDOW_MS;
-  const recent = (ipRequestTimestamps.get(ip) || []).filter((ts) => ts > cutoff);
-  if (recent.length >= PER_IP_MAX_PER_MIN) {
-    ipRequestTimestamps.set(ip, recent);
+  const recent = (store.get(key) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxPerMin) {
+    store.set(key, recent);
     const oldest = recent[0] ?? now;
     const retryAfterSecs = Math.max(1, Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000));
     return { allowed: false, retryAfterSecs };
   }
   recent.push(now);
-  ipRequestTimestamps.set(ip, recent);
-  // Prevent unbounded IP map growth on long-lived instances
-  if (ipRequestTimestamps.size > 2000) {
-    for (const [k, list] of ipRequestTimestamps.entries()) {
+  store.set(key, recent);
+  if (store.size > 2000) {
+    for (const [k, list] of store.entries()) {
       const pruned = list.filter((ts) => ts > cutoff);
-      if (pruned.length === 0) ipRequestTimestamps.delete(k);
+      if (pruned.length === 0) store.delete(k);
     }
   }
   return { allowed: true, retryAfterSecs: 0 };
@@ -492,12 +584,12 @@ function stripEmbeddedEsvCopyright(html: string): string {
     .trim();
 }
 
-async function fetchFromEsvApi(
-  validated: ValidatedScriptureRef,
+async function fetchSingleEsvQuery(
+  query: string,
   esvApiKey: string,
-): Promise<ScriptureProxyPayload> {
+): Promise<{ canonical?: string; html: string }> {
   const url = new URL('https://api.esv.org/v3/passage/html/');
-  url.searchParams.set('q', validated.normalizedRef);
+  url.searchParams.set('q', query);
   url.searchParams.set('include-passage-references', 'false');
   url.searchParams.set('include-verse-numbers', 'true');
   url.searchParams.set('include-first-verse-numbers', 'true');
@@ -530,12 +622,53 @@ async function fetchFromEsvApi(
   }
 
   return {
-    ref: data.canonical?.trim() || validated.normalizedRef,
-    version: 'ESV',
+    canonical: data.canonical?.trim(),
     html: cleanedHtml,
-    copyright: ESV_COPYRIGHT,
-    copyrightUrl: ESV_COPYRIGHT_URL,
   };
+}
+
+async function fetchFromEsvApi(
+  validated: ValidatedScriptureRef,
+  esvApiKey: string,
+): Promise<ScriptureProxyPayload> {
+  try {
+    const single = await fetchSingleEsvQuery(validated.normalizedRef, esvApiKey);
+    return {
+      ref: single.canonical || validated.normalizedRef,
+      version: 'ESV',
+      html: single.html,
+      copyright: ESV_COPYRIGHT,
+      copyrightUrl: ESV_COPYRIGHT_URL,
+    };
+  } catch (err) {
+    // Graceful per-chapter degradation for multi-chapter or multi-segment refs
+    const chunks = validated.segments.flatMap(expandSegmentToChapterChunks);
+    if (chunks.length <= 1) {
+      throw err;
+    }
+
+    const htmlParts: string[] = [];
+    for (const chunk of chunks) {
+      try {
+        const res = await fetchSingleEsvQuery(chunk.normalized, esvApiKey);
+        htmlParts.push(`<h4>${chunk.normalized}</h4>\n${res.html}`);
+      } catch {
+        // Continue trying remaining chapters so partial ranges still render cleanly
+      }
+    }
+
+    if (htmlParts.length === 0) {
+      throw err;
+    }
+
+    return {
+      ref: validated.normalizedRef,
+      version: 'ESV',
+      html: htmlParts.join('\n'),
+      copyright: ESV_COPYRIGHT,
+      copyrightUrl: ESV_COPYRIGHT_URL,
+    };
+  }
 }
 
 function extractFumsToken(meta: Record<string, unknown> | undefined): string | undefined {
@@ -545,47 +678,42 @@ function extractFumsToken(meta: Record<string, unknown> | undefined): string | u
   return undefined;
 }
 
-async function fetchFromApiBible(
-  validated: ValidatedScriptureRef,
-  version: Exclude<CanonicalBibleVersion, 'ESV'>,
+async function fetchApiBiblePassageByOsis(
+  bibleId: string,
+  osisId: string,
   bibleApiKey: string,
-): Promise<ScriptureProxyPayload> {
-  const bibleId = API_BIBLE_IDS[version];
+): Promise<{ html: string; reference?: string; copyright?: string; fumsToken?: string } | null> {
+  const passageUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${encodeURIComponent(osisId)}?content-type=html&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true&include-verse-spans=false`;
+  const res = await fetch(passageUrl, {
+    headers: { 'api-key': bibleApiKey },
+  });
+  if (!res.ok) return null;
 
-  // Prefer deterministic /passages/{osisId} for single-segment refs
-  if (validated.segments.length === 1) {
-    const osisId = validated.segments[0].osisId;
-    const passageUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${encodeURIComponent(osisId)}?content-type=html&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true&include-verse-spans=false`;
-    const res = await fetch(passageUrl, {
-      headers: { 'api-key': bibleApiKey },
-    });
-    if (res.ok) {
-      const json = (await res.json()) as {
-        data?: { content?: string; reference?: string; copyright?: string };
-        meta?: Record<string, unknown>;
-      };
-      const html = json.data?.content?.trim();
-      if (html) {
-        const fumsToken = extractFumsToken(json.meta);
-        return {
-          ref: json.data?.reference?.trim() || validated.normalizedRef,
-          version,
-          html,
-          copyright: json.data?.copyright?.trim() || DEFAULT_COPYRIGHT_BY_VERSION[version],
-          ...(fumsToken ? { fumsToken } : {}),
-        };
-      }
-    }
-  }
+  const json = (await res.json()) as {
+    data?: { content?: string; reference?: string; copyright?: string };
+    meta?: Record<string, unknown>;
+  };
+  const html = json.data?.content?.trim();
+  if (!html) return null;
 
-  // Fallback or multi-segment: /search?query=...
-  const searchUrl = `https://rest.api.bible/v1/bibles/${bibleId}/search?query=${encodeURIComponent(validated.normalizedRef)}`;
+  return {
+    html,
+    reference: json.data?.reference?.trim(),
+    copyright: json.data?.copyright?.trim(),
+    fumsToken: extractFumsToken(json.meta),
+  };
+}
+
+async function fetchApiBibleSearch(
+  bibleId: string,
+  query: string,
+  bibleApiKey: string,
+): Promise<{ html: string; copyright?: string; fumsToken?: string } | null> {
+  const searchUrl = `https://rest.api.bible/v1/bibles/${bibleId}/search?query=${encodeURIComponent(query)}`;
   const searchRes = await fetch(searchUrl, {
     headers: { 'api-key': bibleApiKey },
   });
-  if (!searchRes.ok) {
-    throw new Error(`API.Bible upstream error (${searchRes.status})`);
-  }
+  if (!searchRes.ok) return null;
 
   const json = (await searchRes.json()) as {
     data?: {
@@ -615,15 +743,114 @@ async function fetchFromApiBible(
     if (joined) html = `<p>${joined}</p>`;
   }
 
-  if (!html) {
+  if (!html) return null;
+  return {
+    html,
+    copyright: copyright || undefined,
+    fumsToken: extractFumsToken(json.meta),
+  };
+}
+
+async function fetchSingleSegmentApiBible(
+  bibleId: string,
+  seg: ValidatedRefSegment,
+  bibleApiKey: string,
+): Promise<{ html: string; reference?: string; copyright?: string; fumsToken?: string } | null> {
+  // 1. Try direct OSIS passage lookup
+  const direct = await fetchApiBiblePassageByOsis(bibleId, seg.osisId, bibleApiKey);
+  if (direct) return direct;
+
+  // 2. For multi-chapter ranges (e.g. Isaiah 40-41:20), degrade gracefully per chapter
+  if (seg.chapterEnd > seg.chapterStart) {
+    const chunks = expandSegmentToChapterChunks(seg);
+    const htmlParts: string[] = [];
+    let copyright: string | undefined;
+    let fumsToken: string | undefined;
+
+    for (const chunk of chunks) {
+      let chunkResult = await fetchApiBiblePassageByOsis(bibleId, chunk.osisId, bibleApiKey);
+      // If a tail-verse clamped chunk (e.g. ISA.40.12-ISA.40.176) failed, retry whole chapter
+      if (!chunkResult && chunk.verseEnd === MAX_VERSE_NUMBER) {
+        chunkResult = await fetchApiBiblePassageByOsis(
+          bibleId,
+          `${chunk.osis}.${chunk.chapterStart}`,
+          bibleApiKey,
+        );
+      }
+      if (!chunkResult) {
+        chunkResult = await fetchApiBibleSearch(bibleId, chunk.normalized, bibleApiKey);
+      }
+      if (chunkResult) {
+        htmlParts.push(`<h4>${chunk.normalized}</h4>\n${chunkResult.html}`);
+        if (!copyright && chunkResult.copyright) copyright = chunkResult.copyright;
+        if (!fumsToken && chunkResult.fumsToken) fumsToken = chunkResult.fumsToken;
+      }
+    }
+
+    if (htmlParts.length > 0) {
+      return {
+        html: htmlParts.join('\n'),
+        reference: seg.normalized,
+        copyright,
+        fumsToken,
+      };
+    }
+  }
+
+  // 3. Fallback to /search for single-chapter or edge cases
+  const searched = await fetchApiBibleSearch(bibleId, seg.normalized, bibleApiKey);
+  if (searched) {
+    return {
+      ...searched,
+      reference: seg.normalized,
+    };
+  }
+  return null;
+}
+
+async function fetchFromApiBible(
+  validated: ValidatedScriptureRef,
+  version: Exclude<CanonicalBibleVersion, 'ESV'>,
+  bibleApiKey: string,
+): Promise<ScriptureProxyPayload> {
+  const bibleId = API_BIBLE_IDS[version];
+
+  if (validated.segments.length === 1) {
+    const single = await fetchSingleSegmentApiBible(bibleId, validated.segments[0], bibleApiKey);
+    if (!single) {
+      throw new Error('API.Bible returned no matching passage');
+    }
+    return {
+      ref: single.reference || validated.normalizedRef,
+      version,
+      html: single.html,
+      copyright: single.copyright || DEFAULT_COPYRIGHT_BY_VERSION[version],
+      ...(single.fumsToken ? { fumsToken: single.fumsToken } : {}),
+    };
+  }
+
+  // Multi-segment ref (e.g. "John 3:16; Romans 8:28"): fetch each segment cleanly & stitch
+  const htmlParts: string[] = [];
+  let copyright = '';
+  let fumsToken: string | undefined;
+
+  for (const seg of validated.segments) {
+    const segResult = await fetchSingleSegmentApiBible(bibleId, seg, bibleApiKey);
+    if (segResult) {
+      htmlParts.push(`<h4>${seg.normalized}</h4>\n${segResult.html}`);
+      if (!copyright && segResult.copyright) copyright = segResult.copyright;
+      if (!fumsToken && segResult.fumsToken) fumsToken = segResult.fumsToken;
+    }
+  }
+
+  if (htmlParts.length === 0) {
     throw new Error('API.Bible returned no matching passage');
   }
 
-  const fumsToken = extractFumsToken(json.meta);
   return {
     ref: validated.normalizedRef,
     version,
-    html,
+    html: htmlParts.join('\n'),
     copyright: copyright || DEFAULT_COPYRIGHT_BY_VERSION[version],
     ...(fumsToken ? { fumsToken } : {}),
   };
@@ -640,6 +867,7 @@ function jsonResponse(
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': cacheControl,
+      Vary: 'Authorization',
       ...extraHeaders,
     },
   });
@@ -647,9 +875,62 @@ function jsonResponse(
 
 export async function handleScriptureRequest(
   request: Request,
-  options?: { now?: number },
+  options?: { now?: number; firebaseProjectId?: string },
 ): Promise<Response> {
   const now = options?.now ?? Date.now();
+
+  // 1. Require Firebase Auth Bearer token (no anonymous access)
+  const bearerToken = extractBearerToken(request);
+  if (!bearerToken) {
+    return jsonResponse({ error: 'Authentication required' }, 401, 'no-store');
+  }
+
+  // 2. Per-IP rate limit (protects token verification & upstream quotas)
+  const ip = getClientIp(request);
+  const ipRate = checkSlidingWindowLimit(ipRequestTimestamps, ip, PER_IP_MAX_PER_MIN, now);
+  if (!ipRate.allowed) {
+    return jsonResponse(
+      { error: 'Too many scripture requests. Please wait a moment and try again.' },
+      429,
+      'no-store',
+      { 'Retry-After': String(ipRate.retryAfterSecs) },
+    );
+  }
+
+  // 3. Verify Firebase ID token server-side
+  const projectId = options?.firebaseProjectId ?? getFirebaseProjectId();
+  if (!projectId) {
+    return jsonResponse({ error: 'Authentication verification not configured' }, 503, 'no-store');
+  }
+
+  let verifiedUser;
+  try {
+    verifiedUser = await verifyFirebaseIdToken(bearerToken, { projectId, now });
+  } catch (err) {
+    console.error('Firebase token verification error:', err);
+    return jsonResponse({ error: 'Authentication verification failed' }, 401, 'no-store');
+  }
+  if (!verifiedUser) {
+    return jsonResponse({ error: 'Invalid or expired authentication token' }, 401, 'no-store');
+  }
+
+  // 4. Per-user rate limit
+  const userRate = checkSlidingWindowLimit(
+    userRequestTimestamps,
+    verifiedUser.uid,
+    PER_USER_MAX_PER_MIN,
+    now,
+  );
+  if (!userRate.allowed) {
+    return jsonResponse(
+      { error: 'Too many scripture requests. Please wait a moment and try again.' },
+      429,
+      'no-store',
+      { 'Retry-After': String(userRate.retryAfterSecs) },
+    );
+  }
+
+  // 5. Validate query params (version & ref)
   const url = new URL(request.url);
   const rawRef = url.searchParams.get('ref');
   const rawVersion = url.searchParams.get('version');
@@ -663,18 +944,6 @@ export async function handleScriptureRequest(
   const validated = validateScriptureRef(rawRef);
   if (!validated) {
     return jsonResponse({ error: 'Invalid scripture reference' }, 400, 'no-store');
-  }
-
-  // Per-IP rate limit to protect Crossway / API.Bible quotas
-  const ip = getClientIp(request);
-  const rateCheck = checkPerIpRateLimit(ip, now);
-  if (!rateCheck.allowed) {
-    return jsonResponse(
-      { error: 'Too many scripture requests. Please wait a moment and try again.' },
-      429,
-      'no-store',
-      { 'Retry-After': String(rateCheck.retryAfterSecs) },
-    );
   }
 
   const esvApiKey = process.env.ESV_API_KEY?.trim();
@@ -746,7 +1015,7 @@ export async function handleScriptureRequest(
     }
   }
 
-  // Non-ESV (WEB, ASV, KJV) via API.Bible with edge cache TTL <= 14d
+  // Non-ESV (WEB, ASV, KJV) via API.Bible — private browser cache <= 14d (never shared CDN without auth)
   if (!bibleApiKey) {
     return jsonResponse({ error: 'Scripture service not configured' }, 503, 'no-store');
   }
@@ -757,12 +1026,9 @@ export async function handleScriptureRequest(
       version as Exclude<CanonicalBibleVersion, 'ESV'>,
       bibleApiKey,
     );
-    return jsonResponse(
-      payload,
-      200,
-      `public, s-maxage=${NON_ESV_EDGE_MAX_AGE_SECS}, stale-while-revalidate=86400`,
-      { 'X-Scripture-Cache': 'EDGE' },
-    );
+    return jsonResponse(payload, 200, `private, max-age=${NON_ESV_MAX_AGE_SECS}`, {
+      'X-Scripture-Cache': 'PRIVATE',
+    });
   } catch (err) {
     console.error(`Failed to fetch ${version} passage:`, err);
     return jsonResponse({ error: 'Failed to load scripture passage' }, 502, 'no-store');
