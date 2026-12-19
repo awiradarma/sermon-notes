@@ -86,9 +86,12 @@ describe('bibleApi (authenticated scripture proxy client)', () => {
     const res = await fetchBibleText('Genesis 1');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/scripture?ref=Genesis+1&version=ESV');
-    expect(fetchMock.mock.calls[0][1]).toEqual({
-      headers: { Authorization: 'Bearer firebase-id-token-1' },
-    });
+    expect(fetchMock.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer firebase-id-token-1' },
+        signal: expect.any(AbortSignal),
+      }),
+    );
     expect(res).toEqual({
       ref: 'Genesis 1',
       version: 'ESV',
@@ -120,9 +123,12 @@ describe('bibleApi (authenticated scripture proxy client)', () => {
     expect(getIdTokenMock).toHaveBeenNthCalledWith(1, false);
     expect(getIdTokenMock).toHaveBeenNthCalledWith(2, true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1]).toEqual({
-      headers: { Authorization: 'Bearer fresh-token' },
-    });
+    expect(fetchMock.mock.calls[1][1]).toEqual(
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer fresh-token' },
+        signal: expect.any(AbortSignal),
+      }),
+    );
   });
 
   it('respects saved user translation preference (including legacy API.Bible IDs)', async () => {
@@ -195,6 +201,20 @@ describe('bibleApi (authenticated scripture proxy client)', () => {
     expect(sendBeaconMock).toHaveBeenCalledWith(
       'https://fums.api.bible/f3?t=tok-fallback-1',
     );
+  });
+
+  it('aborts and returns null when /api/scripture exceeds client timeout (never hangs forever)', async () => {
+    fetchMock.mockImplementationOnce(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    const res = await fetchBibleText('Genesis 1', { timeoutMs: 25 });
+    expect(res).toBeNull();
   });
 
   it('uses window.fums when available', () => {

@@ -1,54 +1,157 @@
 import { useState } from 'react';
-import { auth } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
   sendPasswordResetEmail,
+  sendEmailVerification,
+  getAdditionalUserInfo,
 } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import {
+  formatGenericAuthError,
+  PENDING_INVITE_STORAGE_KEY,
+  verifyInviteCode,
+} from '../../lib/authErrors';
 
 export function LoginScreen() {
   const [isLogin, setIsLogin] = useState(true);
   const [isResetMode, setIsResetMode] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
+
+  const initializeNewUserProfile = async (uid: string, displayName: string) => {
+    try {
+      await setDoc(
+        doc(db, 'userProfiles', uid),
+        {
+          userId: uid,
+          displayName: displayName || 'Church Member',
+          knownPreachers: [],
+          knownTags: [],
+          themePreference: 'auto',
+          inviteVerified: true,
+        },
+        { merge: true },
+      );
+    } catch {
+      // Non-fatal; profile can be created on first save
+    }
+  };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setInfoMessage('');
+    setSubmitting(true);
+
     try {
       if (isResetMode) {
         if (!email.trim()) {
           setError('Please enter your email address first.');
           return;
         }
-        await sendPasswordResetEmail(auth, email.trim());
-        setInfoMessage('Password reset email sent. Check your inbox (and spam folder).');
+        try {
+          await sendPasswordResetEmail(auth, email.trim());
+        } catch (err: unknown) {
+          const code =
+            typeof err === 'object' && err !== null && 'code' in err
+              ? (err as { code?: string }).code
+              : '';
+          // Prevent email enumeration on user-not-found
+          if (code !== 'auth/user-not-found') {
+            throw err;
+          }
+        }
+        setInfoMessage(
+          'If an account exists for that email, a password reset link has been sent. Check your inbox (and spam folder).',
+        );
         return;
       }
 
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
       } else {
-        await createUserWithEmailAndPassword(auth, email, password);
+        const inviteCheck = await verifyInviteCode(inviteCode);
+        if (!inviteCheck.valid) {
+          setError(
+            inviteCheck.error || 'Invalid invite code. Ask your group leader for the current code.',
+          );
+          return;
+        }
+
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        if (cred?.user) {
+          await initializeNewUserProfile(cred.user.uid, cred.user.displayName || '');
+          try {
+            await sendEmailVerification(cred.user);
+          } catch {
+            // Verification email can also be resent later from Settings/Editor
+          }
+        }
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(
+        formatGenericAuthError(
+          err,
+          isResetMode ? 'reset' : isLogin ? 'login' : 'signup',
+        ),
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleGoogleAuth = async () => {
     setError('');
     setInfoMessage('');
-    const provider = new GoogleAuthProvider();
+    setSubmitting(true);
+
     try {
-      await signInWithPopup(auth, provider);
-    } catch (err: any) {
-      setError(err.message);
+      // On the Sign Up tab, require & verify the invite code before opening Google OAuth
+      let verifiedUpfront = false;
+      if (!isLogin) {
+        const inviteCheck = await verifyInviteCode(inviteCode);
+        if (!inviteCheck.valid) {
+          setError(
+            inviteCheck.error || 'Invalid invite code. Ask your group leader for the current code.',
+          );
+          return;
+        }
+        verifiedUpfront = true;
+      }
+
+      const provider = new GoogleAuthProvider();
+      const cred = await signInWithPopup(auth, provider);
+      const additionalInfo =
+        cred && typeof getAdditionalUserInfo === 'function'
+          ? getAdditionalUserInfo(cred)
+          : null;
+      const isNewUser = additionalInfo?.isNewUser === true;
+
+      if (cred?.user && isNewUser) {
+        if (verifiedUpfront) {
+          await initializeNewUserProfile(cred.user.uid, cred.user.displayName || '');
+        } else {
+          // Brand-new Google user clicked Google from Sign In tab without entering an invite code:
+          // hold them at AuthProvider's invite code gate until verified
+          try {
+            window.sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, cred.user.uid);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      }
+    } catch (err: unknown) {
+      setError(formatGenericAuthError(err, 'google'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -73,7 +176,9 @@ export function LoginScreen() {
           <p className="text-sm text-muted-foreground mt-2">
             {isResetMode
               ? 'Enter your email and we will send a password reset link'
-              : 'SanctuaryNotes stores your notes securely'}
+              : isLogin
+                ? 'SanctuaryNotes stores your notes securely'
+                : 'Enter your church invite code to join our reading group'}
           </p>
         </div>
 
@@ -90,16 +195,34 @@ export function LoginScreen() {
         )}
 
         <form onSubmit={handleEmailAuth} className="space-y-4">
+          {!isResetMode && !isLogin && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium leading-none" htmlFor="invite-code">
+                Church Invite Code
+              </label>
+              <input
+                id="invite-code"
+                type="text"
+                autoComplete="off"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                placeholder="Ask your group leader"
+                required
+              />
+            </div>
+          )}
+
           <div className="space-y-2">
             <label className="text-sm font-medium leading-none" htmlFor="email">Email</label>
-            <input 
-              id="email" 
-              type="email" 
+            <input
+              id="email"
+              type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               placeholder="you@example.com"
-              required 
+              required
             />
           </div>
           {!isResetMode && (
@@ -120,17 +243,21 @@ export function LoginScreen() {
                   </button>
                 )}
               </div>
-              <input 
-                id="password" 
-                type="password" 
+              <input
+                id="password"
+                type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                required 
+                required
               />
             </div>
           )}
-          <button type="submit" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2 w-full shadow-sm hover:scale-[1.02] transition-transform">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2 w-full shadow-sm hover:scale-[1.02] transition-transform"
+          >
             {isResetMode ? 'Send Reset Email' : isLogin ? 'Sign In' : 'Sign Up'}
           </button>
         </form>
@@ -156,8 +283,9 @@ export function LoginScreen() {
               </div>
             </div>
 
-            <button 
+            <button
               type="button"
+              disabled={submitting}
               onClick={handleGoogleAuth}
               className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 border border-input bg-background hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2 w-full hover:scale-[1.02] shadow-sm"
             >

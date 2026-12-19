@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { db } from './firebase';
 import { 
   collection, doc, setDoc, getDoc, updateDoc, deleteDoc, 
-  query, where, orderBy, onSnapshot, serverTimestamp, 
+  query, where, orderBy, limit, onSnapshot, serverTimestamp, 
   Timestamp, increment, arrayUnion, arrayRemove
 } from 'firebase/firestore';
 import { useAuth } from '../components/auth/AuthProvider';
@@ -29,14 +29,22 @@ export const mapNote = (docSnap: any): Note => {
 };
 
 export function usePublicNotes() {
+  const { user } = useAuth();
   const [publicNotes, setPublicNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!user) {
+      setPublicNotes([]);
+      setLoading(false);
+      return;
+    }
+
     const q = query(
       collection(db, 'notes'),
       where('isPublic', '==', true),
-      orderBy('sermonDate', 'desc')
+      orderBy('sermonDate', 'desc'),
+      limit(100),
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -48,12 +56,13 @@ export function usePublicNotes() {
     });
 
     return unsubscribe;
-  }, []);
+  }, [user]);
 
   const likeNote = useCallback(async (docId: string) => {
+    if (!user) throw new Error("Must be logged in");
     const ref = doc(db, 'notes', docId);
     await updateDoc(ref, { heartCount: increment(1) });
-  }, []);
+  }, [user]);
 
   return { publicNotes, loading, likeNote };
 }

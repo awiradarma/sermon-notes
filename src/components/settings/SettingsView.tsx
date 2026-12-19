@@ -13,7 +13,8 @@ import {
   SlidersHorizontal,
   HelpCircle,
 } from 'lucide-react';
-import { auth } from '../../lib/firebase';
+import { sendEmailVerification } from 'firebase/auth';
+import { signOutAndClearLocalData } from '../../lib/firebase';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID } from '../../lib/readingPlan';
@@ -45,6 +46,9 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
   const [draftStartDate, setDraftStartDate] = useState(startDate);
   const [savingStartDate, setSavingStartDate] = useState(false);
   const [savedStartDate, setSavedStartDate] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [reloadingAuth, setReloadingAuth] = useState(false);
+  const isEmailUnverified = user?.emailVerified === false;
 
   useEffect(() => {
     setDraftDisplayName(displayName);
@@ -208,8 +212,50 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
               </button>
             </div>
             <p className="text-xs text-muted-foreground">
-              New reading-plan reflections start {defaultReflectionPublic ? 'shared in Community' : 'private (recommended)'}. You can change privacy on any note individually.
+              New reading-plan reflections start {defaultReflectionPublic ? 'shared with group' : 'private (recommended)'}. You can change sharing on any note individually.
             </p>
+            {isEmailUnverified && user && (
+              <div
+                role="status"
+                data-testid="email-verification-banner"
+                className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2"
+              >
+                <p>
+                  Verify your email address before sharing notes with the group. Private notes and the reading plan work anytime.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await sendEmailVerification(user);
+                        setVerificationSent(true);
+                      } catch {
+                        // Ignore resend rate limits
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700"
+                  >
+                    {verificationSent ? 'Verification email sent' : 'Send verification email'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reloadingAuth}
+                    onClick={async () => {
+                      setReloadingAuth(true);
+                      try {
+                        await user.reload?.();
+                      } finally {
+                        setReloadingAuth(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-amber-600/40 font-semibold hover:bg-amber-500/10"
+                  >
+                    I&apos;ve verified
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Theme Control */}
@@ -371,7 +417,9 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
 
           <button
             type="button"
-            onClick={() => auth.signOut()}
+            onClick={() => {
+              void signOutAndClearLocalData();
+            }}
             className="flex w-full justify-center items-center gap-2 text-muted-foreground font-medium p-3 hover:bg-destructive/10 hover:text-destructive rounded-xl transition-colors border border-border"
           >
             <LogOut className="w-5 h-5" /> Sign Out from Sanctuary

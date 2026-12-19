@@ -2,7 +2,6 @@ export interface EnrichmentPodcast {
   title: string;
   audioFileId?: string;
   audioUrl: string;
-  fallbackUrl?: string;
   durationSecs?: number;
 }
 

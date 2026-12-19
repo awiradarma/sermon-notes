@@ -1,106 +1,156 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const authMocks = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
+  sendEmailVerification: vi.fn(),
+  getAdditionalUserInfo: vi.fn(),
   GoogleAuthProvider: vi.fn(function GoogleAuthProviderStub() {}),
-}))
+}));
 
-vi.mock('firebase/auth', () => authMocks)
-vi.mock('../../lib/firebase', () => ({ auth: { __auth: true } }))
+const firestoreMocks = vi.hoisted(() => ({
+  doc: vi.fn(() => ({ __doc: true })),
+  setDoc: vi.fn(),
+}));
 
-import { LoginScreen } from './LoginScreen'
+vi.mock('firebase/auth', () => authMocks);
+vi.mock('firebase/firestore', () => firestoreMocks);
+vi.mock('../../lib/firebase', () => ({ auth: { __auth: true }, db: { __db: true } }));
 
-describe('LoginScreen', () => {
+import { LoginScreen } from './LoginScreen';
+
+describe('LoginScreen (invite gate + generic errors)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
-    authMocks.signInWithEmailAndPassword.mockResolvedValue({})
-    authMocks.createUserWithEmailAndPassword.mockResolvedValue({})
-    authMocks.signInWithPopup.mockResolvedValue({})
-    authMocks.sendPasswordResetEmail.mockResolvedValue(undefined)
-  })
+    window.sessionStorage.clear();
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    authMocks.signInWithEmailAndPassword.mockReset().mockResolvedValue({ user: { uid: 'u1' } });
+    authMocks.createUserWithEmailAndPassword
+      .mockReset()
+      .mockResolvedValue({ user: { uid: 'new-u1', displayName: '' } });
+    authMocks.signInWithPopup.mockReset().mockResolvedValue({ user: { uid: 'g-u1' } });
+    authMocks.sendPasswordResetEmail.mockReset().mockResolvedValue(undefined);
+    authMocks.sendEmailVerification.mockReset().mockResolvedValue(undefined);
+    authMocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: false });
+    firestoreMocks.setDoc.mockReset().mockResolvedValue(undefined);
+  });
 
-  it('signs in with email and password by default', async () => {
-    const user = userEvent.setup()
-    render(<LoginScreen />)
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    expect(screen.getByText('Welcome back')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Email'), 'alice@example.com')
-    await user.type(screen.getByLabelText('Password'), 'secret123')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+  it('signs in existing accounts with email and password without an invite code', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
+
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Church Invite Code/i)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Password'), 'secret123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
 
     expect(authMocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
       { __auth: true },
       'alice@example.com',
       'secret123',
-    )
-  })
+    );
+  });
 
-  it('toggles to sign-up mode and creates a new account', async () => {
-    const user = userEvent.setup()
-    render(<LoginScreen />)
+  it('blocks signup with wrong invite code and succeeds with valid invite code + sends email verification', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
 
-    await user.click(screen.getByRole('button', { name: /Don't have an account/i }))
-    expect(screen.getByText('Create an account')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Don't have an account/i }));
+    expect(screen.getByText('Create an account')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Email'), 'new@example.com')
-    await user.type(screen.getByLabelText('Password'), 'newpass123')
-    await user.click(screen.getByRole('button', { name: 'Sign Up' }))
+    // Wrong invite code rejected server-side -> account never created
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ valid: false, error: 'Invalid invite code' }), { status: 403 }),
+    );
+    await user.type(screen.getByLabelText(/Church Invite Code/i), 'WRONG-CODE');
+    await user.type(screen.getByLabelText('Email'), 'new@example.com');
+    await user.type(screen.getByLabelText('Password'), 'newpass123');
+    await user.click(screen.getByRole('button', { name: 'Sign Up' }));
 
-    expect(authMocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
-      { __auth: true },
-      'new@example.com',
-      'newpass123',
-    )
+    expect(await screen.findByText(/Invalid invite code/i)).toBeInTheDocument();
+    expect(authMocks.createUserWithEmailAndPassword).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /Already have an account/i }))
-    expect(screen.getByText('Welcome back')).toBeInTheDocument()
-  })
+    // Valid invite code succeeds and triggers verification email
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ valid: true }), { status: 200 }),
+    );
+    const inviteInput = screen.getByLabelText(/Church Invite Code/i);
+    await user.clear(inviteInput);
+    await user.type(inviteInput, 'GRACE-2027');
+    await user.click(screen.getByRole('button', { name: 'Sign Up' }));
 
-  it('displays error message when email authentication fails', async () => {
-    authMocks.signInWithEmailAndPassword.mockRejectedValue(new Error('Invalid credentials'))
-    const user = userEvent.setup()
-    render(<LoginScreen />)
+    await waitFor(() => {
+      expect(authMocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
+        { __auth: true },
+        'new@example.com',
+        'newpass123',
+      );
+      expect(authMocks.sendEmailVerification).toHaveBeenCalledTimes(1);
+    });
 
-    await user.type(screen.getByLabelText('Email'), 'bad@example.com')
-    await user.type(screen.getByLabelText('Password'), 'wrong')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    await user.click(screen.getByRole('button', { name: /Already have an account/i }));
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText('Invalid credentials')).toBeInTheDocument()
-  })
+  it('requires invite code for Google signup on Sign Up tab, while grandfathering existing Google login', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
 
-  it('signs in with Google popup and displays error on failure', async () => {
-    const user = userEvent.setup()
-    render(<LoginScreen />)
+    // Existing Google user on Sign In tab succeeds directly
+    await user.click(screen.getByRole('button', { name: /Google/i }));
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /Google/i }))
-    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1)
+    // On Sign Up tab, missing/wrong invite code blocks Google signup
+    await user.click(screen.getByRole('button', { name: /Don't have an account/i }));
+    await user.click(screen.getByRole('button', { name: /Google/i }));
+    expect(await screen.findByText(/Please enter your church invite code/i)).toBeInTheDocument();
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
+  });
 
-    authMocks.signInWithPopup.mockRejectedValueOnce(new Error('Popup closed'))
-    await user.click(screen.getByRole('button', { name: /Google/i }))
-    expect(await screen.findByText('Popup closed')).toBeInTheDocument()
-  })
+  it('displays generic non-enumerating auth error messages instead of raw Firebase errors', async () => {
+    authMocks.signInWithEmailAndPassword.mockRejectedValue({
+      code: 'auth/user-not-found',
+      message: 'Firebase: Error (auth/user-not-found).',
+    });
+    const user = userEvent.setup();
+    render(<LoginScreen />);
 
-  it('sends a password reset email via Forgot password flow', async () => {
-    const user = userEvent.setup()
-    render(<LoginScreen />)
+    await user.type(screen.getByLabelText('Email'), 'bad@example.com');
+    await user.type(screen.getByLabelText('Password'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
 
-    await user.click(screen.getByRole('button', { name: /Forgot password\?/i }))
-    expect(screen.getByText('Reset your password')).toBeInTheDocument()
+    expect(await screen.findByText(/Invalid email or password/i)).toBeInTheDocument();
+    expect(screen.queryByText(/auth\/user-not-found/i)).not.toBeInTheDocument();
+  });
 
-    await user.type(screen.getByLabelText('Email'), 'member@church.org')
-    await user.click(screen.getByRole('button', { name: 'Send Reset Email' }))
+  it('sends a password reset email with non-enumerating confirmation message', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
+
+    await user.click(screen.getByRole('button', { name: /Forgot password\?/i }));
+    expect(screen.getByText('Reset your password')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Email'), 'member@church.org');
+    await user.click(screen.getByRole('button', { name: 'Send Reset Email' }));
 
     expect(authMocks.sendPasswordResetEmail).toHaveBeenCalledWith(
       { __auth: true },
       'member@church.org',
-    )
-    expect(await screen.findByText(/Password reset email sent/i)).toBeInTheDocument()
+    );
+    expect(await screen.findByText(/If an account exists for that email/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Back to Sign In/i }))
-    expect(screen.getByText('Welcome back')).toBeInTheDocument()
-  })
-})
+    await user.click(screen.getByRole('button', { name: /Back to Sign In/i }));
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+  });
+});

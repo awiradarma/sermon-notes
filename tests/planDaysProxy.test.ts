@@ -70,9 +70,9 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
 
     const res = await getDate(new Request('https://notes.foundonthe.net/api/plan-days/2027-01-01'));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { podcast: { audioUrl: string; fallbackUrl: string } };
+    const body = (await res.json()) as { podcast: { audioUrl: string; fallbackUrl?: string } };
     expect(body.podcast.audioUrl).toBe('/api/plan-days/audio/1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a');
-    expect(body.podcast.fallbackUrl).toContain('drive.google.com');
+    expect(body.podcast.fallbackUrl).toBeUndefined();
   });
 
   it('rejects invalid date formats on /api/plan-days/[date]', async () => {
@@ -187,5 +187,24 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
     expect(headRes.headers.get('Content-Length')).toBe('3500000');
     expect(headRes.headers.get('Accept-Ranges')).toBe('bytes');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rate-limits abusive Drive proxy traffic per IP with 429', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ files: [] }), { status: 200 }));
+    for (let i = 0; i < 60; i++) {
+      const res = await getDate(
+        new Request('https://notes.foundonthe.net/api/plan-days/2027-01-01', {
+          headers: { 'x-forwarded-for': '203.0.113.55' },
+        }),
+      );
+      expect(res.status).toBe(404);
+    }
+    const blocked = await getDate(
+      new Request('https://notes.foundonthe.net/api/plan-days/2027-01-01', {
+        headers: { 'x-forwarded-for': '203.0.113.55' },
+      }),
+    );
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Retry-After')).toBeTruthy();
   });
 });

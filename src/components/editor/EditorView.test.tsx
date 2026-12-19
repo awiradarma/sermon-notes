@@ -161,7 +161,7 @@ describe('EditorView', () => {
     expect(screen.getByTestId('reflection-readings-summary')).toHaveTextContent(
       'Genesis 1, Matthew 1',
     );
-    expect(screen.getByLabelText(/Publish to Community/i)).not.toBeChecked();
+    expect(screen.getByLabelText(/Share with group/i)).not.toBeChecked();
 
     // Once typing starts in body, toggle cards collapse into the slim segmented row (~36px, h-9)
     await user.type(screen.getByLabelText('Sermon Body'), 'Key insight from Genesis 1');
@@ -337,7 +337,7 @@ describe('EditorView', () => {
     await user.click(loveChip.querySelector('button')!);
     expect(screen.queryByText('#love')).not.toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/Publish to Community/i));
+    await user.click(screen.getByLabelText(/Share with group/i));
     await user.type(screen.getByLabelText('Sermon Body'), '<p>Key takeaway</p>');
 
     await user.click(screen.getByTestId('sticky-save-btn'));

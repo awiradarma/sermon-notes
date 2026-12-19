@@ -38,7 +38,7 @@ import {
   ScriptureCopyrightFooter,
   ScriptureFallbackBanner,
 } from '../common/ScriptureFooter';
-import { sanitizeHtml } from '../../lib/sanitize';
+import { sanitizeHtml, toSafeHttpsUrl } from '../../lib/sanitize';
 import { getCuratedLinksForPlanDay } from '../../lib/datasets';
 import {
   DEFAULT_PLAN_ID,
@@ -226,6 +226,18 @@ export function PlanView({
     } else if (willOpen && existing?.fumsToken) {
       reportFums(existing.fumsToken);
     }
+  };
+
+  const handleRetryReading = async (reading: PlanReading) => {
+    if (!user) return;
+    const resultKey = `${selectedDay}:${effectiveBibleVersion}:${reading.label}`;
+    setLoadingReadings((prev) => ({ ...prev, [resultKey]: true }));
+    const result = await fetchBiblePassage(reading, {
+      version: effectiveBibleVersion,
+      planDate: selectedDateIso,
+    });
+    setPassageResults((prev) => ({ ...prev, [resultKey]: result }));
+    setLoadingReadings((prev) => ({ ...prev, [resultKey]: false }));
   };
 
   const handleToggleComplete = async () => {
@@ -623,18 +635,27 @@ export function PlanView({
                                 <ScriptureCopyrightFooter scripture={result} />
                               </div>
                             ) : (
-                              <p className="text-sm text-muted-foreground">
-                                Could not load passage text right now. You can read{' '}
-                                <a
-                                  href={bibleComHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-primary underline"
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                                <p>
+                                  Could not load passage text right now. You can read{' '}
+                                  <a
+                                    href={bibleComHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary underline"
+                                  >
+                                    {reading.label} on Bible.com
+                                  </a>
+                                  .
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRetryReading(reading)}
+                                  className="px-3 py-1 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
                                 >
-                                  {reading.label} on Bible.com
-                                </a>
-                                .
-                              </p>
+                                  Retry
+                                </button>
+                              </div>
                             )}
                           </div>
                         )}
@@ -678,19 +699,6 @@ export function PlanView({
                   >
                     Your browser does not support the audio player.
                   </audio>
-
-                  {enrichment.podcast.fallbackUrl && (
-                    <div className="flex justify-end">
-                      <a
-                        href={enrichment.podcast.fallbackUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors"
-                      >
-                        Open audio directly <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                  )}
                 </section>
               )}
 
@@ -784,7 +792,7 @@ export function PlanView({
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-sm text-muted-foreground">
-                      Capture a personal takeaway from Day {selectedDay}. Private by default — publish to Community anytime.
+                      Capture a personal takeaway from Day {selectedDay}. Private by default — share with group anytime.
                     </p>
                     <button
                       type="button"
@@ -840,10 +848,13 @@ export function PlanView({
                             Study Resources
                           </h4>
                           <ul className="divide-y divide-border">
-                            {enrichment!.sources!.map((src) => (
-                              <li key={src.url} className="py-2.5 first:pt-0 last:pb-0">
+                            {enrichment!.sources!
+                              .map((src) => ({ ...src, safeUrl: toSafeHttpsUrl(src.url) }))
+                              .filter((src): src is typeof src & { safeUrl: string } => Boolean(src.safeUrl))
+                              .map((src) => (
+                              <li key={src.safeUrl} className="py-2.5 first:pt-0 last:pb-0">
                                 <a
-                                  href={src.url}
+                                  href={src.safeUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="flex items-center justify-between gap-3 group"

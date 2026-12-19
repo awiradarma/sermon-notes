@@ -90,6 +90,17 @@ describe('CommunityFeed', () => {
     });
   });
 
+  it('shows sign-in gate with zero note content when signed out', () => {
+    useAuthMock.mockReturnValue({ user: null, loading: false });
+    const onRequestSignIn = vi.fn();
+    render(<CommunityFeed onRequestSignIn={onRequestSignIn} />);
+
+    expect(screen.getByTestId('community-signin-gate')).toBeInTheDocument();
+    expect(screen.getByText(/Community is for Group Members/i)).toBeInTheDocument();
+    expect(screen.queryByText('Sermon on the Mount')).not.toBeInTheDocument();
+    expect(screen.queryByText('Day 1 — Genesis 1 · Matthew 1')).not.toBeInTheDocument();
+  });
+
   it('renders spinner while loading', () => {
     usePublicNotesMock.mockReturnValue({ publicNotes: [], loading: true, likeNote });
     const { container } = render(<CommunityFeed />);

@@ -22,6 +22,8 @@ vi.mock('./components/auth/AuthProvider', () => ({
 vi.mock('./lib/firebase', () => ({
   auth: { signOut: authState.signOut },
   db: {},
+  signOutAndClearLocalData: authState.signOut,
+  AUTH_SYNC_CHANNEL: 'sanctuary_auth_sync',
 }));
 vi.mock('./lib/hooks', () => ({
   useNotes: () => ({

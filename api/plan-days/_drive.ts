@@ -24,12 +24,55 @@ interface CacheEntry<T> {
 }
 
 const FILE_LOOKUP_CACHE_MS = 60_000;
+const DRIVE_RATE_WINDOW_MS = 60_000;
 const lookupCache = new Map<string, CacheEntry<DriveFileMeta | null>>();
 const audioListCache = new Map<string, CacheEntry<Map<string, DriveFileMeta>>>();
+const driveIpTimestamps = new Map<string, number[]>();
 
 export function clearDriveCache() {
   lookupCache.clear();
   audioListCache.clear();
+  driveIpTimestamps.clear();
+}
+
+export function checkDriveRateLimit(
+  request: Request | undefined,
+  maxPerMin = 60,
+  now: number = Date.now(),
+): Response | null {
+  if (!request) return null;
+  const xff = request.headers.get('x-forwarded-for');
+  const ip =
+    (xff ? xff.split(',')[0]?.trim() : '') ||
+    request.headers.get('x-real-ip')?.trim() ||
+    'unknown';
+  const cutoff = now - DRIVE_RATE_WINDOW_MS;
+  const recent = (driveIpTimestamps.get(ip) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxPerMin) {
+    driveIpTimestamps.set(ip, recent);
+    const oldest = recent[0] ?? now;
+    const retryAfter = Math.max(1, Math.ceil((oldest + DRIVE_RATE_WINDOW_MS - now) / 1000));
+    return new Response(
+      JSON.stringify({ error: 'Too many requests. Please wait a moment and try again.' }),
+      {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Retry-After': String(retryAfter),
+        },
+      },
+    );
+  }
+  recent.push(now);
+  driveIpTimestamps.set(ip, recent);
+  if (driveIpTimestamps.size > 2000) {
+    for (const [k, list] of driveIpTimestamps.entries()) {
+      const pruned = list.filter((ts) => ts > cutoff);
+      if (pruned.length === 0) driveIpTimestamps.delete(k);
+    }
+  }
+  return null;
 }
 
 export function getDriveConfig(): DriveConfig | null {

@@ -6,33 +6,100 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidNoteShape(data) {
-      return data.title is string
+      return data.keys().hasOnly([
+          'userId',
+          'authorName',
+          'title',
+          'preacher',
+          'sermonDate',
+          'verses',
+          'tags',
+          'seriesTitle',
+          'content',
+          'scriptureContent',
+          'bibleVersion',
+          'isPublic',
+          'heartCount',
+          'imageUrls',
+          'updatedAt',
+          'planId',
+          'planDay'
+        ])
+        && data.userId is string
+        && data.title is string
         && data.title.size() > 0
+        && data.title.size() <= 300
         && data.isPublic is bool
+        && data.heartCount is int
+        && data.heartCount >= 0
         && data.content is string
+        && data.content.size() <= 200000
         && data.verses is list
+        && data.verses.size() <= 100
         && data.tags is list
-        && (!('planId' in data) || data.planId == null || (data.planId is string && data.planId.size() > 0))
-        && (!('planDay' in data) || data.planDay == null || (data.planDay is int && data.planDay >= 1));
+        && data.tags.size() <= 30
+        && (!('preacher' in data) || (data.preacher is string && data.preacher.size() <= 150))
+        && (!('seriesTitle' in data) || data.seriesTitle == null || (data.seriesTitle is string && data.seriesTitle.size() <= 200))
+        && (!('authorName' in data) || data.authorName == null || (data.authorName is string && data.authorName.size() <= 100))
+        && (!('scriptureContent' in data) || data.scriptureContent == null || (data.scriptureContent is string && data.scriptureContent.size() <= 100000))
+        && (!('bibleVersion' in data) || data.bibleVersion == null || (data.bibleVersion is string && data.bibleVersion.size() <= 64))
+        && (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 10))
+        && (!('planId' in data) || data.planId == null || (data.planId is string && data.planId.size() > 0 && data.planId.size() <= 64))
+        && (!('planDay' in data) || data.planDay == null || (data.planDay is int && data.planDay >= 1 && data.planDay <= 731));
     }
 
     function isValidPlanProgressShape(data) {
-      return data.userId is string
+      return data.keys().hasOnly([
+          'userId',
+          'planId',
+          'startDate',
+          'completedDays',
+          'lastCompletedAt',
+          'updatedAt'
+        ])
+        && data.userId is string
         && data.planId is string
         && data.planId.size() > 0
+        && data.planId.size() <= 64
         && data.startDate is string
         && data.startDate.size() == 10
         && data.completedDays is list
         && data.completedDays.size() <= 731;
     }
 
+    function isValidUserProfileShape(data, userId) {
+      return data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'knownPreachers',
+          'knownTags',
+          'themePreference',
+          'defaultReflectionPublic',
+          'advancedViews',
+          'inviteVerified'
+        ])
+        && data.userId == userId
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('knownPreachers' in data) || (data.knownPreachers is list && data.knownPreachers.size() <= 200))
+        && (!('knownTags' in data) || (data.knownTags is list && data.knownTags.size() <= 200))
+        && (!('themePreference' in data) || data.themePreference in ['light', 'dark', 'auto'])
+        && (!('defaultReflectionPublic' in data) || data.defaultReflectionPublic is bool)
+        && (!('advancedViews' in data) || data.advancedViews is bool)
+        && (!('inviteVerified' in data) || data.inviteVerified is bool);
+    }
+
     function isPublicHeartIncrement() {
-      return resource.data.isPublic == true
+      return isSignedIn()
+        && resource.data.isPublic == true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heartCount'])
         && request.resource.data.heartCount is int
         && resource.data.heartCount is int
@@ -40,17 +107,21 @@ service cloud.firestore {
     }
 
     match /notes/{noteId} {
-      allow read: if resource.data.isPublic == true || isOwner(resource.data.userId);
+      // Community notes require authentication; private notes strictly owner-only
+      allow read: if isSignedIn() && (resource.data.isPublic == true || isOwner(resource.data.userId));
 
+      // Publishing to Community requires verified email; private notes allowed for any signed-in owner
       allow create: if isOwner(request.resource.data.userId)
         && request.resource.data.heartCount == 0
-        && isValidNoteShape(request.resource.data);
+        && isValidNoteShape(request.resource.data)
+        && (request.resource.data.isPublic == false || isEmailVerified());
 
       allow update: if (
           isOwner(resource.data.userId)
           && request.resource.data.userId == resource.data.userId
           && request.resource.data.heartCount == resource.data.heartCount
           && isValidNoteShape(request.resource.data)
+          && (request.resource.data.isPublic == false || isEmailVerified())
         )
         || isPublicHeartIncrement();
 
@@ -77,8 +148,17 @@ service cloud.firestore {
 
     match /userProfiles/{userId} {
       allow read, delete: if isOwner(userId);
-      allow create: if isOwner(userId) && request.resource.data.userId == userId;
-      allow update: if isOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow create: if isOwner(userId) && isValidUserProfileShape(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && request.resource.data.userId == resource.data.userId
+        && isValidUserProfileShape(request.resource.data, userId);
+    }
+
+    match /inviteCodes/{codeHash} {
+      // Only exact 64-char SHA-256 hash get allowed (used by server-side /api/auth/verify-invite);
+      // listing and client writes are strictly denied so codes cannot be enumerated or tampered with.
+      allow get: if codeHash.size() == 64;
+      allow list, write: if false;
     }
 
     match /{document=**} {

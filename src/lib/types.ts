@@ -37,4 +37,5 @@ export interface UserProfile {
   themePreference: 'light' | 'dark' | 'auto';
   defaultReflectionPublic?: boolean;
   advancedViews?: boolean;
+  inviteVerified?: boolean;
 }

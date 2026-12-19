@@ -1,4 +1,5 @@
 import {
+  checkDriveRateLimit,
   getDriveConfig,
   jsonResponse,
   validateAudioFileInFolder,
@@ -32,6 +33,9 @@ async function fetchUpstreamAudio(
 }
 
 async function handleAudioRequest(request: Request, isHead: boolean): Promise<Response> {
+  const limited = checkDriveRateLimit(request, 120);
+  if (limited) return limited;
+
   const config = getDriveConfig();
   if (!config) {
     return jsonResponse({ error: 'Drive proxy not configured' }, 503);

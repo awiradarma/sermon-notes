@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sanitizeHtml } from './sanitize'
+import { sanitizeHtml, toSafeHttpsUrl } from './sanitize'
 
 describe('sanitizeHtml', () => {
   it('returns empty string for null, undefined, or empty input', () => {
@@ -32,5 +32,19 @@ describe('sanitizeHtml', () => {
     expect(clean).not.toContain('<style')
     expect(clean).not.toContain('<svg')
     expect(clean).not.toContain('onload')
+  })
+})
+
+describe('toSafeHttpsUrl', () => {
+  it('accepts strict https URLs and rejects http, javascript, data, and malformed strings', () => {
+    expect(toSafeHttpsUrl('https://www.esv.org')).toBe('https://www.esv.org/')
+    expect(toSafeHttpsUrl('https://www.ligonier.org/learn/articles/genesis')).toBe(
+      'https://www.ligonier.org/learn/articles/genesis',
+    )
+    expect(toSafeHttpsUrl('http://insecure.example.com')).toBeNull()
+    expect(toSafeHttpsUrl('javascript:alert(1)')).toBeNull()
+    expect(toSafeHttpsUrl('data:text/html,<script>alert(1)</script>')).toBeNull()
+    expect(toSafeHttpsUrl('not a url')).toBeNull()
+    expect(toSafeHttpsUrl(null)).toBeNull()
   })
 })

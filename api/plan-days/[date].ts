@@ -1,4 +1,5 @@
 import {
+  checkDriveRateLimit,
   extractAudioFileId,
   fetchDriveJson,
   findFileInFolder,
@@ -15,7 +16,6 @@ interface RawEnrichment {
     title: string;
     audioFileId?: string;
     audioUrl?: string;
-    fallbackUrl?: string;
     durationSecs?: number;
   };
   sources?: Array<{ title: string; publisher: string; url: string }>;
@@ -23,6 +23,9 @@ interface RawEnrichment {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const limited = checkDriveRateLimit(request, 60);
+  if (limited) return limited;
+
   const config = getDriveConfig();
   if (!config) {
     return jsonResponse({ error: 'Drive proxy not configured' }, 503);
@@ -49,9 +52,9 @@ export async function GET(request: Request): Promise<Response> {
       const audioFileId = extractAudioFileId(raw.podcast);
       if (audioFileId) {
         enrichment.podcast = {
-          ...raw.podcast,
+          title: raw.podcast.title,
+          ...(raw.podcast.durationSecs != null ? { durationSecs: raw.podcast.durationSecs } : {}),
           audioFileId,
-          fallbackUrl: raw.podcast.audioUrl,
           audioUrl: `/api/plan-days/audio/${encodeURIComponent(audioFileId)}`,
         };
       }

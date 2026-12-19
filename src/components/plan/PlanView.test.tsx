@@ -110,7 +110,7 @@ describe('PlanView (Today tab)', () => {
       expect(screen.getByTestId('scripture-copyright-footer')).toHaveTextContent(/ESV/i);
       expect(screen.getByRole('link', { name: /esv\.org/i })).toHaveAttribute(
         'href',
-        'https://www.esv.org',
+        'https://www.esv.org/',
       );
     });
 

@@ -4,10 +4,20 @@ import type { User } from 'firebase/auth'
 
 const authMocks = vi.hoisted(() => ({
   onAuthStateChanged: vi.fn(),
+  deleteUser: vi.fn(),
 }))
 
 vi.mock('firebase/auth', () => authMocks)
-vi.mock('../../lib/firebase', () => ({ auth: { __auth: true } }))
+vi.mock('firebase/firestore', () => ({
+  doc: vi.fn(),
+  setDoc: vi.fn(),
+}))
+vi.mock('../../lib/firebase', () => ({
+  auth: { __auth: true },
+  db: { __db: true },
+  AUTH_SYNC_CHANNEL: 'sanctuary_auth_sync',
+  signOutAndClearLocalData: vi.fn(),
+}))
 
 import { AuthProvider, useAuth } from './AuthProvider'
 

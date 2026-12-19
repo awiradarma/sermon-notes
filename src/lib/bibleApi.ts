@@ -10,6 +10,7 @@ import type { PlanReading } from './readingPlan';
 export type BibleVersionCode = 'ESV' | 'WEB' | 'ASV' | 'KJV';
 
 export const DEFAULT_BIBLE_VERSION: BibleVersionCode = 'ESV';
+export const SCRIPTURE_TIMEOUT_MS = 10_000;
 
 export const BIBLE_VERSIONS: ReadonlyArray<{
   code: BibleVersionCode;
@@ -47,6 +48,7 @@ export interface ScriptureResult {
 export interface FetchScriptureOptions {
   version?: string | null;
   planDate?: string;
+  timeoutMs?: number;
 }
 
 export function normalizeBibleVersion(raw?: string | null): BibleVersionCode {
@@ -157,6 +159,23 @@ export async function fetchScripture(
     return cached;
   }
 
+  const timeoutMs = options?.timeoutMs ?? SCRIPTURE_TIMEOUT_MS;
+
+  const fetchWithTimeout = async (url: string, bearerToken: string): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+        },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   try {
     const params = new URLSearchParams({
       ref: trimmedRef,
@@ -167,21 +186,13 @@ export async function fetchScripture(
     }
 
     const endpoint = `/api/scripture?${params.toString()}`;
-    let response = await fetch(endpoint, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    let response = await fetchWithTimeout(endpoint, token);
 
     // Retry once with a force-refreshed Firebase ID token if token just expired
     if (response.status === 401) {
       const refreshed = await getFirebaseIdToken(true);
       if (refreshed && refreshed !== token) {
-        response = await fetch(endpoint, {
-          headers: {
-            Authorization: `Bearer ${refreshed}`,
-          },
-        });
+        response = await fetchWithTimeout(endpoint, refreshed);
       }
     }
 

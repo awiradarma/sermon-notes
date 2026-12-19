@@ -1,5 +1,6 @@
 import { ExternalLink, Info } from 'lucide-react';
 import type { ScriptureResult } from '../../lib/bibleApi';
+import { toSafeHttpsUrl } from '../../lib/sanitize';
 
 interface ScriptureFooterProps {
   scripture: Pick<
@@ -39,9 +40,11 @@ export function ScriptureFallbackBanner({
 export function ScriptureCopyrightFooter({ scripture, compact = false }: ScriptureFooterProps) {
   const isEsv = scripture.version === 'ESV';
   const copyrightText = scripture.copyright || (isEsv ? DEFAULT_ESV_COPYRIGHT : '');
-  const copyrightUrl = scripture.copyrightUrl || (isEsv ? 'https://www.esv.org' : undefined);
+  const safeCopyrightUrl = toSafeHttpsUrl(
+    scripture.copyrightUrl || (isEsv ? 'https://www.esv.org' : undefined),
+  );
 
-  if (!copyrightText && !copyrightUrl) return null;
+  if (!copyrightText && !safeCopyrightUrl) return null;
 
   return (
     <footer
@@ -51,11 +54,11 @@ export function ScriptureCopyrightFooter({ scripture, compact = false }: Scriptu
       }`}
     >
       <span>{copyrightText}</span>
-      {copyrightUrl && (
+      {safeCopyrightUrl && (
         <>
           {' '}
           <a
-            href={copyrightUrl}
+            href={safeCopyrightUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline"

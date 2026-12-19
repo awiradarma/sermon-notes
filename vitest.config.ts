@@ -13,7 +13,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'tests/planDaysProxy.test.ts', 'tests/scriptureProxy.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'tests/planDaysProxy.test.ts', 'tests/scriptureProxy.test.ts', 'tests/verifyInvite.test.ts'],
     css: false,
     clearMocks: true,
     restoreMocks: true,

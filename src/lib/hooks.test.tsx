@@ -11,6 +11,7 @@ const fs = vi.hoisted(() => ({
   query: vi.fn(),
   where: vi.fn(),
   orderBy: vi.fn(),
+  limit: vi.fn(),
   onSnapshot: vi.fn(),
   serverTimestamp: vi.fn(),
   Timestamp: { fromDate: vi.fn() },
@@ -62,6 +63,7 @@ beforeEach(() => {
   fs.query.mockImplementation((...args: unknown[]) => ({ query: args }))
   fs.where.mockImplementation((...args: unknown[]) => ({ where: args }))
   fs.orderBy.mockImplementation((...args: unknown[]) => ({ orderBy: args }))
+  fs.limit.mockImplementation((...args: unknown[]) => ({ limit: args }))
   fs.serverTimestamp.mockReturnValue('SERVER_TS')
   fs.Timestamp.fromDate.mockImplementation((d: Date) => ({ __ts: d }))
   fs.increment.mockImplementation((n: number) => ({ __inc: n }))
@@ -108,10 +110,19 @@ describe('mapNote', () => {
 })
 
 describe('usePublicNotes', () => {
-  it('queries public notes ordered by sermonDate desc', () => {
+  it('queries public notes ordered by sermonDate desc with limit(100) when signed in', () => {
     renderHook(() => usePublicNotes())
     expect(fs.where).toHaveBeenCalledWith('isPublic', '==', true)
     expect(fs.orderBy).toHaveBeenCalledWith('sermonDate', 'desc')
+    expect(fs.limit).toHaveBeenCalledWith(100)
+  })
+
+  it('skips Firestore query and returns empty array when signed out', () => {
+    useAuthMock.mockReturnValue({ user: null, loading: false })
+    const { result } = renderHook(() => usePublicNotes())
+    expect(fs.onSnapshot).not.toHaveBeenCalled()
+    expect(result.current.publicNotes).toEqual([])
+    expect(result.current.loading).toBe(false)
   })
 
   it('starts loading, then exposes mapped notes from the snapshot', () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowLeft,
   PenSquare,
@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Loader2,
   Clock,
+  RefreshCw,
 } from 'lucide-react';
 import { useNotes } from '../../lib/hooks';
 import {
@@ -51,39 +52,88 @@ export function NoteReadView({
 
   const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
   const [fetchedForVersion, setFetchedForVersion] = useState<BibleVersionCode | null>(null);
-  const [attemptedVersion, setAttemptedVersion] = useState<BibleVersionCode | null>(null);
   const [loadingScripture, setLoadingScripture] = useState(false);
+  const [scriptureError, setScriptureError] = useState<string | null>(null);
   const [isScriptureOpen, setIsScriptureOpen] = useState(false);
 
-  // Single source of truth: fetch when Scripture panel is open and needs current preferred translation
-  useEffect(() => {
-    if (!isScriptureOpen || !note || note.verses.length === 0) return;
-    if (attemptedVersion === preferredVersion) return;
-    const storedVer = note.scriptureContent
-      ? normalizeStoredBibleVersion(note.bibleVersion)
-      : null;
-    if (note.scriptureContent && storedVer === preferredVersion && !fetchedScripture) return;
+  // Monotonic sequence counter prevents stale responses without cancelling active fetches on re-render
+  const fetchSeqRef = useRef(0);
+  const prevPreferredVersionRef = useRef<BibleVersionCode>(preferredVersion);
+  const prevNoteIdRef = useRef<string>(noteId);
 
-    let active = true;
-    const query = note.verses.join('; ');
-    Promise.resolve().then(() => {
-      if (active) {
-        setAttemptedVersion(preferredVersion);
-        setLoadingScripture(true);
+  const noteVersesKey = note?.verses?.join('; ') ?? '';
+  const noteHasStored = Boolean(note?.scriptureContent);
+  const noteStoredVersion = noteHasStored
+    ? normalizeStoredBibleVersion(note?.bibleVersion)
+    : null;
+
+  const loadScriptureForVersion = useCallback(
+    async (query: string, version: BibleVersionCode) => {
+      if (!query.trim()) return;
+      const seq = ++fetchSeqRef.current;
+      setLoadingScripture(true);
+      setScriptureError(null);
+      try {
+        const res = await fetchBibleText(query, { version });
+        if (seq !== fetchSeqRef.current) return;
+        if (res) {
+          setFetchedScripture(res);
+          setFetchedForVersion(version);
+          setScriptureError(null);
+        } else {
+          setScriptureError(`Could not load ${version} passage right now.`);
+        }
+      } catch {
+        if (seq !== fetchSeqRef.current) return;
+        setScriptureError(`Could not load ${version} passage right now.`);
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setLoadingScripture(false);
+        }
       }
-    });
-    fetchBibleText(query, { version: preferredVersion }).then((res) => {
-      if (!active) return;
-      if (res) {
-        setFetchedScripture(res);
-        setFetchedForVersion(preferredVersion);
-      }
+    },
+    [],
+  );
+
+  // Reset fetched state when navigating to a different note
+  useEffect(() => {
+    if (prevNoteIdRef.current !== noteId) {
+      prevNoteIdRef.current = noteId;
+      fetchSeqRef.current += 1;
+      setFetchedScripture(null);
+      setFetchedForVersion(null);
       setLoadingScripture(false);
-    });
+      setScriptureError(null);
+      setIsScriptureOpen(false);
+    }
+  }, [noteId]);
+
+  // Re-fetch automatically if user switches preferred translation while panel is open
+  useEffect(() => {
+    if (prevPreferredVersionRef.current === preferredVersion) return;
+    prevPreferredVersionRef.current = preferredVersion;
+    if (!isScriptureOpen || !noteVersesKey) return;
+    if (noteHasStored && noteStoredVersion === preferredVersion) {
+      setScriptureError(null);
+      return;
+    }
+    void loadScriptureForVersion(noteVersesKey, preferredVersion);
+  }, [
+    preferredVersion,
+    isScriptureOpen,
+    noteVersesKey,
+    noteHasStored,
+    noteStoredVersion,
+    loadScriptureForVersion,
+  ]);
+
+  // Cancel in-flight tracking on unmount
+  useEffect(() => {
+    const seqRef = fetchSeqRef;
     return () => {
-      active = false;
+      seqRef.current += 1;
     };
-  }, [isScriptureOpen, preferredVersion, note, attemptedVersion, fetchedScripture]);
+  }, []);
 
   if (loading) {
     return (
@@ -111,21 +161,35 @@ export function NoteReadView({
     );
   }
 
-  const storedVersion = note.scriptureContent
-    ? normalizeStoredBibleVersion(note.bibleVersion)
-    : null;
   const activeFetched =
     fetchedForVersion === preferredVersion ? fetchedScripture : null;
   const usingStoredFallback = Boolean(!activeFetched && note.scriptureContent);
   const scriptureHtml = activeFetched?.html || note.scriptureContent || null;
-  const displayedVersion = activeFetched?.version || storedVersion || preferredVersion;
+  const displayedVersion = activeFetched?.version || noteStoredVersion || preferredVersion;
 
   const handleToggleScripture = () => {
     const nextOpen = !isScriptureOpen;
     setIsScriptureOpen(nextOpen);
-    if (nextOpen && activeFetched?.fumsToken) {
+    if (!nextOpen) return;
+
+    if (activeFetched?.fumsToken) {
       reportFums(activeFetched.fumsToken);
+      return;
     }
+
+    const needsFetch =
+      note.verses.length > 0 &&
+      !activeFetched &&
+      (!note.scriptureContent || noteStoredVersion !== preferredVersion);
+
+    if (needsFetch) {
+      void loadScriptureForVersion(note.verses.join('; '), preferredVersion);
+    }
+  };
+
+  const handleRetryScripture = () => {
+    if (note.verses.length === 0) return;
+    void loadScriptureForVersion(note.verses.join('; '), preferredVersion);
   };
 
   return (
@@ -148,7 +212,7 @@ export function NoteReadView({
             <span
               title={
                 note.isPublic
-                  ? 'Public — visible in Community'
+                  ? 'Shared with group — visible in Community'
                   : 'Private — only visible to you'
               }
               className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
@@ -159,7 +223,7 @@ export function NoteReadView({
             >
               {note.isPublic ? (
                 <>
-                  <Globe className="w-3.5 h-3.5" /> Public
+                  <Globe className="w-3.5 h-3.5" /> Shared
                 </>
               ) : (
                 <>
@@ -234,10 +298,10 @@ export function NoteReadView({
                 type="button"
                 onClick={handleToggleScripture}
                 aria-expanded={isScriptureOpen}
-                className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted/50 transition-colors"
+                className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted/50 transition-colors text-left"
               >
                 <span className="inline-flex flex-wrap items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-primary" />
+                  <BookOpen className="w-4 h-4 text-primary shrink-0" />
                   <span>
                     Scripture Reference ({displayedVersion}
                     {usingStoredFallback ? ' · saved' : ''})
@@ -249,9 +313,9 @@ export function NoteReadView({
                   )}
                 </span>
                 {isScriptureOpen ? (
-                  <ChevronUp className="w-4 h-4 text-muted-foreground" />
+                  <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                  <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
                 )}
               </button>
               {isScriptureOpen && (
@@ -262,6 +326,24 @@ export function NoteReadView({
                     </div>
                   ) : scriptureHtml ? (
                     <div>
+                      {scriptureError && usingStoredFallback && (
+                        <div
+                          role="status"
+                          data-testid="scripture-stored-fallback-notice"
+                          className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground"
+                        >
+                          <span>
+                            {scriptureError} Showing saved {noteStoredVersion} text.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleRetryScripture}
+                            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
+                          >
+                            <RefreshCw className="w-3 h-3" /> Retry
+                          </button>
+                        </div>
+                      )}
                       <ScriptureFallbackBanner
                         fallback={activeFetched?.fallback}
                         fallbackReason={activeFetched?.fallbackReason}
@@ -275,9 +357,24 @@ export function NoteReadView({
                       )}
                     </div>
                   ) : (
-                    <p className="text-sm text-muted-foreground">
-                      Scripture text could not be loaded right now.
-                    </p>
+                    <div
+                      role="alert"
+                      data-testid="scripture-load-error"
+                      className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"
+                    >
+                      <span>
+                        {scriptureError || 'Scripture text could not be loaded right now.'}
+                      </span>
+                      {note.verses.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleRetryScripture}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" /> Retry
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

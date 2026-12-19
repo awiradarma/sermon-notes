@@ -375,10 +375,39 @@ export function validateScriptureRef(
 
   for (const seg of rawSegments) {
     const validated = validateSingleSegment(seg);
-    if (!validated) return null;
-    totalChapters += validated.chapterEnd - validated.chapterStart + 1;
-    if (totalChapters > MAX_TOTAL_CHAPTERS) return null;
-    segments.push(validated);
+    if (validated) {
+      totalChapters += validated.chapterEnd - validated.chapterStart + 1;
+      if (totalChapters > MAX_TOTAL_CHAPTERS) return null;
+      segments.push(validated);
+      continue;
+    }
+
+    // Support legacy comma-separated multi-book strings (e.g. "Genesis 1, Matthew 1")
+    if (seg.includes(',')) {
+      const subParts = seg
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (subParts.length > 1 && segments.length + subParts.length <= MAX_SEGMENTS) {
+        let allValid = true;
+        for (const sub of subParts) {
+          const subValidated = validateSingleSegment(sub);
+          if (!subValidated) {
+            allValid = false;
+            break;
+          }
+          totalChapters += subValidated.chapterEnd - subValidated.chapterStart + 1;
+          if (totalChapters > MAX_TOTAL_CHAPTERS) {
+            allValid = false;
+            break;
+          }
+          segments.push(subValidated);
+        }
+        if (allValid) continue;
+      }
+    }
+
+    return null;
   }
 
   return {

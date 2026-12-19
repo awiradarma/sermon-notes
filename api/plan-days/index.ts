@@ -1,11 +1,15 @@
 import {
+  checkDriveRateLimit,
   fetchDriveJson,
   findFileInFolder,
   getDriveConfig,
   jsonResponse,
 } from './_drive.js';
 
-export async function GET(): Promise<Response> {
+export async function GET(request?: Request): Promise<Response> {
+  const limited = checkDriveRateLimit(request, 60);
+  if (limited) return limited;
+
   const config = getDriveConfig();
   if (!config) {
     return jsonResponse({ error: 'Drive proxy not configured' }, 503);

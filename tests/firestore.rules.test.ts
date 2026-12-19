@@ -7,10 +7,22 @@ import {
   assertSucceeds,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, increment } from 'firebase/firestore'
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  increment,
+} from 'firebase/firestore'
 
 const PROJECT_ID = 'demo-sermon-notes'
 const RULES_PATH = resolve(process.cwd(), 'firestore.rules')
+const SAMPLE_HASH = 'a'.repeat(64)
 
 let testEnv: RulesTestEnvironment
 
@@ -27,6 +39,12 @@ const validNote = (userId: string, overrides: Record<string, unknown> = {}) => (
   imageUrls: [],
   ...overrides,
 })
+
+const verifiedCtx = (uid: string) =>
+  testEnv.authenticatedContext(uid, { email: `${uid}@church.org`, email_verified: true })
+
+const unverifiedCtx = (uid: string) =>
+  testEnv.authenticatedContext(uid, { email: `${uid}@church.org`, email_verified: false })
 
 beforeAll(async () => {
   const [host, portStr] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':')
@@ -53,6 +71,7 @@ beforeEach(async () => {
       knownTags: [],
       themePreference: 'auto',
     })
+    await setDoc(doc(db, 'inviteCodes', SAMPLE_HASH), { active: true, label: 'Church 2027' })
   })
 })
 
@@ -61,53 +80,126 @@ afterAll(async () => {
 })
 
 describe('firestore.rules', () => {
-  describe('notes read access', () => {
-    it('allows anyone to read public notes, but denies private notes to non-owners', async () => {
+  describe('notes read access (Community signed-in only)', () => {
+    it('denies unauthenticated reads on both public and private notes', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
 
-      await assertSucceeds(getDoc(doc(anonDb, 'notes', 'public-alice')))
+      await assertFails(getDoc(doc(anonDb, 'notes', 'public-alice')))
       await assertFails(getDoc(doc(anonDb, 'notes', 'private-alice')))
+      await assertFails(
+        getDocs(query(collection(anonDb, 'notes'), where('isPublic', '==', true))),
+      )
+    })
+
+    it('allows signed-in users to read public notes, and only owners to read private notes', async () => {
+      const bobDb = verifiedCtx('bob').firestore()
+      const unverifiedBobDb = unverifiedCtx('bob').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
 
       await assertSucceeds(getDoc(doc(bobDb, 'notes', 'public-alice')))
+      await assertSucceeds(getDoc(doc(unverifiedBobDb, 'notes', 'public-alice')))
       await assertFails(getDoc(doc(bobDb, 'notes', 'private-alice')))
-
       await assertSucceeds(getDoc(doc(aliceDb, 'notes', 'private-alice')))
     })
   })
 
-  describe('notes create access', () => {
-    it('allows signed-in users to create their own note with heartCount 0', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
-      await assertSucceeds(setDoc(doc(aliceDb, 'notes', 'new-1'), validNote('alice')))
+  describe('notes create access & email verification gate', () => {
+    it('allows unverified signed-in users to create private notes, but denies publishing public notes', async () => {
+      const unverifiedDb = unverifiedCtx('alice').firestore()
+      const verifiedDb = verifiedCtx('alice').firestore()
+
+      await assertSucceeds(
+        setDoc(doc(unverifiedDb, 'notes', 'priv-1'), validNote('alice', { isPublic: false })),
+      )
+      await assertFails(
+        setDoc(doc(unverifiedDb, 'notes', 'pub-unverified'), validNote('alice', { isPublic: true })),
+      )
+      await assertSucceeds(
+        setDoc(doc(verifiedDb, 'notes', 'pub-verified'), validNote('alice', { isPublic: true })),
+      )
     })
 
-    it('denies unauthenticated creates, impersonation, and pre-inflated heartCount', async () => {
+    it('denies unauthenticated creates, impersonation, pre-inflated heartCount, unknown keys, and oversized fields', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
 
       await assertFails(setDoc(doc(anonDb, 'notes', 'a1'), validNote('alice')))
       await assertFails(setDoc(doc(aliceDb, 'notes', 'a2'), validNote('bob')))
       await assertFails(setDoc(doc(aliceDb, 'notes', 'a3'), validNote('alice', { heartCount: 5 })))
       await assertFails(setDoc(doc(aliceDb, 'notes', 'a4'), validNote('alice', { title: '' })))
+
+      // Field limits & hasOnly keys
+      await assertFails(
+        setDoc(doc(aliceDb, 'notes', 'long-title'), validNote('alice', { title: 'x'.repeat(301) })),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'long-content'),
+          validNote('alice', { content: 'a'.repeat(200001) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'many-verses'),
+          validNote('alice', { verses: Array.from({ length: 101 }, (_, i) => `Genesis ${i}`) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'many-tags'),
+          validNote('alice', { tags: Array.from({ length: 31 }, (_, i) => `t${i}`) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'many-images'),
+          validNote('alice', { imageUrls: Array.from({ length: 11 }, (_, i) => `https://img/${i}`) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'long-preacher'),
+          validNote('alice', { preacher: 'P'.repeat(151) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'long-scripture'),
+          validNote('alice', { scriptureContent: 's'.repeat(100001) }),
+        ),
+      )
+      await assertFails(
+        setDoc(
+          doc(aliceDb, 'notes', 'extra-key'),
+          validNote('alice', { evilAdminFlag: true }),
+        ),
+      )
     })
   })
 
   describe('notes update and like access', () => {
-    it('allows owner to edit content/title while preserving userId and heartCount', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
-      await assertSucceeds(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { title: 'Updated Title' }))
+    it('allows verified owner to edit public note while blocking unverified owner from publishing', async () => {
+      const verifiedAlice = verifiedCtx('alice').firestore()
+      const unverifiedAlice = unverifiedCtx('alice').firestore()
+
+      await assertSucceeds(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { title: 'Updated Title' }))
+      // Unverified owner cannot flip private note to public
+      await assertFails(updateDoc(doc(unverifiedAlice, 'notes', 'private-alice'), { isPublic: true }))
+      // Unverified owner can still edit private note
+      await assertSucceeds(updateDoc(doc(unverifiedAlice, 'notes', 'private-alice'), { title: 'Private Edit' }))
+
       // Cannot reassign ownership or arbitrarily inflate heartCount
-      await assertFails(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { userId: 'bob' }))
-      await assertFails(updateDoc(doc(aliceDb, 'notes', 'public-alice'), { heartCount: 99 }))
+      await assertFails(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { userId: 'bob' }))
+      await assertFails(updateDoc(doc(verifiedAlice, 'notes', 'public-alice'), { heartCount: 99 }))
     })
 
-    it('allows atomic +1 heartCount increment on public notes only, blocking other edits', async () => {
+    it('requires signed-in user for atomic +1 heartCount increment on public notes only', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
+      const bobDb = verifiedCtx('bob').firestore()
 
-      await assertSucceeds(updateDoc(doc(anonDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
+      // Unauthenticated heart increment is now denied
+      await assertFails(updateDoc(doc(anonDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
+      // Signed-in heart increment succeeds
       await assertSucceeds(updateDoc(doc(bobDb, 'notes', 'public-alice'), { heartCount: increment(1) }))
 
       // Disallowed: +5 jump, decrement, editing content alongside like, or liking private notes
@@ -127,8 +219,8 @@ describe('firestore.rules', () => {
   describe('notes delete access', () => {
     it('allows only the owner to delete a note', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const bobDb = verifiedCtx('bob').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
 
       await assertFails(deleteDoc(doc(anonDb, 'notes', 'public-alice')))
       await assertFails(deleteDoc(doc(bobDb, 'notes', 'public-alice')))
@@ -136,11 +228,11 @@ describe('firestore.rules', () => {
     })
   })
 
-  describe('userProfiles and catch-all deny', () => {
-    it('restricts userProfiles strictly to the owning user', async () => {
+  describe('userProfiles caps, inviteCodes, and catch-all deny', () => {
+    it('restricts userProfiles strictly to owner and enforces schema/size caps', async () => {
       const anonDb = testEnv.unauthenticatedContext().firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const bobDb = verifiedCtx('bob').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
 
       await assertFails(getDoc(doc(anonDb, 'userProfiles', 'alice')))
       await assertFails(getDoc(doc(bobDb, 'userProfiles', 'alice')))
@@ -149,19 +241,44 @@ describe('firestore.rules', () => {
       await assertSucceeds(getDoc(doc(aliceDb, 'userProfiles', 'alice')))
       await assertSucceeds(updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { displayName: 'Alice W' }))
       await assertFails(updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { userId: 'bob' }))
+      await assertFails(
+        updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { displayName: 'A'.repeat(101) }),
+      )
+      await assertFails(
+        updateDoc(doc(aliceDb, 'userProfiles', 'alice'), {
+          knownTags: Array.from({ length: 201 }, (_, i) => `t${i}`),
+        }),
+      )
+      await assertFails(
+        updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { themePreference: 'neon' }),
+      )
+      await assertFails(
+        updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { unauthorizedField: true }),
+      )
+    })
+
+    it('allows exact 64-char hash get on inviteCodes, but denies listing or writing', async () => {
+      const anonDb = testEnv.unauthenticatedContext().firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
+
+      await assertSucceeds(getDoc(doc(anonDb, 'inviteCodes', SAMPLE_HASH)))
+      await assertFails(getDoc(doc(anonDb, 'inviteCodes', 'short')))
+      await assertFails(getDocs(collection(anonDb, 'inviteCodes')))
+      await assertFails(getDocs(collection(aliceDb, 'inviteCodes')))
+      await assertFails(setDoc(doc(aliceDb, 'inviteCodes', 'b'.repeat(64)), { active: true }))
     })
 
     it('denies access to unspecified collections', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
       await assertFails(getDoc(doc(aliceDb, 'admin', 'secret')))
       await assertFails(setDoc(doc(aliceDb, 'admin', 'secret'), { ok: true }))
     })
   })
 
   describe('plan notes optional fields', () => {
-    it('allows creating and liking a public plan reflection note with planId and planDay', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
+    it('allows verified owner to create and signed-in user to like a public plan reflection note', async () => {
+      const aliceDb = verifiedCtx('alice').firestore()
+      const bobDb = verifiedCtx('bob').firestore()
 
       await assertSucceeds(
         setDoc(
@@ -182,7 +299,7 @@ describe('firestore.rules', () => {
     })
 
     it('rejects invalid planId or planDay types', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
       await assertFails(
         setDoc(doc(aliceDb, 'notes', 'bad-plan-id'), validNote('alice', { planId: '' })),
       )
@@ -205,11 +322,10 @@ describe('firestore.rules', () => {
       ...overrides,
     })
 
-    it('allows owner CRUD on their own planProgress doc (including reading before creation)', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+    it('allows owner CRUD on their own planProgress doc (including unverified users reading/writing plan progress)', async () => {
+      const aliceDb = unverifiedCtx('alice').firestore()
       const ref = doc(aliceDb, 'planProgress', 'alice_two-year-volume-1')
 
-      // Listening/reading own non-existent progress doc succeeds
       await assertSucceeds(getDoc(ref))
       await assertSucceeds(setDoc(ref, validProgress('alice')))
       await assertSucceeds(getDoc(ref))
@@ -218,8 +334,8 @@ describe('firestore.rules', () => {
     })
 
     it('denies non-owners and unauthenticated users from reading or modifying planProgress', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
-      const bobDb = testEnv.authenticatedContext('bob').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
+      const bobDb = verifiedCtx('bob').firestore()
       const anonDb = testEnv.unauthenticatedContext().firestore()
       const docId = 'alice_two-year-volume-1'
 
@@ -233,7 +349,7 @@ describe('firestore.rules', () => {
     })
 
     it('validates planProgress shape and caps completedDays size at 731', async () => {
-      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const aliceDb = verifiedCtx('alice').firestore()
       const tooMany = Array.from({ length: 732 }, (_, i) => i + 1)
 
       await assertFails(
@@ -244,6 +360,9 @@ describe('firestore.rules', () => {
       )
       await assertFails(
         setDoc(doc(aliceDb, 'planProgress', 'wrong-id'), validProgress('alice')),
+      )
+      await assertFails(
+        setDoc(doc(aliceDb, 'planProgress', 'alice_two-year-volume-1'), validProgress('alice', { extra: 1 })),
       )
     })
   })

@@ -21,12 +21,15 @@ import {
   ChevronUp,
   CalendarCheck,
   BookOpen,
+  LogIn,
+  Lock,
 } from 'lucide-react';
 import { sanitizeHtml } from '../../lib/sanitize';
 import { PLAN_SERIES_TITLE, PLAN_TAG } from '../../lib/readingPlan';
 
 interface CommunityFeedProps {
   onGoToToday?: () => void;
+  onRequestSignIn?: () => void;
 }
 
 function isReadingPlanNote(note: Note): boolean {
@@ -42,7 +45,7 @@ function isGenericAuthorName(name?: string | null): boolean {
   return !trimmed || trimmed === 'church member' || trimmed === 'user';
 }
 
-export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
+export function CommunityFeed({ onGoToToday, onRequestSignIn }: CommunityFeedProps) {
   const { user } = useAuth();
   const { publicNotes, loading, likeNote } = usePublicNotes();
   const notesHook = useNotes?.();
@@ -125,6 +128,34 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
     setLikedLocal((p) => ({ ...p, [noteId]: true }));
     likeNote(noteId).catch(console.error);
   };
+
+  if (!user) {
+    return (
+      <div
+        data-testid="community-signin-gate"
+        className="flex flex-col flex-1 min-h-0 w-full items-center justify-center p-6 bg-background"
+      >
+        <div className="w-full max-w-md bg-card border border-border rounded-2xl p-8 text-center shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="text-xl font-bold text-foreground">Community is for Group Members</h2>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Shared notes and reflections are private to our church group. Sign in to view and share with the group.
+          </p>
+          {onRequestSignIn && (
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
+            >
+              <LogIn className="w-4 h-4" /> Sign In
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

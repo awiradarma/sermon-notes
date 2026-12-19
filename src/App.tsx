@@ -301,7 +301,10 @@ function AppContent() {
       )}
 
       {activeTab === 'community' && (
-        <CommunityFeed onGoToToday={() => handleTabChange('plan')} />
+        <CommunityFeed
+          onGoToToday={() => handleTabChange('plan')}
+          onRequestSignIn={() => handleTabChange('home')}
+        />
       )}
 
       {activeTab === 'more' && (
