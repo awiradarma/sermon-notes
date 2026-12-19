@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { deleteUser, onAuthStateChanged } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -14,9 +14,16 @@ import {
 type AuthContextType = {
   user: User | null;
   loading: boolean;
+  emailVerified: boolean;
+  refreshUser: () => Promise<boolean>;
 };
 
-const AuthContext = createContext<AuthContextType>({ user: null, loading: true });
+const AuthContext = createContext<AuthContextType>({
+  user: null,
+  loading: true,
+  emailVerified: true,
+  refreshUser: async () => false,
+});
 
 function readPendingInviteUid(): string | null {
   if (typeof window === 'undefined') return null;
@@ -38,6 +45,7 @@ function clearPendingInviteUid(): void {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerifiedState, setEmailVerifiedState] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [inviteGateRequired, setInviteGateRequired] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
@@ -51,10 +59,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!currentUser) {
         setUser(null);
+        setEmailVerifiedState(true);
         setInviteGateRequired(false);
         setLoading(false);
         return;
       }
+
+      setEmailVerifiedState(currentUser.emailVerified !== false);
 
       // Layer 1 rollback in progress (new Google user on Sign In tab being deleted):
       // keep user locked out so the app never flashes during deleteUser().
@@ -197,10 +208,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshUser = useCallback(async (): Promise<boolean> => {
+    const target = auth.currentUser ?? user;
+    if (!target) return false;
+    if (typeof target.reload === 'function') {
+      await target.reload();
+    }
+    const latest = auth.currentUser ?? target;
+    const isVerified = latest.emailVerified === true;
+    setEmailVerifiedState(latest.emailVerified !== false);
+    setUser(latest);
+    return isVerified;
+  }, [user]);
+
   const requiresGate = Boolean(user && inviteGateRequired);
 
   return (
-    <AuthContext.Provider value={{ user: requiresGate ? null : user, loading }}>
+    <AuthContext.Provider
+      value={{
+        user: requiresGate ? null : user,
+        loading,
+        emailVerified: emailVerifiedState,
+        refreshUser,
+      }}
+    >
       {!loading &&
         (requiresGate ? (
           <div

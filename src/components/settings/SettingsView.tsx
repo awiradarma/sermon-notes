@@ -14,7 +14,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { sendEmailVerification } from 'firebase/auth';
-import { signOutAndClearLocalData } from '../../lib/firebase';
+import { auth, signOutAndClearLocalData } from '../../lib/firebase';
 import { formatResendVerificationError } from '../../lib/authErrors';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
@@ -29,7 +29,7 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsViewProps) {
-  const { user } = useAuth();
+  const { user, emailVerified: ctxEmailVerified, refreshUser } = useAuth();
   const { notes, updateNote } = useNotes();
   const { progress, startDate, updateStartDate } = usePlanProgress(DEFAULT_PLAN_ID);
   const {
@@ -50,8 +50,14 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
   const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
+  const [verificationCheckMsg, setVerificationCheckMsg] = useState<string | null>(null);
+  const [verifiedConfirmed, setVerifiedConfirmed] = useState(false);
   const [reloadingAuth, setReloadingAuth] = useState(false);
-  const isEmailUnverified = user?.emailVerified === false;
+  const isEmailUnverified =
+    !verifiedConfirmed &&
+    (typeof ctxEmailVerified === 'boolean'
+      ? !ctxEmailVerified && user?.emailVerified === false
+      : user?.emailVerified === false);
 
   useEffect(() => {
     setDraftDisplayName(displayName);
@@ -217,6 +223,16 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
             <p className="text-xs text-muted-foreground">
               New reading-plan reflections start {defaultReflectionPublic ? 'shared with group' : 'private (recommended)'}. You can change sharing on any note individually.
             </p>
+            {verifiedConfirmed && (
+              <div
+                role="status"
+                data-testid="email-verified-confirmation"
+                className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-800 dark:text-emerald-300 flex items-center gap-2"
+              >
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Email verified! You&apos;re all set for account recovery.</span>
+              </div>
+            )}
             {isEmailUnverified && user && (
               <div
                 role="status"
@@ -226,6 +242,15 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 <p>
                   Verify your email so you can recover your account if you forget your password.
                 </p>
+                {verificationCheckMsg && (
+                  <p
+                    role="status"
+                    data-testid="verification-check-feedback"
+                    className="font-medium text-amber-900 dark:text-amber-200"
+                  >
+                    {verificationCheckMsg}
+                  </p>
+                )}
                 {verificationError && (
                   <p role="alert" className="text-destructive font-medium">
                     {verificationError}
@@ -234,10 +259,11 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={sendingVerification}
+                    disabled={sendingVerification || reloadingAuth}
                     onClick={async () => {
                       setSendingVerification(true);
                       setVerificationError(null);
+                      setVerificationCheckMsg(null);
                       setVerificationSent(false);
                       try {
                         await sendEmailVerification(user);
@@ -258,18 +284,40 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                   </button>
                   <button
                     type="button"
-                    disabled={reloadingAuth}
+                    disabled={reloadingAuth || sendingVerification}
                     onClick={async () => {
                       setReloadingAuth(true);
+                      setVerificationError(null);
+                      setVerificationCheckMsg(null);
                       try {
-                        await user.reload?.();
+                        let isNowVerified = false;
+                        if (typeof refreshUser === 'function') {
+                          isNowVerified = await refreshUser();
+                        } else {
+                          const target = auth?.currentUser ?? user;
+                          if (typeof target?.reload === 'function') {
+                            await target.reload();
+                          }
+                          isNowVerified = (auth?.currentUser ?? target)?.emailVerified === true;
+                        }
+                        if (isNowVerified) {
+                          setVerifiedConfirmed(true);
+                        } else {
+                          setVerificationCheckMsg(
+                            'Still not verified yet — check inbox/spam, or resend.',
+                          );
+                        }
+                      } catch {
+                        setVerificationError(
+                          'Could not check verification status right now. Please try again.',
+                        );
                       } finally {
                         setReloadingAuth(false);
                       }
                     }}
-                    className="px-2.5 py-1 rounded-lg border border-amber-600/40 font-semibold hover:bg-amber-500/10"
+                    className="px-2.5 py-1 rounded-lg border border-amber-600/40 font-semibold hover:bg-amber-500/10 disabled:opacity-60"
                   >
-                    I&apos;ve verified
+                    {reloadingAuth ? 'Checking...' : "I've verified"}
                   </button>
                 </div>
               </div>
