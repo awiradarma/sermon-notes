@@ -11,6 +11,8 @@ const authState = vi.hoisted(() => ({
   signOut: vi.fn(),
   updateStartDate: vi.fn(),
   updateUserProfile: vi.fn(),
+  removeNote: vi.fn(),
+  extraNotes: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock('./components/auth/AuthProvider', () => ({
@@ -39,8 +41,10 @@ vi.mock('./lib/hooks', () => ({
         imageUrls: [],
         updatedAt: new Date(2026, 11, 13),
       },
+      ...authState.extraNotes,
     ],
     loading: false,
+    removeNote: authState.removeNote,
   }),
   usePlanProgress: () => ({
     progress: null,
@@ -179,6 +183,8 @@ describe('App', () => {
     authState.signOut.mockReset();
     authState.updateStartDate.mockReset();
     authState.updateUserProfile.mockReset().mockResolvedValue(undefined);
+    authState.removeNote.mockReset().mockResolvedValue(undefined);
+    authState.extraNotes = [];
     window.history.replaceState(null, '', '/');
   });
 
@@ -300,5 +306,66 @@ describe('App', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out from Sanctuary/i }));
     expect(authState.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('safely cleans up blank duplicate Day 1 reflections while keeping the edited reflection', () => {
+    authState.user = { uid: 'u1', email: 'andre@church.org' };
+    authState.extraNotes = [
+      {
+        docId: 'day1-blank-1',
+        userId: 'u1',
+        title: 'Day 1 — Genesis 1 · Matthew 1',
+        preacher: '',
+        sermonDate: new Date(2027, 0, 1),
+        verses: ['Genesis 1', 'Matthew 1'],
+        tags: ['reading-plan', 'day-001'],
+        content: '',
+        isPublic: false,
+        heartCount: 0,
+        imageUrls: [],
+        updatedAt: new Date(2027, 0, 1, 12, 0, 0),
+        planId: 'two-year-volume-1',
+        planDay: 1,
+      },
+      {
+        docId: 'day1-edited',
+        userId: 'u1',
+        title: 'Day 1 — Genesis 1 · Matthew 1',
+        preacher: '',
+        sermonDate: new Date(2027, 0, 1),
+        verses: ['Genesis 1', 'Matthew 1'],
+        tags: ['reading-plan', 'day-001'],
+        content: '<p>In the beginning, God.</p>',
+        isPublic: true,
+        heartCount: 1,
+        imageUrls: [],
+        updatedAt: new Date(2027, 0, 1, 9, 0, 0),
+        planId: 'two-year-volume-1',
+        planDay: 1,
+      },
+      {
+        docId: 'day1-blank-2',
+        userId: 'u1',
+        title: 'Day 1 — Genesis 1 · Matthew 1',
+        preacher: '',
+        sermonDate: new Date(2027, 0, 1),
+        verses: ['Genesis 1', 'Matthew 1'],
+        tags: ['reading-plan', 'day-001'],
+        content: '<p></p>',
+        isPublic: false,
+        heartCount: 0,
+        imageUrls: [],
+        updatedAt: new Date(2027, 0, 1, 11, 0, 0),
+        planId: 'two-year-volume-1',
+        planDay: 1,
+      },
+    ];
+
+    renderApp();
+
+    expect(authState.removeNote).toHaveBeenCalledTimes(2);
+    expect(authState.removeNote).toHaveBeenCalledWith('day1-blank-1');
+    expect(authState.removeNote).toHaveBeenCalledWith('day1-blank-2');
+    expect(authState.removeNote).not.toHaveBeenCalledWith('day1-edited');
   });
 });

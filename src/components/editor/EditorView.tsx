@@ -4,7 +4,9 @@ import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '
 import { fetchBibleText } from '../../lib/bibleApi';
 import { TipTapEditor } from './TipTapEditor';
 import { BIBLE_BOOKS } from '../../lib/bibleBooks';
+import { findPlanDayNote } from '../../lib/readingPlan';
 import { sanitizeHtml } from '../../lib/sanitize';
+import type { Note } from '../../lib/types';
 import {
   Save,
   Calendar,
@@ -84,7 +86,10 @@ export function EditorView({
 
   // Generate deterministic ID on mount
   const [localNoteId] = useState(() => existingNoteId || generateNoteId());
+  const [resolvedExistingId, setResolvedExistingId] = useState<string | undefined>(existingNoteId);
   const persistedNoteIdRef = useRef<string | undefined>(existingNoteId);
+  const notesRef = useRef<Note[]>(notes);
+  notesRef.current = notes;
 
   const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false,
@@ -125,7 +130,22 @@ export function EditorView({
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
   // Lock prefilled verses so plan reflections do NOT auto-fetch/save scriptureContent (stays on-demand)
   const [scriptureRefLoaded, setScriptureRefLoaded] = useState(prefillVersesString);
-  const [isVersesCollapsed, setIsVersesCollapsed] = useState(Boolean(initialPrefill));
+  const [isVersesCollapsed, setIsVersesCollapsed] = useState<boolean>(() => {
+    const phone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
+    if (typeof window !== 'undefined' && user?.uid) {
+      try {
+        const stored = window.localStorage.getItem(
+          `sanctuary_editor_scripture_collapsed_${user.uid}`,
+        );
+        if (stored === 'true') return true;
+        if (stored === 'false') return false;
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    // Default collapsed on mobile (<640px) so writing area stays >=50% on open, and for prefilled reflections
+    return phone || Boolean(initialPrefill);
+  });
   const [currentBibleId, setCurrentBibleId] = useState<string>(
     () => localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01',
   );
@@ -138,13 +158,10 @@ export function EditorView({
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  // Default state on phones (<640px):
-  // - Collapsed when opening an existing note OR prefilled Reflection
-  // - Expanded only for brand-new Sermon notes until title/passage filled
+  // Default state on phones (<640px): collapsed with slim bar so writing area is >=50% on open
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
     const phone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
-    if (!phone) return false;
-    return Boolean(existingNoteId || planPrefill);
+    return phone;
   });
   const [isHeaderFocused, setIsHeaderFocused] = useState(false);
 
@@ -152,6 +169,8 @@ export function EditorView({
   const menuRef = useRef<HTMLDivElement>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDirty = useRef(false);
+  const userEditedRef = useRef(false);
+  const suppressDirtyCountRef = useRef(0);
   const isInitialLoad = useRef(true);
   const skipAutoSaveOnUnmount = useRef(false);
 
@@ -167,15 +186,25 @@ export function EditorView({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isMenuOpen]);
 
-  // Track changes for auto-save
+  // Track genuine user changes for auto-save (never mark dirty on programmatic prefill / hydration)
   useEffect(() => {
     if (loading) return;
     if (isInitialLoad.current) {
       isInitialLoad.current = false;
       return;
     }
+    if (suppressDirtyCountRef.current > 0) {
+      suppressDirtyCountRef.current -= 1;
+      return;
+    }
+    if (!userEditedRef.current) return;
     isDirty.current = true;
   }, [title, preacher, sermonDate, seriesTitle, versesText, tags, content, isPublic, loading, fetchedVerses]);
+
+  const markUserEdited = () => {
+    userEditedRef.current = true;
+    isDirty.current = true;
+  };
 
   const buildNotePayload = useCallback(
     (state: {
@@ -238,6 +267,7 @@ export function EditorView({
     bibleVersion: currentBibleId || null,
     planId,
     planDay,
+    isReflection: composerKind === 'reflection',
     authorName: resolvedAuthorName,
   });
 
@@ -259,6 +289,7 @@ export function EditorView({
       bibleVersion: currentBibleId || null,
       planId,
       planDay,
+      isReflection: composerKind === 'reflection',
       authorName: resolvedAuthorName,
     };
   }, [
@@ -275,13 +306,25 @@ export function EditorView({
     currentBibleId,
     planId,
     planDay,
+    composerKind,
     resolvedAuthorName,
   ]);
 
-  // Debounced live autosave while editing (when note has a title and is dirty)
+  const canAutosaveSnapshot = useCallback((snapshot: typeof lastState.current) => {
+    if (!isDirty.current || !userEditedRef.current) return false;
+    if (!snapshot.title.trim()) return false;
+    const isUnsavedReflection =
+      !persistedNoteIdRef.current && (snapshot.isReflection || Boolean(snapshot.planId));
+    if (isUnsavedReflection && !hasVisibleBodyText(snapshot.content)) {
+      return false;
+    }
+    return true;
+  }, []);
+
+  // Debounced live autosave while editing (never autosaves blank/untouched reflections)
   useEffect(() => {
     if (loading || isSaving) return;
-    if (!isDirty.current || !title.trim()) return;
+    if (!canAutosaveSnapshot(lastState.current)) return;
 
     if (autosaveTimerRef.current) {
       clearTimeout(autosaveTimerRef.current);
@@ -289,14 +332,23 @@ export function EditorView({
 
     autosaveTimerRef.current = setTimeout(async () => {
       const snapshot = lastState.current;
-      if (!isDirty.current || !snapshot.title.trim()) return;
+      if (!canAutosaveSnapshot(snapshot)) return;
       setIsAutoSaving(true);
       try {
         const payload = buildNotePayload(snapshot);
+        // 1:1 plan reflection guard: reuse existing day note if present, never duplicate
+        if (!persistedNoteIdRef.current && snapshot.planId && snapshot.planDay != null) {
+          const existingDay = findPlanDayNote(notesRef.current, snapshot.planId, snapshot.planDay);
+          if (existingDay?.docId) {
+            persistedNoteIdRef.current = existingDay.docId;
+            setResolvedExistingId(existingDay.docId);
+          }
+        }
         if (persistedNoteIdRef.current) {
           await updateNote(persistedNoteIdRef.current, payload);
         } else {
           persistedNoteIdRef.current = snapshot.localNoteId;
+          setResolvedExistingId(snapshot.localNoteId);
           await addNote(payload, snapshot.localNoteId);
           onNoteCreated?.(snapshot.localNoteId);
         }
@@ -332,6 +384,7 @@ export function EditorView({
     updateNote,
     onNoteCreated,
     buildNotePayload,
+    canAutosaveSnapshot,
   ]);
 
   // Load known preachers/tags and displayName from user profile
@@ -350,46 +403,61 @@ export function EditorView({
     }
   }, [user]);
 
+  const hydrateFromExistingNote = useCallback((note: Note) => {
+    suppressDirtyCountRef.current += 1;
+    userEditedRef.current = false;
+    isDirty.current = false;
+    persistedNoteIdRef.current = note.docId;
+    setResolvedExistingId(note.docId);
+    setHasSavedOnce(true);
+    setTitle(note.title);
+    setPreacher(note.preacher);
+    setSermonDate(
+      `${note.sermonDate.getFullYear()}-${String(note.sermonDate.getMonth() + 1).padStart(
+        2,
+        '0',
+      )}-${String(note.sermonDate.getDate()).padStart(2, '0')}`,
+    );
+    setSeriesTitle(note.seriesTitle || '');
+    setVersesText(note.verses.join(', '));
+    setTags(note.tags);
+    setContent(note.content);
+    setIsPublic(note.isPublic);
+    setPlanId(note.planId);
+    setPlanDay(note.planDay);
+    setLastSavedAt(note.updatedAt);
+    if (note.planId) {
+      setComposerKind('reflection');
+    }
+
+    // Lock the initial loaded reference so we don't auto-fetch old notes
+    setScriptureRefLoaded(note.verses.join(', '));
+    if (note.scriptureContent) {
+      setFetchedVerses(note.scriptureContent);
+      if (note.bibleVersion) setCurrentBibleId(note.bibleVersion);
+    } else if (note.verses.length > 0) {
+      setFetchedVerses(null);
+    }
+  }, []);
+
   useEffect(() => {
     if (existingNoteId && notes.length > 0) {
       const note = notes.find((n) => n.docId === existingNoteId);
       if (note) {
-        persistedNoteIdRef.current = existingNoteId;
-        setHasSavedOnce(true);
-        setTitle(note.title);
-        setPreacher(note.preacher);
-        setSermonDate(
-          `${note.sermonDate.getFullYear()}-${String(note.sermonDate.getMonth() + 1).padStart(
-            2,
-            '0',
-          )}-${String(note.sermonDate.getDate()).padStart(2, '0')}`,
-        );
-        setSeriesTitle(note.seriesTitle || '');
-        setVersesText(note.verses.join(', '));
-        setTags(note.tags);
-        setContent(note.content);
-        setIsPublic(note.isPublic);
-        setPlanId(note.planId);
-        setPlanDay(note.planDay);
-        setLastSavedAt(note.updatedAt);
-        if (note.planId) {
-          setComposerKind('reflection');
-        }
-
-        // Lock the initial loaded reference so we don't auto-fetch Old notes
-        setScriptureRefLoaded(note.verses.join(', '));
-        if (note.scriptureContent) {
-          setFetchedVerses(note.scriptureContent);
-          if (note.bibleVersion) setCurrentBibleId(note.bibleVersion);
-        } else if (note.verses.length > 0) {
-          setFetchedVerses(null);
-        }
+        hydrateFromExistingNote(note);
       }
       setLoading(false);
     } else if (!existingNoteId) {
+      // 1:1 plan reflection check if launched directly with planPrefill and an existing day reflection exists
+      if (planPrefill && !persistedNoteIdRef.current && !userEditedRef.current && notes.length > 0) {
+        const existingDay = findPlanDayNote(notes, planPrefill.planId, planPrefill.planDay);
+        if (existingDay?.docId) {
+          hydrateFromExistingNote(existingDay);
+        }
+      }
       setLoading(false);
     }
-  }, [existingNoteId, notes]);
+  }, [existingNoteId, planPrefill, notes, hydrateFromExistingNote]);
 
   // Switch between Sermon Note and Daily Reflection for new notes
   const activeReflectionPrefill = planPrefill || todayReflectionPrefill;
@@ -399,6 +467,23 @@ export function EditorView({
     setComposerKind(kind);
 
     if (kind === 'reflection' && activeReflectionPrefill) {
+      // 1:1 per day: reuse existing reflection if already created, never duplicate
+      const existingDay = findPlanDayNote(
+        notes,
+        activeReflectionPrefill.planId,
+        activeReflectionPrefill.planDay,
+      );
+      if (existingDay?.docId) {
+        hydrateFromExistingNote(existingDay);
+        if (isPhoneViewport) {
+          setIsHeaderCollapsed(true);
+        }
+        return;
+      }
+
+      suppressDirtyCountRef.current += 1;
+      userEditedRef.current = false;
+      isDirty.current = false;
       const versesJoined = activeReflectionPrefill.verses.join(', ');
       setTitle(activeReflectionPrefill.title);
       setPreacher('');
@@ -417,6 +502,13 @@ export function EditorView({
         setIsHeaderCollapsed(true);
       }
     } else if (kind === 'sermon') {
+      suppressDirtyCountRef.current += 1;
+      userEditedRef.current = false;
+      isDirty.current = false;
+      persistedNoteIdRef.current = existingNoteId;
+      setResolvedExistingId(existingNoteId);
+      setHasSavedOnce(Boolean(existingNoteId));
+      setLastSavedAt(null);
       setTitle('');
       setPreacher('');
       setSermonDate(formatTodayIso());
@@ -490,7 +582,7 @@ export function EditorView({
     }
   };
 
-  // Auto-save on unmount
+  // Auto-save on unmount (never autosaves blank/untouched reflections)
   useEffect(() => {
     return () => {
       if (autosaveTimerRef.current) {
@@ -498,15 +590,20 @@ export function EditorView({
       }
       if (skipAutoSaveOnUnmount.current) return;
       const state = lastState.current;
-      if (!isDirty.current || !state.title.trim()) return;
+      if (!canAutosaveSnapshot(state)) return;
 
       const payload = buildNotePayload({
         ...state,
         bibleVersion: localStorage.getItem('preferredBibleId') || null,
       });
 
-      if (persistedNoteIdRef.current) {
-        updateNote(persistedNoteIdRef.current, payload).catch(console.error);
+      let targetId = persistedNoteIdRef.current;
+      if (!targetId && state.planId && state.planDay != null) {
+        targetId = findPlanDayNote(notesRef.current, state.planId, state.planDay)?.docId;
+      }
+
+      if (targetId) {
+        updateNote(targetId, payload).catch(console.error);
       } else {
         addNote(payload, state.localNoteId)
           .then((ref) => {
@@ -515,7 +612,7 @@ export function EditorView({
           .catch(console.error);
       }
     };
-  }, [addNote, updateNote, onNoteCreated, buildNotePayload]);
+  }, [addNote, updateNote, onNoteCreated, buildNotePayload, canAutosaveSnapshot]);
 
   const handleDelete = async () => {
     const targetId = existingNoteId || persistedNoteIdRef.current;
@@ -570,11 +667,21 @@ export function EditorView({
         planDay,
       });
 
+      // 1:1 plan reflection guard before creating a new note
+      if (!persistedNoteIdRef.current && planId && planDay != null) {
+        const existingDay = findPlanDayNote(notesRef.current, planId, planDay);
+        if (existingDay?.docId) {
+          persistedNoteIdRef.current = existingDay.docId;
+          setResolvedExistingId(existingDay.docId);
+        }
+      }
+
       const savedId = persistedNoteIdRef.current || localNoteId;
       if (persistedNoteIdRef.current) {
         await updateNote(persistedNoteIdRef.current, noteData);
       } else {
         persistedNoteIdRef.current = localNoteId;
+        setResolvedExistingId(localNoteId);
         if (onNoteCreated) onNoteCreated(localNoteId);
         await addNote(noteData, localNoteId);
       }
@@ -582,6 +689,7 @@ export function EditorView({
       setHasSavedOnce(true);
       setLastSavedAt(new Date());
       isDirty.current = false;
+      userEditedRef.current = false;
       if (onSaved) onSaved(savedId);
     } catch (err) {
       console.error(err);
@@ -597,10 +705,28 @@ export function EditorView({
   };
 
   const handleContentChange = (html: string) => {
+    markUserEdited();
     setContent(html);
     if (!hasStartedTyping && hasVisibleBodyText(html)) {
       setHasStartedTyping(true);
     }
+  };
+
+  const handleToggleScripture = () => {
+    setIsVersesCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined' && user?.uid) {
+        try {
+          window.localStorage.setItem(
+            `sanctuary_editor_scripture_collapsed_${user.uid}`,
+            String(next),
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
   };
 
   const handleEditorFocusChange = (focused: boolean) => {
@@ -699,7 +825,7 @@ export function EditorView({
             </button>
 
             {/* Overflow menu with Delete — ONLY on existing saved notes, never on new unsaved notes */}
-            {existingNoteId && (
+            {Boolean(existingNoteId || resolvedExistingId) && (
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
@@ -851,7 +977,10 @@ export function EditorView({
                     list="preachers-list"
                     placeholder="Preacher"
                     value={preacher}
-                    onChange={(e) => setPreacher(e.target.value)}
+                    onChange={(e) => {
+                      markUserEdited();
+                      setPreacher(e.target.value);
+                    }}
                     className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
                   />
                   <datalist id="preachers-list">
@@ -869,7 +998,10 @@ export function EditorView({
                 <input
                   type="date"
                   value={sermonDate}
-                  onChange={(e) => setSermonDate(e.target.value)}
+                  onChange={(e) => {
+                    markUserEdited();
+                    setSermonDate(e.target.value);
+                  }}
                   className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
                 />
               </div>
@@ -884,7 +1016,10 @@ export function EditorView({
                       type="text"
                       placeholder="Series"
                       value={seriesTitle}
-                      onChange={(e) => setSeriesTitle(e.target.value)}
+                      onChange={(e) => {
+                        markUserEdited();
+                        setSeriesTitle(e.target.value);
+                      }}
                       className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
                     />
                   </div>
@@ -898,7 +1033,10 @@ export function EditorView({
                       list="bible-books-list"
                       placeholder="Verses (e.g. John 3:16)"
                       value={versesText}
-                      onChange={(e) => setVersesText(e.target.value)}
+                      onChange={(e) => {
+                        markUserEdited();
+                        setVersesText(e.target.value);
+                      }}
                       className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
                     />
                     <datalist id="bible-books-list">
@@ -940,7 +1078,10 @@ export function EditorView({
                     #{tag}
                     <button
                       type="button"
-                      onClick={() => setTags(tags.filter((t) => t !== tag))}
+                      onClick={() => {
+                        markUserEdited();
+                        setTags(tags.filter((t) => t !== tag));
+                      }}
                       className="opacity-60 hover:opacity-100"
                     >
                       &times;
@@ -957,6 +1098,7 @@ export function EditorView({
                       e.preventDefault();
                       const val = e.currentTarget.value.trim().replace(/^#/, '');
                       if (val && !tags.includes(val)) {
+                        markUserEdited();
                         setTags([...tags, val]);
                         e.currentTarget.value = '';
                       }
@@ -983,7 +1125,10 @@ export function EditorView({
                 <input
                   type="checkbox"
                   checked={isPublic}
-                  onChange={(e) => setIsPublic(e.target.checked)}
+                  onChange={(e) => {
+                    markUserEdited();
+                    setIsPublic(e.target.checked);
+                  }}
                   className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5"
                 />
                 {isPublic ? (
@@ -1004,16 +1149,21 @@ export function EditorView({
           type="text"
           placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            markUserEdited();
+            setTitle(e.target.value);
+          }}
           className="w-full text-xl sm:text-2xl font-bold bg-transparent border-b border-border/70 pb-2 mb-2.5 outline-none placeholder:text-muted-foreground focus:border-primary transition-colors"
         />
 
         {fetchedVerses && (
-          <div className="mb-4 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
+          <div className="mb-3 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
             <button
               type="button"
-              onClick={() => setIsVersesCollapsed(!isVersesCollapsed)}
-              className="w-full flex items-center justify-between p-3 bg-muted/40 hover:bg-muted text-sm font-semibold transition-colors border-b border-transparent"
+              data-testid="scripture-ref-toggle"
+              aria-expanded={!isVersesCollapsed}
+              onClick={handleToggleScripture}
+              className="w-full flex items-center justify-between p-2.5 sm:p-3 bg-muted/40 hover:bg-muted text-xs sm:text-sm font-semibold transition-colors border-b border-transparent"
             >
               <div className="flex items-center gap-2">
                 <BookIcon className="w-4 h-4 text-primary" />

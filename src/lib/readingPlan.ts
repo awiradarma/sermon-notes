@@ -432,14 +432,87 @@ export function computeCanonCoverage(
   };
 }
 
+function plainTextContent(html?: string | null): string {
+  if (!html) return '';
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function resolvePlanDayKey(note: Note): { planId: string; day: number } | null {
+  if (note.planId && typeof note.planDay === 'number' && note.planDay >= 1) {
+    return { planId: note.planId, day: note.planDay };
+  }
+  if (note.tags?.includes(PLAN_TAG)) {
+    const dayTag = note.tags.find((t) => /^day-\d{3}$/.test(t));
+    if (dayTag) {
+      return { planId: note.planId || DEFAULT_PLAN_ID, day: Number(dayTag.slice(4)) };
+    }
+  }
+  return null;
+}
+
+function rankPlanDayNotes(a: Note, b: Note): number {
+  const aText = plainTextContent(a.content);
+  const bText = plainTextContent(b.content);
+  const aHasBody = aText.length > 0 ? 1 : 0;
+  const bHasBody = bText.length > 0 ? 1 : 0;
+  if (aHasBody !== bHasBody) return bHasBody - aHasBody;
+  if (aText.length !== bText.length) return bText.length - aText.length;
+  if (a.isPublic !== b.isPublic) return a.isPublic ? -1 : 1;
+  if ((a.heartCount || 0) !== (b.heartCount || 0)) return (b.heartCount || 0) - (a.heartCount || 0);
+  const aUpdated = a.updatedAt instanceof Date ? a.updatedAt.getTime() : 0;
+  const bUpdated = b.updatedAt instanceof Date ? b.updatedAt.getTime() : 0;
+  return bUpdated - aUpdated;
+}
+
 /**
  * Finds the user's 1:1 daily reflection note for a given plan day.
+ * If duplicates exist before cleanup, prefers the edited / richest note.
  */
 export function findPlanDayNote(notes: Note[], planId: string, day: number): Note | undefined {
   const dayTag = formatDayTag(day);
-  return notes.find(
+  const matches = notes.filter(
     (n) =>
       (n.planId === planId && n.planDay === day) ||
       (n.tags?.includes(PLAN_TAG) && n.tags?.includes(dayTag)),
   );
+  if (matches.length === 0) return undefined;
+  if (matches.length === 1) return matches[0];
+  return [...matches].sort(rankPlanDayNotes)[0];
+}
+
+/**
+ * Identifies duplicate plan-day reflections that are safe to delete automatically:
+ * - Groups notes by (planId, planDay)
+ * - Keeps the single best note (edited content > blank, longer > shorter, public > private, higher hearts, newer)
+ * - Only marks duplicates as safe-to-delete when their body text is empty OR identical to the keeper's body text,
+ *   so distinct user-written text is NEVER silently discarded.
+ */
+export function findSafeDuplicatePlanNoteIds(notes: Note[]): string[] {
+  const groups = new Map<string, Note[]>();
+  for (const note of notes) {
+    if (!note.docId) continue;
+    const keyInfo = resolvePlanDayKey(note);
+    if (!keyInfo) continue;
+    const key = `${keyInfo.planId}::${keyInfo.day}`;
+    const list = groups.get(key) || [];
+    list.push(note);
+    groups.set(key, list);
+  }
+
+  const toDelete: string[] = [];
+  for (const group of groups.values()) {
+    if (group.length <= 1) continue;
+    const sorted = [...group].sort(rankPlanDayNotes);
+    const keeper = sorted[0];
+    const keeperText = plainTextContent(keeper.content);
+
+    for (const candidate of sorted.slice(1)) {
+      const candText = plainTextContent(candidate.content);
+      if (candText.length === 0 || candText === keeperText) {
+        toDelete.push(candidate.docId!);
+      }
+    }
+  }
+
+  return toDelete;
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './components/auth/AuthProvider';
 import { LoginScreen } from './components/auth/LoginScreen';
@@ -11,11 +11,13 @@ import { GraphView } from './components/graph/GraphView';
 import { PlanView } from './components/plan/PlanView';
 import { SettingsView } from './components/settings/SettingsView';
 import { MoreView } from './components/more/MoreView';
-import { usePlanProgress, useUserProfile } from './lib/hooks';
+import { useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
   PLAN_TAG,
+  findPlanDayNote,
+  findSafeDuplicatePlanNoteIds,
   formatDayTag,
   formatLocalIsoDate,
   getDateForDay,
@@ -33,8 +35,24 @@ function pushUrl(target: string) {
 function AppContent() {
   const { user } = useAuth();
   const { advancedViews } = useUserProfile();
+  const { notes, removeNote } = useNotes();
   const plan = useMemo(() => getReadingPlan(DEFAULT_PLAN_ID), []);
   const { startDate } = usePlanProgress(plan.planId);
+  const cleanedDuplicateIdsRef = useRef<Set<string>>(new Set());
+
+  // Safely clean up any blank/identical duplicate reading-plan day reflections (keeps edited note)
+  useEffect(() => {
+    if (!user || !removeNote || notes.length < 2) return;
+    const dupIds = findSafeDuplicatePlanNoteIds(notes).filter(
+      (id) => !cleanedDuplicateIdsRef.current.has(id),
+    );
+    if (dupIds.length === 0) return;
+
+    for (const id of dupIds) {
+      cleanedDuplicateIdsRef.current.add(id);
+      removeNote(id).catch(console.error);
+    }
+  }, [user, notes, removeNote]);
 
   const initialLink = parseDeepLink(window.location.pathname, window.location.search);
 
@@ -132,6 +150,11 @@ function AppContent() {
   };
 
   const handleWritePlanReflection = (prefill: PlanReflectionPrefill) => {
+    const existing = findPlanDayNote(notes, prefill.planId, prefill.planDay);
+    if (existing?.docId) {
+      handleEditNote(existing.docId, 'plan');
+      return;
+    }
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(prefill);

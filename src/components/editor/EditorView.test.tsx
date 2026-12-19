@@ -77,6 +77,7 @@ describe('EditorView', () => {
   let generateNoteId: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    window.localStorage.clear();
     addNote = vi.fn().mockResolvedValue({ id: 'gen-1' });
     updateNote = vi.fn().mockResolvedValue(undefined);
     removeNote = vi.fn().mockResolvedValue(undefined);
@@ -162,40 +163,115 @@ describe('EditorView', () => {
     expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
   });
 
-  it('on phones (SE 375px): collapses metadata by default for existing notes & reflections, keeps sticky Save reachable, and switches type in <=2 taps', async () => {
+  it('on phones (SE 375px): defaults metadata & Scripture Reference collapsed (remembering per-user preference), keeps sticky Save reachable, and switches type in <=2 taps', async () => {
     const origWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     try {
       const user = userEvent.setup();
 
-      // 1. Existing note on phone opens with metadata collapsed & sticky Save immediately visible
-      const { unmount } = render(<EditorView existingNoteId="existing-1" />);
+      // 1. Existing note on phone opens with BOTH metadata and Scripture Reference collapsed (writing area >=50%)
+      const first = render(<EditorView existingNoteId="existing-1" />);
       expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByText('For by grace...')).not.toBeInTheDocument();
       expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
       expect(screen.getByLabelText('Sermon Body')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Grace Alone')).toBeInTheDocument();
-      unmount();
 
-      // 2. Brand-new Sermon note on phone opens expanded until title/passage filled + body focused
+      // User expands Scripture Reference -> preference remembered per user on next open
+      await user.click(screen.getByTestId('scripture-ref-toggle'));
+      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('For by grace...')).toBeInTheDocument();
+      first.unmount();
+
+      const reopened = render(<EditorView existingNoteId="existing-1" />);
+      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('For by grace...')).toBeInTheDocument();
+      reopened.unmount();
+
+      // 2. Brand-new Sermon note on phone defaults collapsed with slim bar so writing area is >=50% initially
       render(<EditorView todayReflectionPrefill={todayPrefill} />);
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'false');
-
-      // Fill title & focus writing body -> auto-collapses metadata (including type toggle) into one slim bar
-      await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Sunday Hope');
-      fireEvent.focus(screen.getByLabelText('Sermon Body'));
       expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
       expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Sermon note/i);
       expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
 
-      // Switch type from collapsed state in 2 taps: tap 1 expands details, tap 2 switches to Reflection (and auto-collapses)
+      // Expanding Details + filling title + focusing writing body auto-collapses Details
       await user.click(screen.getByTestId('details-toggle-btn'));
       expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'false');
+      await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Sunday Hope');
+      fireEvent.focus(screen.getByLabelText('Sermon Body'));
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+
+      // Switch type from collapsed state in 2 taps: tap 1 expands details, tap 2 switches to Reflection (auto-collapses)
+      await user.click(screen.getByTestId('details-toggle-btn'));
       await user.click(screen.getByRole('button', { name: /Reflection/i }));
       expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
       expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Reflection/i);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
     }
+  });
+
+  it('never creates duplicate notes when opening/closing New > Reflection 3x without typing, and reuses existing Day 1 reflection 1:1', async () => {
+    vi.useFakeTimers();
+
+    // Open New -> choose Reflection -> wait past autosave -> close/unmount 3 times without typing
+    for (let i = 0; i < 3; i++) {
+      const { unmount } = render(<EditorView todayReflectionPrefill={todayPrefill} />);
+      fireEvent.click(screen.getByRole('button', { name: /Reflection/i }));
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+      unmount();
+    }
+    expect(addNote).not.toHaveBeenCalled();
+    expect(updateNote).not.toHaveBeenCalled();
+
+    // When a Day 1 reflection already exists, choosing Reflection reuses it (updateNote, never addNote)
+    const existingDay1: Note = {
+      docId: 'day-1-existing',
+      userId: 'u1',
+      title: 'Day 1 — Genesis 1 · Matthew 1',
+      preacher: '',
+      sermonDate: new Date(2027, 0, 1, 12, 0, 0),
+      seriesTitle: 'Two-Year Reading Plan',
+      verses: ['Genesis 1', 'Matthew 1'],
+      tags: ['reading-plan', 'day-001', 'genesis', 'matthew'],
+      content: '<p>My real Day 1 takeaway</p>',
+      isPublic: false,
+      heartCount: 0,
+      imageUrls: [],
+      updatedAt: new Date(2027, 0, 1, 12, 0, 0),
+      planId: 'two-year-volume-1',
+      planDay: 1,
+    };
+    useNotesMock.mockReturnValue({
+      notes: [existingNote, existingDay1],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+
+    render(<EditorView todayReflectionPrefill={todayPrefill} />);
+    fireEvent.click(screen.getByRole('button', { name: /Reflection/i }));
+
+    // Existing body content is loaded instead of a blank duplicate
+    expect(screen.getByDisplayValue('<p>My real Day 1 takeaway</p>')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Sermon Body'), {
+      target: { value: '<p>Updated Day 1 takeaway</p>' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('sticky-save-btn'));
+    });
+
+    expect(addNote).not.toHaveBeenCalled();
+    expect(updateNote).toHaveBeenCalledWith(
+      'day-1-existing',
+      expect.objectContaining({ content: '<p>Updated Day 1 takeaway</p>' }),
+    );
   });
 
   it('auto-saves dirty titled drafts after debounce and updates indicator & compact toggle', async () => {

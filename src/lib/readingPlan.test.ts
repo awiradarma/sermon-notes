@@ -12,6 +12,7 @@ import {
   computePlanStats,
   computeCanonCoverage,
   findPlanDayNote,
+  findSafeDuplicatePlanNoteIds,
   type ReadingPlan,
 } from './readingPlan';
 import type { Note } from './types';
@@ -326,5 +327,58 @@ describe('findPlanDayNote', () => {
     };
     expect(findPlanDayNote([base], 'two-year-volume-1', 1)?.docId).toBe('n1');
     expect(findPlanDayNote([base], 'two-year-volume-1', 2)).toBeUndefined();
+  });
+
+  it('prefers the edited reflection over blank duplicates when multiple entries exist for a day', () => {
+    const makeDay1 = (over: Partial<Note>): Note => ({
+      docId: 'd',
+      userId: 'u1',
+      title: 'Day 1 — Genesis 1 · Matthew 1',
+      preacher: '',
+      sermonDate: new Date(2027, 0, 1),
+      verses: ['Genesis 1', 'Matthew 1'],
+      tags: ['reading-plan', 'day-001'],
+      content: '',
+      isPublic: false,
+      heartCount: 0,
+      imageUrls: [],
+      updatedAt: new Date(2027, 0, 1, 10, 0, 0),
+      planId: 'two-year-volume-1',
+      planDay: 1,
+      ...over,
+    });
+
+    const blankNew = makeDay1({ docId: 'blank-new', content: '<p></p>', updatedAt: new Date(2027, 0, 1, 12, 0, 0) });
+    const edited = makeDay1({ docId: 'edited', content: '<p>God created order out of chaos.</p>', updatedAt: new Date(2027, 0, 1, 9, 0, 0) });
+    const blankOld = makeDay1({ docId: 'blank-old', content: '', updatedAt: new Date(2027, 0, 1, 8, 0, 0) });
+
+    expect(findPlanDayNote([blankNew, edited, blankOld], 'two-year-volume-1', 1)?.docId).toBe('edited');
+    expect(findSafeDuplicatePlanNoteIds([blankNew, edited, blankOld])).toEqual([
+      'blank-new',
+      'blank-old',
+    ]);
+  });
+
+  it('never marks distinct non-empty reflections as safe to auto-delete', () => {
+    const makeDay1 = (docId: string, content: string): Note => ({
+      docId,
+      userId: 'u1',
+      title: 'Day 1',
+      preacher: '',
+      sermonDate: new Date(2027, 0, 1),
+      verses: ['Genesis 1'],
+      tags: ['reading-plan', 'day-001'],
+      content,
+      isPublic: false,
+      heartCount: 0,
+      imageUrls: [],
+      updatedAt: new Date(2027, 0, 1),
+      planId: 'two-year-volume-1',
+      planDay: 1,
+    });
+
+    const a = makeDay1('a', '<p>First real reflection</p>');
+    const b = makeDay1('b', '<p>Second different reflection</p>');
+    expect(findSafeDuplicatePlanNoteIds([a, b])).toEqual([]);
   });
 });
