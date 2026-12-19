@@ -81,34 +81,42 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('blocks arbitrary Drive file IDs outside the DailyDevotion folder (parent check)', async () => {
+  it('blocks arbitrary Drive file IDs outside the DailyDevotion folder via folder-scoped files.list', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
-          name: '2027-01-01-day-001.mp3',
-          parents: ['some-other-folder-id'],
-          trashed: false,
+          files: [
+            {
+              id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
+              name: '2027-01-01-day-001.mp3',
+              size: '3500000',
+            },
+          ],
         }),
         { status: 200 },
       ),
     );
 
     const res = await getAudio(
-      new Request('https://notes.foundonthe.net/api/plan-days/audio/1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a'),
+      new Request('https://notes.foundonthe.net/api/plan-days/audio/arbitrary_external_file_id'),
     );
     expect(res.status).toBe(403);
-    expect(fetchMock).toHaveBeenCalledTimes(1); // Never fetches media
+    expect(fetchMock).toHaveBeenCalledTimes(1); // Only folder list; never fetches media
+    const listUrl = new URL(fetchMock.mock.calls[0][0] as string);
+    expect(listUrl.searchParams.get('q')).toContain(`'${DEFAULT_DAILY_DEVOTION_FOLDER_ID}' in parents`);
   });
 
-  it('blocks files inside DailyDevotion that do not match YYYY-MM-DD-day-NNN.mp3', async () => {
+  it('blocks .mp3 files inside DailyDevotion that do not match YYYY-MM-DD-day-NNN.mp3', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
-          name: 'secret-notes.pdf',
-          parents: [DEFAULT_DAILY_DEVOTION_FOLDER_ID],
-          trashed: false,
+          files: [
+            {
+              id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
+              name: 'random-audio-draft.mp3',
+              size: '12345',
+            },
+          ],
         }),
         { status: 200 },
       ),
@@ -121,7 +129,7 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('streams validated MP3 directly with Range header passthrough (206 Partial Content)', async () => {
+  it('streams validated MP3 directly with Range header passthrough (206 Partial Content) and caches folder listing', async () => {
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(new Uint8Array([0x49, 0x44, 0x33]));
@@ -133,11 +141,13 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
-            name: '2027-01-01-day-001.mp3',
-            parents: [DEFAULT_DAILY_DEVOTION_FOLDER_ID],
-            size: '3500000',
-            trashed: false,
+            files: [
+              {
+                id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
+                name: '2027-01-01-day-001.mp3',
+                size: '3500000',
+              },
+            ],
           }),
           { status: 200 },
         ),
@@ -165,29 +175,16 @@ describe('Vercel Google Drive proxy (/api/plan-days/*)', () => {
     // Verify true stream passthrough
     expect(res.body).toBe(stream);
     expect(fetchMock.mock.calls[1][1].headers.Range).toBe('bytes=0-2');
-  });
 
-  it('supports HEAD requests on validated MP3s', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: '1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a',
-          name: '2027-01-01-day-001.mp3',
-          parents: [DEFAULT_DAILY_DEVOTION_FOLDER_ID],
-          size: '3500000',
-          trashed: false,
-        }),
-        { status: 200 },
-      ),
-    );
-
-    const res = await headAudio(
+    // Subsequent HEAD call reuses the 60s cached folder listing (no extra Drive list call)
+    const headRes = await headAudio(
       new Request('https://notes.foundonthe.net/api/plan-days/audio/1KMvncSb4PMjLdpAVuA13JwlzSxWJVb_a', {
         method: 'HEAD',
       }),
     );
-    expect(res.status).toBe(200);
-    expect(res.headers.get('Content-Length')).toBe('3500000');
-    expect(res.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Content-Length')).toBe('3500000');
+    expect(headRes.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

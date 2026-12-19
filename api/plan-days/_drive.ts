@@ -25,9 +25,11 @@ interface CacheEntry<T> {
 
 const FILE_LOOKUP_CACHE_MS = 60_000;
 const lookupCache = new Map<string, CacheEntry<DriveFileMeta | null>>();
+const audioListCache = new Map<string, CacheEntry<Map<string, DriveFileMeta>>>();
 
 export function clearDriveCache() {
   lookupCache.clear();
+  audioListCache.clear();
 }
 
 export function getDriveConfig(): DriveConfig | null {
@@ -106,11 +108,58 @@ export async function fetchDriveJson<T = unknown>(
 }
 
 /**
+ * Lists all non-trashed .mp3 files directly inside the DailyDevotion folder.
+ * Google Drive evaluates `'folderId' in parents` server-side on `files.list`
+ * even for unauthenticated API-key requests (unlike `files.get`, which redacts
+ * `parents`). Cached for 60 seconds in memory.
+ */
+async function listFolderAudioFiles(config: DriveConfig): Promise<Map<string, DriveFileMeta>> {
+  const cached = audioListCache.get(config.folderId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const byId = new Map<string, DriveFileMeta>();
+  const q = `'${config.folderId}' in parents and trashed = false and name contains '.mp3'`;
+  let pageToken: string | undefined;
+
+  do {
+    const params = new URLSearchParams({
+      q,
+      fields: 'nextPageToken,files(id,name,mimeType,size)',
+      pageSize: '1000',
+      key: config.apiKey,
+    });
+    if (pageToken) {
+      params.set('pageToken', pageToken);
+    }
+
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`);
+    if (!res.ok) {
+      throw new Error(`Drive audio list failed (${res.status})`);
+    }
+    const data = (await res.json()) as { files?: DriveFileMeta[]; nextPageToken?: string };
+    for (const file of data.files || []) {
+      if (file.id) {
+        byId.set(file.id, file);
+      }
+    }
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+
+  audioListCache.set(config.folderId, {
+    value: byId,
+    expiresAt: Date.now() + FILE_LOOKUP_CACHE_MS,
+  });
+
+  return byId;
+}
+
+/**
  * Validates that a Drive file ID is:
  *  1. Well-formed Drive ID
- *  2. Not trashed
- *  3. Directly inside the DailyDevotion folder (parent check)
- *  4. Named YYYY-MM-DD-day-NNN.mp3
+ *  2. Directly inside the DailyDevotion folder (server-side parent filter via `files.list`)
+ *  3. Named YYYY-MM-DD-day-NNN.mp3
  *
  * Prevents open-proxy abuse of arbitrary public Drive file IDs.
  */
@@ -122,25 +171,16 @@ export async function validateAudioFileInFolder(
     return { valid: false, status: 400, reason: 'Invalid file ID format' };
   }
 
-  const params = new URLSearchParams({
-    fields: 'id,name,parents,mimeType,size,trashed',
-    key: config.apiKey,
-  });
-  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`;
-  const res = await fetch(url);
-
-  if (res.status === 404) {
-    return { valid: false, status: 404, reason: 'Audio file not found' };
-  }
-  if (!res.ok) {
-    return { valid: false, status: 502, reason: `Drive metadata error (${res.status})` };
+  let folderFiles: Map<string, DriveFileMeta>;
+  try {
+    folderFiles = await listFolderAudioFiles(config);
+  } catch (err) {
+    console.error('Drive audio listing error:', err);
+    return { valid: false, status: 502, reason: 'Drive folder listing error' };
   }
 
-  const meta = (await res.json()) as DriveFileMeta;
-  if (meta.trashed) {
-    return { valid: false, status: 404, reason: 'Audio file is trashed' };
-  }
-  if (!Array.isArray(meta.parents) || !meta.parents.includes(config.folderId)) {
+  const meta = folderFiles.get(fileId);
+  if (!meta) {
     return { valid: false, status: 403, reason: 'File is not inside the DailyDevotion folder' };
   }
   if (typeof meta.name !== 'string' || !AUDIO_FILENAME_RE.test(meta.name)) {
