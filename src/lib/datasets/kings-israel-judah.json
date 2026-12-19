@@ -1,0 +1,962 @@
+{
+  "id": "kings-israel-judah",
+  "title": "Kings of Israel and Judah",
+  "version": 1,
+  "description": "From Saul through the united kingdom, then the two kingdoms side by side: Judah's Davidic line in the south, Israel's nine dynasties in the north. Every northern king is judged evil; Judah has eight good kings. The north falls in 722 BC, the south in 586 BC \u2014 yet the Davidic promise survives to Jesus.",
+  "sources": [
+    {
+      "title": "The Everlasting Kingdom",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/everlasting-kingdom"
+    },
+    {
+      "title": "The Kingdom of God and the Church",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/kingdom-of-god-and-church"
+    },
+    {
+      "title": "3 Things You Should Know About 1 & 2 Samuel",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/3-things-samuel"
+    },
+    {
+      "title": "1-2 Samuel; 1-2 Kings; 1-2 Chronicles",
+      "publisher": "Scripture",
+      "url": "https://www.bible.com/bible/111/1KI.1"
+    }
+  ],
+  "nodeTypes": {
+    "king": {
+      "color": "#a855f7",
+      "label": "King"
+    }
+  },
+  "layout": "two-lane-timeline",
+  "notes": "Dates are conventional scholarly approximations (BC). Verdicts summarize the evaluations in Kings/Chronicles (good = did right in the eyes of the Lord; mixed = right in part or good start/bad end). Ish-bosheth and David reigned concurrently over Israel and Judah respectively. Athaliah was queen regnant, not of David's line. Cross-links to timeline-eras via era field; genealogy-jesus shares David/Solomon/Judah kings.",
+  "nodes": [
+    {
+      "id": "saul",
+      "type": "king",
+      "name": "Saul",
+      "kingdom": "united",
+      "dates": "c. 1050-1010 BC",
+      "verdict": "evil",
+      "detail": "First king; impressive but disobedient; rejected by God, died at Gilboa.",
+      "verses": [
+        "1 Samuel 9-15",
+        "1 Samuel 31"
+      ],
+      "era": "United Kingdom",
+      "level": 0,
+      "tradition": false
+    },
+    {
+      "id": "ish-bosheth",
+      "type": "king",
+      "name": "Ish-bosheth",
+      "kingdom": "united",
+      "dates": "c. 1010-1008 BC",
+      "verdict": "mixed",
+      "detail": "Saul's son, king over Israel while David reigned in Judah; murdered by his captains.",
+      "verses": [
+        "2 Samuel 2-4"
+      ],
+      "era": "United Kingdom",
+      "level": 1,
+      "tradition": false
+    },
+    {
+      "id": "david-k",
+      "type": "king",
+      "name": "David",
+      "kingdom": "united",
+      "dates": "c. 1010-970 BC",
+      "verdict": "good",
+      "detail": "Man after God's heart; united the kingdom, took Jerusalem, received the everlasting covenant.",
+      "verses": [
+        "2 Samuel 5-7",
+        "1 Kings 2"
+      ],
+      "era": "United Kingdom",
+      "level": 2,
+      "tradition": false
+    },
+    {
+      "id": "solomon-k",
+      "type": "king",
+      "name": "Solomon",
+      "kingdom": "united",
+      "dates": "c. 970-930 BC",
+      "verdict": "mixed",
+      "detail": "Wisdom and temple glory, then idolatry that tore the kingdom.",
+      "verses": [
+        "1 Kings 3-11"
+      ],
+      "era": "United Kingdom",
+      "level": 3,
+      "tradition": false
+    },
+    {
+      "id": "rehoboam-k",
+      "type": "king",
+      "name": "Rehoboam",
+      "kingdom": "judah",
+      "dates": "930-913 BC",
+      "verdict": "evil",
+      "detail": "Harsh answer split the kingdom; Judah invaded by Egypt.",
+      "verses": [
+        "1 Kings 12",
+        "1 Kings 14:21-31"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 4,
+      "tradition": false
+    },
+    {
+      "id": "abijah-k",
+      "type": "king",
+      "name": "Abijah",
+      "kingdom": "judah",
+      "dates": "913-911 BC",
+      "verdict": "evil",
+      "detail": "Walked in his father's sins, yet trusted God against Jeroboam in battle.",
+      "verses": [
+        "1 Kings 15:1-8",
+        "2 Chronicles 13"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 5,
+      "tradition": false
+    },
+    {
+      "id": "asa-k",
+      "type": "king",
+      "name": "Asa",
+      "kingdom": "judah",
+      "dates": "911-870 BC",
+      "verdict": "good",
+      "detail": "Removed idols and sought the Lord; later relied on Syria and imprisoned the seer.",
+      "verses": [
+        "1 Kings 15:9-24",
+        "2 Chronicles 14-16"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 6,
+      "tradition": false
+    },
+    {
+      "id": "jehoshaphat-k",
+      "type": "king",
+      "name": "Jehoshaphat",
+      "kingdom": "judah",
+      "dates": "870-848 BC",
+      "verdict": "good",
+      "detail": "Taught the Law through Judah; compromised by Ahab alliance and marriage.",
+      "verses": [
+        "1 Kings 22",
+        "2 Chronicles 17-20"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 7,
+      "tradition": false
+    },
+    {
+      "id": "jehoram-k",
+      "type": "king",
+      "name": "Jehoram",
+      "kingdom": "judah",
+      "dates": "848-841 BC",
+      "verdict": "evil",
+      "detail": "Married Athaliah of Ahab's house; murdered his brothers.",
+      "verses": [
+        "2 Kings 8:16-24",
+        "2 Chronicles 21"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 8,
+      "tradition": false
+    },
+    {
+      "id": "ahaziah-k",
+      "type": "king",
+      "name": "Ahaziah",
+      "kingdom": "judah",
+      "dates": "841 BC",
+      "verdict": "evil",
+      "detail": "Athaliah's son; killed by Jehu after one year.",
+      "verses": [
+        "2 Kings 8:25-29",
+        "2 Kings 9:27-28"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 9,
+      "tradition": false
+    },
+    {
+      "id": "athaliah",
+      "type": "king",
+      "name": "Athaliah (queen)",
+      "kingdom": "judah",
+      "dates": "841-835 BC",
+      "verdict": "evil",
+      "detail": "Seized throne, murdered royal heirs; Joash hidden in temple; overthrown and executed.",
+      "verses": [
+        "2 Kings 11",
+        "2 Chronicles 22-23"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 10,
+      "tradition": false
+    },
+    {
+      "id": "joash-k",
+      "type": "king",
+      "name": "Joash",
+      "kingdom": "judah",
+      "dates": "835-796 BC",
+      "verdict": "mixed",
+      "detail": "Repaired temple under Jehoiada; after his death, apostatized and killed Zechariah.",
+      "verses": [
+        "2 Kings 12",
+        "2 Chronicles 24"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 11,
+      "tradition": false
+    },
+    {
+      "id": "amaziah-k",
+      "type": "king",
+      "name": "Amaziah",
+      "kingdom": "judah",
+      "dates": "796-767 BC",
+      "verdict": "mixed",
+      "detail": "Obeyed in part; pride led to defeat by Israel.",
+      "verses": [
+        "2 Kings 14:1-22",
+        "2 Chronicles 25"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 12,
+      "tradition": false
+    },
+    {
+      "id": "uzziah-k",
+      "type": "king",
+      "name": "Uzziah",
+      "kingdom": "judah",
+      "dates": "767-740 BC",
+      "verdict": "mixed",
+      "detail": "Strong, prosperous reign; struck with leprosy for usurping priesthood.",
+      "verses": [
+        "2 Kings 15:1-7",
+        "2 Chronicles 26"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 13,
+      "tradition": false
+    },
+    {
+      "id": "jotham-k",
+      "type": "king",
+      "name": "Jotham",
+      "kingdom": "judah",
+      "dates": "740-732 BC",
+      "verdict": "good",
+      "detail": "Did right; built the upper gate; people still corrupt.",
+      "verses": [
+        "2 Kings 15:32-38",
+        "2 Chronicles 27"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 14,
+      "tradition": false
+    },
+    {
+      "id": "ahaz-k",
+      "type": "king",
+      "name": "Ahaz",
+      "kingdom": "judah",
+      "dates": "732-716 BC",
+      "verdict": "evil",
+      "detail": "Idolatry, child sacrifice, refused God's sign; Isaiah promised Immanuel.",
+      "verses": [
+        "2 Kings 16",
+        "Isaiah 7"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 15,
+      "tradition": false
+    },
+    {
+      "id": "hezekiah-k",
+      "type": "king",
+      "name": "Hezekiah",
+      "kingdom": "judah",
+      "dates": "716-687 BC",
+      "verdict": "good",
+      "detail": "Reform, Passover, trusted God against Sennacherib; pride over Babylonian envoys.",
+      "verses": [
+        "2 Kings 18-20",
+        "2 Chronicles 29-32"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 16,
+      "tradition": false
+    },
+    {
+      "id": "manasseh-k",
+      "type": "king",
+      "name": "Manasseh",
+      "kingdom": "judah",
+      "dates": "687-642 BC",
+      "verdict": "evil",
+      "detail": "Worst king of Judah; humbled in Babylon and restored \u2014 repentance after great evil.",
+      "verses": [
+        "2 Kings 21:1-18",
+        "2 Chronicles 33"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 17,
+      "tradition": false
+    },
+    {
+      "id": "amon-k",
+      "type": "king",
+      "name": "Amon",
+      "kingdom": "judah",
+      "dates": "642-640 BC",
+      "verdict": "evil",
+      "detail": "Returned to idolatry; assassinated by servants.",
+      "verses": [
+        "2 Kings 21:19-26"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 18,
+      "tradition": false
+    },
+    {
+      "id": "josiah-k",
+      "type": "king",
+      "name": "Josiah",
+      "kingdom": "judah",
+      "dates": "640-609 BC",
+      "verdict": "good",
+      "detail": "Found the Law, sweeping reform; died at Megiddo against Egypt.",
+      "verses": [
+        "2 Kings 22-23",
+        "2 Chronicles 34-35"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 19,
+      "tradition": false
+    },
+    {
+      "id": "jehoahaz-k",
+      "type": "king",
+      "name": "Jehoahaz",
+      "kingdom": "judah",
+      "dates": "609 BC",
+      "verdict": "evil",
+      "detail": "Three months; deposed and exiled by Pharaoh Necho.",
+      "verses": [
+        "2 Kings 23:31-35"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 20,
+      "tradition": false
+    },
+    {
+      "id": "jehoiakim-k",
+      "type": "king",
+      "name": "Jehoiakim",
+      "kingdom": "judah",
+      "dates": "609-598 BC",
+      "verdict": "evil",
+      "detail": "Burned Jeremiah's scroll; Babylonian vassal who rebelled.",
+      "verses": [
+        "2 Kings 23:36-24:7",
+        "Jeremiah 36"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 21,
+      "tradition": false
+    },
+    {
+      "id": "jehoiachin-k",
+      "type": "king",
+      "name": "Jehoiachin",
+      "kingdom": "judah",
+      "dates": "598-597 BC",
+      "verdict": "evil",
+      "detail": "Surrendered to Nebuchadnezzar; exiled, later released and honored in Babylon.",
+      "verses": [
+        "2 Kings 24:8-17",
+        "2 Kings 25:27-30"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 22,
+      "tradition": false
+    },
+    {
+      "id": "zedekiah-k",
+      "type": "king",
+      "name": "Zedekiah",
+      "kingdom": "judah",
+      "dates": "597-586 BC",
+      "verdict": "evil",
+      "detail": "Last king; rebelled against Babylon; Jerusalem and temple destroyed.",
+      "verses": [
+        "2 Kings 24:18-25:21",
+        "Jeremiah 52"
+      ],
+      "era": "Divided Kingdom / Judah Alone",
+      "level": 23,
+      "tradition": false
+    },
+    {
+      "id": "jeroboam1",
+      "type": "king",
+      "name": "Jeroboam I",
+      "kingdom": "israel",
+      "dates": "930-909 BC",
+      "verdict": "evil",
+      "detail": "Led ten tribes; set golden calves at Bethel and Dan \u2014 the sin that defined the north.",
+      "verses": [
+        "1 Kings 11:26-14:20"
+      ],
+      "era": "Divided Kingdom",
+      "level": 24,
+      "tradition": false
+    },
+    {
+      "id": "nadab",
+      "type": "king",
+      "name": "Nadab",
+      "kingdom": "israel",
+      "dates": "909-908 BC",
+      "verdict": "evil",
+      "detail": "Walked in his father's way; assassinated by Baasha.",
+      "verses": [
+        "1 Kings 15:25-31"
+      ],
+      "era": "Divided Kingdom",
+      "level": 25,
+      "tradition": false
+    },
+    {
+      "id": "baasha",
+      "type": "king",
+      "name": "Baasha",
+      "kingdom": "israel",
+      "dates": "908-886 BC",
+      "verdict": "evil",
+      "detail": "Wiped out Jeroboam's house, then repeated its sins.",
+      "verses": [
+        "1 Kings 15:33-16:7"
+      ],
+      "era": "Divided Kingdom",
+      "level": 26,
+      "tradition": false
+    },
+    {
+      "id": "elah",
+      "type": "king",
+      "name": "Elah",
+      "kingdom": "israel",
+      "dates": "886-885 BC",
+      "verdict": "evil",
+      "detail": "Murdered while drunk by Zimri.",
+      "verses": [
+        "1 Kings 16:8-14"
+      ],
+      "era": "Divided Kingdom",
+      "level": 27,
+      "tradition": false
+    },
+    {
+      "id": "zimri",
+      "type": "king",
+      "name": "Zimri",
+      "kingdom": "israel",
+      "dates": "885 BC (7 days)",
+      "verdict": "evil",
+      "detail": "Reigned seven days; burned palace over himself.",
+      "verses": [
+        "1 Kings 16:15-20"
+      ],
+      "era": "Divided Kingdom",
+      "level": 28,
+      "tradition": false
+    },
+    {
+      "id": "omri",
+      "type": "king",
+      "name": "Omri",
+      "kingdom": "israel",
+      "dates": "885-874 BC",
+      "verdict": "evil",
+      "detail": "Founded Samaria; powerful dynasty, worse idolatry.",
+      "verses": [
+        "1 Kings 16:21-28"
+      ],
+      "era": "Divided Kingdom",
+      "level": 29,
+      "tradition": false
+    },
+    {
+      "id": "ahab",
+      "type": "king",
+      "name": "Ahab",
+      "kingdom": "israel",
+      "dates": "874-853 BC",
+      "verdict": "evil",
+      "detail": "Married Jezebel, Baal worship, Naboth's vineyard; confronted by Elijah.",
+      "verses": [
+        "1 Kings 16:29-22:40"
+      ],
+      "era": "Divided Kingdom",
+      "level": 30,
+      "tradition": false
+    },
+    {
+      "id": "ahaziah-i",
+      "type": "king",
+      "name": "Ahaziah (Israel)",
+      "kingdom": "israel",
+      "dates": "853-852 BC",
+      "verdict": "evil",
+      "detail": "Served Baal; died after fall, seeking Ekron's god.",
+      "verses": [
+        "1 Kings 22:51-2 Kings 1"
+      ],
+      "era": "Divided Kingdom",
+      "level": 31,
+      "tradition": false
+    },
+    {
+      "id": "joram-i",
+      "type": "king",
+      "name": "Joram (Israel)",
+      "kingdom": "israel",
+      "dates": "852-841 BC",
+      "verdict": "evil",
+      "detail": "Removed Baal pillar but kept calves; killed by Jehu.",
+      "verses": [
+        "2 Kings 3",
+        "2 Kings 9:14-26"
+      ],
+      "era": "Divided Kingdom",
+      "level": 32,
+      "tradition": false
+    },
+    {
+      "id": "jehu",
+      "type": "king",
+      "name": "Jehu",
+      "kingdom": "israel",
+      "dates": "841-814 BC",
+      "verdict": "mixed",
+      "detail": "Anointed to destroy Ahab's house and Baal worship; kept golden calves.",
+      "verses": [
+        "2 Kings 9-10"
+      ],
+      "era": "Divided Kingdom",
+      "level": 33,
+      "tradition": false
+    },
+    {
+      "id": "jehoahaz-i",
+      "type": "king",
+      "name": "Jehoahaz (Israel)",
+      "kingdom": "israel",
+      "dates": "814-798 BC",
+      "verdict": "evil",
+      "detail": "Israel crushed by Syria; he sought the Lord and God gave a deliverer.",
+      "verses": [
+        "2 Kings 13:1-9"
+      ],
+      "era": "Divided Kingdom",
+      "level": 34,
+      "tradition": false
+    },
+    {
+      "id": "jehoash-i",
+      "type": "king",
+      "name": "Jehoash (Israel)",
+      "kingdom": "israel",
+      "dates": "798-782 BC",
+      "verdict": "evil",
+      "detail": "Defeated Amaziah of Judah; visited dying Elisha.",
+      "verses": [
+        "2 Kings 13:10-25",
+        "2 Kings 14:8-16"
+      ],
+      "era": "Divided Kingdom",
+      "level": 35,
+      "tradition": false
+    },
+    {
+      "id": "jeroboam2",
+      "type": "king",
+      "name": "Jeroboam II",
+      "kingdom": "israel",
+      "dates": "782-753 BC",
+      "verdict": "evil",
+      "detail": "Long prosperous reign restoring borders \u2014 Amos and Hosea denounced its injustice.",
+      "verses": [
+        "2 Kings 14:23-29",
+        "Amos",
+        "Hosea"
+      ],
+      "era": "Divided Kingdom",
+      "level": 36,
+      "tradition": false
+    },
+    {
+      "id": "zechariah-i",
+      "type": "king",
+      "name": "Zechariah (Israel)",
+      "kingdom": "israel",
+      "dates": "753-752 BC",
+      "verdict": "evil",
+      "detail": "Six months; assassinated, ending Jehu's dynasty as prophesied.",
+      "verses": [
+        "2 Kings 15:8-12"
+      ],
+      "era": "Divided Kingdom",
+      "level": 37,
+      "tradition": false
+    },
+    {
+      "id": "shallum",
+      "type": "king",
+      "name": "Shallum",
+      "kingdom": "israel",
+      "dates": "752 BC (1 month)",
+      "verdict": "evil",
+      "detail": "Assassinated Zechariah, reigned one month.",
+      "verses": [
+        "2 Kings 15:13-16"
+      ],
+      "era": "Divided Kingdom",
+      "level": 38,
+      "tradition": false
+    },
+    {
+      "id": "menahem",
+      "type": "king",
+      "name": "Menahem",
+      "kingdom": "israel",
+      "dates": "752-742 BC",
+      "verdict": "evil",
+      "detail": "Brutal; paid tribute to Assyria's Tiglath-pileser.",
+      "verses": [
+        "2 Kings 15:17-22"
+      ],
+      "era": "Divided Kingdom",
+      "level": 39,
+      "tradition": false
+    },
+    {
+      "id": "pekahiah",
+      "type": "king",
+      "name": "Pekahiah",
+      "kingdom": "israel",
+      "dates": "742-740 BC",
+      "verdict": "evil",
+      "detail": "Assassinated by Pekah.",
+      "verses": [
+        "2 Kings 15:23-26"
+      ],
+      "era": "Divided Kingdom",
+      "level": 40,
+      "tradition": false
+    },
+    {
+      "id": "pekah",
+      "type": "king",
+      "name": "Pekah",
+      "kingdom": "israel",
+      "dates": "740-732 BC",
+      "verdict": "evil",
+      "detail": "Allied with Syria against Judah; Assyria deported Galilee and Gilead.",
+      "verses": [
+        "2 Kings 15:27-31",
+        "Isaiah 7"
+      ],
+      "era": "Divided Kingdom",
+      "level": 41,
+      "tradition": false
+    },
+    {
+      "id": "hoshea",
+      "type": "king",
+      "name": "Hoshea",
+      "kingdom": "israel",
+      "dates": "732-722 BC",
+      "verdict": "evil",
+      "detail": "Last king of Israel; Samaria fell to Assyria, ten tribes exiled.",
+      "verses": [
+        "2 Kings 17"
+      ],
+      "era": "Divided Kingdom",
+      "level": 42,
+      "tradition": false
+    }
+  ],
+  "edges": [
+    {
+      "source": "saul",
+      "target": "ish-bosheth",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "saul",
+      "target": "david-k",
+      "type": "succession",
+      "label": "rejected; David anointed"
+    },
+    {
+      "source": "david-k",
+      "target": "solomon-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "solomon-k",
+      "target": "rehoboam-k",
+      "type": "succession",
+      "label": "son; kingdom divides"
+    },
+    {
+      "source": "solomon-k",
+      "target": "jeroboam1",
+      "type": "succession",
+      "label": "ten tribes rebel"
+    },
+    {
+      "source": "rehoboam-k",
+      "target": "abijah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "abijah-k",
+      "target": "asa-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "asa-k",
+      "target": "jehoshaphat-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoshaphat-k",
+      "target": "jehoram-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoram-k",
+      "target": "ahaziah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "ahaziah-k",
+      "target": "athaliah",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "athaliah",
+      "target": "joash-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "joash-k",
+      "target": "amaziah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "amaziah-k",
+      "target": "uzziah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "uzziah-k",
+      "target": "jotham-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jotham-k",
+      "target": "ahaz-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "ahaz-k",
+      "target": "hezekiah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "hezekiah-k",
+      "target": "manasseh-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "manasseh-k",
+      "target": "amon-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "amon-k",
+      "target": "josiah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "josiah-k",
+      "target": "jehoahaz-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoahaz-k",
+      "target": "jehoiakim-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoiakim-k",
+      "target": "jehoiachin-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoiachin-k",
+      "target": "zedekiah-k",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jeroboam1",
+      "target": "nadab",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "nadab",
+      "target": "baasha",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "baasha",
+      "target": "elah",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "elah",
+      "target": "zimri",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "zimri",
+      "target": "omri",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "omri",
+      "target": "ahab",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "ahab",
+      "target": "ahaziah-i",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "ahaziah-i",
+      "target": "joram-i",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "joram-i",
+      "target": "jehu",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehu",
+      "target": "jehoahaz-i",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoahaz-i",
+      "target": "jehoash-i",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jehoash-i",
+      "target": "jeroboam2",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "jeroboam2",
+      "target": "zechariah-i",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "zechariah-i",
+      "target": "shallum",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "shallum",
+      "target": "menahem",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "menahem",
+      "target": "pekahiah",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "pekahiah",
+      "target": "pekah",
+      "type": "succession",
+      "label": "succeeded by"
+    },
+    {
+      "source": "pekah",
+      "target": "hoshea",
+      "type": "succession",
+      "label": "succeeded by"
+    }
+  ]
+}

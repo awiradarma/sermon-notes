@@ -20,11 +20,14 @@ import {
   Loader2,
   BookMarked,
   LogIn,
+  Network,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, usePlanProgress } from '../../lib/hooks';
 import { fetchBiblePassage } from '../../lib/bibleApi';
 import { sanitizeHtml } from '../../lib/sanitize';
+import { getCuratedLinksForPlanDay } from '../../lib/datasets';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
@@ -60,6 +63,7 @@ interface PlanViewProps {
   onWriteReflection: (prefill: PlanReflectionPrefill) => void;
   onEditNote: (noteId: string) => void;
   onRequestSignIn: () => void;
+  onExploreDataset?: (datasetId: string, nodeId?: string) => void;
 }
 
 function stripHtml(html: string): string {
@@ -74,6 +78,7 @@ export function PlanView({
   onWriteReflection,
   onEditNote,
   onRequestSignIn,
+  onExploreDataset,
 }: PlanViewProps) {
   const { user } = useAuth();
   const plan = useMemo(() => getReadingPlan(planId), [planId]);
@@ -131,6 +136,8 @@ export function PlanView({
     () => (user ? findPlanDayNote(notes, plan.planId, selectedDay) : undefined),
     [user, notes, plan.planId, selectedDay],
   );
+
+  const curatedLinks = useMemo(() => getCuratedLinksForPlanDay(dayEntry), [dayEntry]);
 
   // Inline Bible passage expansion state
   const [expandedReadings, setExpandedReadings] = useState<Record<string, boolean>>({});
@@ -547,8 +554,28 @@ export function PlanView({
             </section>
           </div>
 
-          {/* Right Column on Desktop: Podcast, Study Links, Discussion Questions, Reflection */}
+          {/* Right Column on Desktop: Podcast, Study Links, Discussion Questions, Reflection, Curated Graph Cross-Links */}
           <div className="space-y-6 lg:col-span-5">
+            {onExploreDataset && curatedLinks.length > 0 && (
+              <section className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+                <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+                  <Network className="w-4 h-4 text-primary" /> Explore in Graph
+                </h3>
+                <div className="flex flex-col gap-2">
+                  {curatedLinks.map((link) => (
+                    <button
+                      key={`${link.datasetId}:${link.nodeId || ''}`}
+                      type="button"
+                      onClick={() => onExploreDataset(link.datasetId, link.nodeId)}
+                      className="flex items-center justify-between gap-2 text-left px-3.5 py-2.5 rounded-xl border border-border bg-background/60 hover:bg-primary/5 hover:border-primary/40 text-sm font-semibold text-foreground transition-colors"
+                    >
+                      <span>{link.label}</span>
+                      <ArrowRight className="w-4 h-4 text-primary shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
 
           {/* Daily Podcast Card (shown only when enrichment has podcast) */}
           {enrichment?.podcast && (

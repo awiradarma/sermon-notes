@@ -202,4 +202,21 @@ describe('PlanView', () => {
     expect(screen.getByText('Genesis 30')).toBeInTheDocument();
     expect(screen.getByText('Mark 1')).toBeInTheDocument();
   });
+
+  it('shows Day 1 -> Genealogy of Jesus cross-link and triggers onExploreDataset', async () => {
+    const onExploreDataset = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <PlanView
+        initialDateIso="2027-01-01"
+        onWriteReflection={onWriteReflection}
+        onEditNote={onEditNote}
+        onRequestSignIn={onRequestSignIn}
+        onExploreDataset={onExploreDataset}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Explore Genealogy of Jesus/i }));
+    expect(onExploreDataset).toHaveBeenCalledWith('genealogy-jesus', 'jesus');
+  });
 });

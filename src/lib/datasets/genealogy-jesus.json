@@ -1,0 +1,958 @@
+{
+  "id": "genealogy-jesus",
+  "title": "Genealogy of Jesus",
+  "version": 1,
+  "description": "Matthew's genealogy (Abraham to Jesus) with Luke's Nathan branch noted. Four named women and notorious sinners in the line preach grace: Jesus came from sinners and for sinners.",
+  "sources": [
+    {
+      "title": "Jesus' Family Tree",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/devotionals/jesus-family-tree"
+    },
+    {
+      "title": "Grace for Four Women",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/devotionals/grace-four-women"
+    },
+    {
+      "title": "In the Fullness of Time",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/fullness-time"
+    },
+    {
+      "title": "3 Things You Should Know About Matthew's Gospel",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/3-things-matthew"
+    },
+    {
+      "title": "Matthew 1:1-17; Luke 3:23-38",
+      "publisher": "Scripture",
+      "url": "https://www.bible.com/bible/111/MAT.1"
+    }
+  ],
+  "nodeTypes": {
+    "person": {
+      "color": "#f97316",
+      "label": "Person"
+    }
+  },
+  "layout": "hierarchy",
+  "notes": "Matthew omits some kings (e.g. Ahaziah, Joash, Amaziah between Joram and Uzziah) to structure three sets of fourteen; edges follow Matthew's presentation. Luke traces the line through David's son Nathan; only the branch point is shown in v1.",
+  "nodes": [
+    {
+      "id": "abraham",
+      "type": "person",
+      "name": "Abraham",
+      "detail": "Father of the covenant people; God promised blessing to all nations through his offspring.",
+      "verses": [
+        "Genesis 12:1-3",
+        "Genesis 15:6",
+        "Matthew 1:1"
+      ],
+      "era": "Patriarchs",
+      "level": 0,
+      "tradition": false
+    },
+    {
+      "id": "isaac",
+      "type": "person",
+      "name": "Isaac",
+      "detail": "Son of promise, born to Abraham and Sarah in old age; offered on Moriah and spared.",
+      "verses": [
+        "Genesis 21:1-7",
+        "Genesis 22"
+      ],
+      "era": "Patriarchs",
+      "level": 1,
+      "tradition": false
+    },
+    {
+      "id": "jacob",
+      "type": "person",
+      "name": "Jacob",
+      "detail": "Renamed Israel; father of the twelve tribes.",
+      "verses": [
+        "Genesis 28:10-22",
+        "Genesis 32:28"
+      ],
+      "era": "Patriarchs",
+      "level": 2,
+      "tradition": false
+    },
+    {
+      "id": "judah",
+      "type": "person",
+      "name": "Judah",
+      "detail": "Fourth son of Jacob; ancestor of David and Jesus; his story with Tamar shows grace amid failure.",
+      "verses": [
+        "Genesis 38",
+        "Genesis 49:8-12"
+      ],
+      "era": "Patriarchs",
+      "level": 3,
+      "tradition": false
+    },
+    {
+      "id": "tamar",
+      "type": "person",
+      "name": "Tamar",
+      "detail": "Canaanite widow who secured her place in Judah's line; named in Matthew's genealogy.",
+      "verses": [
+        "Genesis 38",
+        "Matthew 1:3"
+      ],
+      "era": "Patriarchs",
+      "level": 3,
+      "tradition": false,
+      "highlight": "named-woman"
+    },
+    {
+      "id": "perez",
+      "type": "person",
+      "name": "Perez",
+      "detail": "Son of Judah and Tamar, twin of Zerah.",
+      "verses": [
+        "Genesis 38:27-30",
+        "Ruth 4:12"
+      ],
+      "era": "Patriarchs",
+      "level": 4,
+      "tradition": false
+    },
+    {
+      "id": "hezron",
+      "type": "person",
+      "name": "Hezron",
+      "detail": "Son of Perez; his descendants settled in Judah.",
+      "verses": [
+        "Genesis 46:12",
+        "Ruth 4:18"
+      ],
+      "era": "Patriarchs",
+      "level": 5,
+      "tradition": false
+    },
+    {
+      "id": "ram",
+      "type": "person",
+      "name": "Ram",
+      "detail": "Son of Hezron in the line toward David.",
+      "verses": [
+        "Ruth 4:19",
+        "1 Chronicles 2:9-10"
+      ],
+      "era": "Patriarchs",
+      "level": 6,
+      "tradition": false
+    },
+    {
+      "id": "amminadab",
+      "type": "person",
+      "name": "Amminadab",
+      "detail": "Father of Nahshon; ancestor in the Exodus generation.",
+      "verses": [
+        "Exodus 6:23",
+        "Ruth 4:19"
+      ],
+      "era": "Exodus",
+      "level": 7,
+      "tradition": false
+    },
+    {
+      "id": "nahshon",
+      "type": "person",
+      "name": "Nahshon",
+      "detail": "Prince of Judah during the wilderness journey.",
+      "verses": [
+        "Numbers 1:7",
+        "Numbers 7:12"
+      ],
+      "era": "Exodus",
+      "level": 8,
+      "tradition": false
+    },
+    {
+      "id": "salmon",
+      "type": "person",
+      "name": "Salmon",
+      "detail": "Husband of Rahab; father of Boaz.",
+      "verses": [
+        "Matthew 1:5",
+        "Ruth 4:20"
+      ],
+      "era": "Conquest",
+      "level": 9,
+      "tradition": false
+    },
+    {
+      "id": "rahab",
+      "type": "person",
+      "name": "Rahab",
+      "detail": "Canaanite of Jericho who hid the spies and confessed Israel's God; named in Matthew's genealogy and Hebrews' hall of faith.",
+      "verses": [
+        "Joshua 2",
+        "Joshua 6:25",
+        "Hebrews 11:31"
+      ],
+      "era": "Conquest",
+      "level": 9,
+      "tradition": false,
+      "highlight": "named-woman"
+    },
+    {
+      "id": "boaz",
+      "type": "person",
+      "name": "Boaz",
+      "detail": "Wealthy Bethlehem landowner who redeemed Ruth; a picture of the kinsman-redeemer.",
+      "verses": [
+        "Ruth 2-4"
+      ],
+      "era": "Judges",
+      "level": 10,
+      "tradition": false
+    },
+    {
+      "id": "ruth",
+      "type": "person",
+      "name": "Ruth",
+      "detail": "Moabite widow who clung to Naomi and to Israel's God; great-grandmother of David.",
+      "verses": [
+        "Ruth 1:16-17",
+        "Matthew 1:5"
+      ],
+      "era": "Judges",
+      "level": 10,
+      "tradition": false,
+      "highlight": "named-woman"
+    },
+    {
+      "id": "obed",
+      "type": "person",
+      "name": "Obed",
+      "detail": "Son of Boaz and Ruth; father of Jesse.",
+      "verses": [
+        "Ruth 4:17"
+      ],
+      "era": "Judges",
+      "level": 11,
+      "tradition": false
+    },
+    {
+      "id": "jesse",
+      "type": "person",
+      "name": "Jesse",
+      "detail": "Father of David; the stump from which the messianic shoot would grow.",
+      "verses": [
+        "1 Samuel 16",
+        "Isaiah 11:1"
+      ],
+      "era": "Judges",
+      "level": 12,
+      "tradition": false
+    },
+    {
+      "id": "david",
+      "type": "person",
+      "name": "David",
+      "detail": "Shepherd, king, psalmist; God promised him an everlasting throne, fulfilled in Jesus.",
+      "verses": [
+        "2 Samuel 7:12-16",
+        "Psalm 51",
+        "Matthew 1:1"
+      ],
+      "era": "United Kingdom",
+      "level": 13,
+      "tradition": false
+    },
+    {
+      "id": "bathsheba",
+      "type": "person",
+      "name": "Bathsheba",
+      "detail": "Wife of Uriah, then of David; mother of Solomon. Matthew calls her 'the wife of Uriah', pointing to David's sin and God's grace.",
+      "verses": [
+        "2 Samuel 11-12",
+        "Matthew 1:6"
+      ],
+      "era": "United Kingdom",
+      "level": 13,
+      "tradition": false,
+      "highlight": "named-woman"
+    },
+    {
+      "id": "solomon",
+      "type": "person",
+      "name": "Solomon",
+      "detail": "Son of David and Bathsheba; builder of the temple, famed for wisdom, later turned to idolatry.",
+      "verses": [
+        "1 Kings 3",
+        "1 Kings 8",
+        "1 Kings 11"
+      ],
+      "era": "United Kingdom",
+      "level": 14,
+      "tradition": false
+    },
+    {
+      "id": "nathan",
+      "type": "person",
+      "name": "Nathan",
+      "detail": "Son of David; Luke traces Jesus' line through Nathan rather than Solomon.",
+      "verses": [
+        "2 Samuel 5:14",
+        "Luke 3:31"
+      ],
+      "era": "United Kingdom",
+      "level": 14,
+      "tradition": false
+    },
+    {
+      "id": "rehoboam",
+      "type": "person",
+      "name": "Rehoboam",
+      "detail": "Solomon's son whose harshness split the kingdom in two.",
+      "verses": [
+        "1 Kings 12"
+      ],
+      "era": "Divided Kingdom",
+      "level": 15,
+      "tradition": false
+    },
+    {
+      "id": "abijah",
+      "type": "person",
+      "name": "Abijah",
+      "detail": "King of Judah, son of Rehoboam.",
+      "verses": [
+        "1 Kings 15:1-8"
+      ],
+      "era": "Divided Kingdom",
+      "level": 16,
+      "tradition": false
+    },
+    {
+      "id": "asa",
+      "type": "person",
+      "name": "Asa",
+      "detail": "King of Judah who sought the Lord and removed idols, though his later years faltered.",
+      "verses": [
+        "1 Kings 15:9-24",
+        "2 Chronicles 14-16"
+      ],
+      "era": "Divided Kingdom",
+      "level": 17,
+      "tradition": false
+    },
+    {
+      "id": "jehoshaphat",
+      "type": "person",
+      "name": "Jehoshaphat",
+      "detail": "Godly king of Judah; compromised by alliance with Ahab's house.",
+      "verses": [
+        "1 Kings 22",
+        "2 Chronicles 17-20"
+      ],
+      "era": "Divided Kingdom",
+      "level": 18,
+      "tradition": false
+    },
+    {
+      "id": "joram",
+      "type": "person",
+      "name": "Joram",
+      "detail": "King of Judah who married Athaliah, daughter of Ahab; walked in Israel's ways.",
+      "verses": [
+        "2 Kings 8:16-24"
+      ],
+      "era": "Divided Kingdom",
+      "level": 19,
+      "tradition": false
+    },
+    {
+      "id": "uzziah",
+      "type": "person",
+      "name": "Uzziah",
+      "detail": "Long-reigning king of Judah, strong until pride led him to usurp the priest's role.",
+      "verses": [
+        "2 Chronicles 26",
+        "Isaiah 6:1"
+      ],
+      "era": "Divided Kingdom",
+      "level": 20,
+      "tradition": false
+    },
+    {
+      "id": "jotham",
+      "type": "person",
+      "name": "Jotham",
+      "detail": "King of Judah who did right, though the people still acted corruptly.",
+      "verses": [
+        "2 Kings 15:32-38",
+        "2 Chronicles 27"
+      ],
+      "era": "Divided Kingdom",
+      "level": 21,
+      "tradition": false
+    },
+    {
+      "id": "ahaz",
+      "type": "person",
+      "name": "Ahaz",
+      "detail": "Wicked king of Judah who refused God's sign; Isaiah promised Immanuel in his day.",
+      "verses": [
+        "2 Kings 16",
+        "Isaiah 7"
+      ],
+      "era": "Divided Kingdom",
+      "level": 22,
+      "tradition": false
+    },
+    {
+      "id": "hezekiah",
+      "type": "person",
+      "name": "Hezekiah",
+      "detail": "King who trusted God against Assyria and led reform; later showed Babylon his treasures.",
+      "verses": [
+        "2 Kings 18-20",
+        "Isaiah 36-39"
+      ],
+      "era": "Divided Kingdom",
+      "level": 23,
+      "tradition": false
+    },
+    {
+      "id": "manasseh",
+      "type": "person",
+      "name": "Manasseh",
+      "detail": "Most wicked king of Judah, yet humbled himself in exile and was restored \u2014 grace in the family tree.",
+      "verses": [
+        "2 Kings 21",
+        "2 Chronicles 33:10-17"
+      ],
+      "era": "Divided Kingdom",
+      "level": 24,
+      "tradition": false
+    },
+    {
+      "id": "amon",
+      "type": "person",
+      "name": "Amon",
+      "detail": "Son of Manasseh who returned to idolatry and was assassinated.",
+      "verses": [
+        "2 Kings 21:19-26"
+      ],
+      "era": "Divided Kingdom",
+      "level": 25,
+      "tradition": false
+    },
+    {
+      "id": "josiah",
+      "type": "person",
+      "name": "Josiah",
+      "detail": "Boy king who rediscovered the Book of the Law and led Judah's last great reform.",
+      "verses": [
+        "2 Kings 22-23"
+      ],
+      "era": "Divided Kingdom",
+      "level": 26,
+      "tradition": false
+    },
+    {
+      "id": "jeconiah",
+      "type": "person",
+      "name": "Jeconiah",
+      "detail": "King taken to Babylon in the exile; Jeremiah's curse on his line raises the question Matthew answers with the virgin birth.",
+      "verses": [
+        "2 Kings 24",
+        "Jeremiah 22:24-30",
+        "Matthew 1:11"
+      ],
+      "era": "Exile",
+      "level": 27,
+      "tradition": false
+    },
+    {
+      "id": "shealtiel",
+      "type": "person",
+      "name": "Shealtiel",
+      "detail": "Son of Jeconiah in exile; father of Zerubbabel.",
+      "verses": [
+        "1 Chronicles 3:17",
+        "Matthew 1:12"
+      ],
+      "era": "Exile",
+      "level": 28,
+      "tradition": false
+    },
+    {
+      "id": "zerubbabel",
+      "type": "person",
+      "name": "Zerubbabel",
+      "detail": "Governor who led the return and rebuilt the temple foundation; called God's signet ring.",
+      "verses": [
+        "Ezra 3",
+        "Haggai 2:23",
+        "Zechariah 4"
+      ],
+      "era": "Return",
+      "level": 29,
+      "tradition": false
+    },
+    {
+      "id": "abiud",
+      "type": "person",
+      "name": "Abiud",
+      "detail": "Post-exile descendant of Zerubbabel; otherwise unknown \u2014 God preserved the line in obscurity.",
+      "verses": [
+        "Matthew 1:13"
+      ],
+      "era": "Return",
+      "level": 30,
+      "tradition": false
+    },
+    {
+      "id": "eliakim",
+      "type": "person",
+      "name": "Eliakim",
+      "detail": "Post-exile link in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:13"
+      ],
+      "era": "Return",
+      "level": 31,
+      "tradition": false
+    },
+    {
+      "id": "azor",
+      "type": "person",
+      "name": "Azor",
+      "detail": "Post-exile link in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:13-14"
+      ],
+      "era": "Return",
+      "level": 32,
+      "tradition": false
+    },
+    {
+      "id": "zadok",
+      "type": "person",
+      "name": "Zadok",
+      "detail": "Post-exile link in Matthew's genealogy (not David's priest of the same name).",
+      "verses": [
+        "Matthew 1:14"
+      ],
+      "era": "Return",
+      "level": 33,
+      "tradition": false
+    },
+    {
+      "id": "achim",
+      "type": "person",
+      "name": "Achim",
+      "detail": "Post-exile link in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:14"
+      ],
+      "era": "Return",
+      "level": 34,
+      "tradition": false
+    },
+    {
+      "id": "eliud",
+      "type": "person",
+      "name": "Eliud",
+      "detail": "Post-exile link in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:14-15"
+      ],
+      "era": "Return",
+      "level": 35,
+      "tradition": false
+    },
+    {
+      "id": "eleazar",
+      "type": "person",
+      "name": "Eleazar",
+      "detail": "Post-exile link in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:15"
+      ],
+      "era": "Return",
+      "level": 36,
+      "tradition": false
+    },
+    {
+      "id": "matthan",
+      "type": "person",
+      "name": "Matthan",
+      "detail": "Grandfather of Joseph in Matthew's line.",
+      "verses": [
+        "Matthew 1:15"
+      ],
+      "era": "Intertestamental",
+      "level": 37,
+      "tradition": false
+    },
+    {
+      "id": "jacob2",
+      "type": "person",
+      "name": "Jacob (father of Joseph)",
+      "detail": "Father of Joseph, husband of Mary, in Matthew's genealogy.",
+      "verses": [
+        "Matthew 1:16"
+      ],
+      "era": "Intertestamental",
+      "level": 38,
+      "tradition": false
+    },
+    {
+      "id": "joseph",
+      "type": "person",
+      "name": "Joseph",
+      "detail": "Righteous carpenter, legal father of Jesus; obeyed God in taking Mary as wife and protecting the child.",
+      "verses": [
+        "Matthew 1:18-25",
+        "Matthew 2:13-23"
+      ],
+      "era": "Gospels",
+      "level": 39,
+      "tradition": false
+    },
+    {
+      "id": "mary",
+      "type": "person",
+      "name": "Mary",
+      "detail": "Virgin mother of Jesus, who conceived by the Holy Spirit; her song magnifies God's mercy to the humble.",
+      "verses": [
+        "Luke 1:26-56",
+        "Matthew 1:18-25"
+      ],
+      "era": "Gospels",
+      "level": 39,
+      "tradition": false
+    },
+    {
+      "id": "jesus",
+      "type": "person",
+      "name": "Jesus",
+      "detail": "Son of David, son of Abraham, Son of God; born to save His people from their sins.",
+      "verses": [
+        "Matthew 1:1",
+        "Matthew 1:21",
+        "John 1:14"
+      ],
+      "era": "Gospels",
+      "level": 40,
+      "tradition": false,
+      "highlight": "messiah"
+    }
+  ],
+  "edges": [
+    {
+      "source": "abraham",
+      "target": "isaac",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "isaac",
+      "target": "jacob",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jacob",
+      "target": "judah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "judah",
+      "target": "perez",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "perez",
+      "target": "hezron",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "hezron",
+      "target": "ram",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "ram",
+      "target": "amminadab",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "amminadab",
+      "target": "nahshon",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "nahshon",
+      "target": "salmon",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "salmon",
+      "target": "boaz",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "boaz",
+      "target": "obed",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "obed",
+      "target": "jesse",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jesse",
+      "target": "david",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "david",
+      "target": "solomon",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "solomon",
+      "target": "rehoboam",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "rehoboam",
+      "target": "abijah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "abijah",
+      "target": "asa",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "asa",
+      "target": "jehoshaphat",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jehoshaphat",
+      "target": "joram",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "joram",
+      "target": "uzziah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "uzziah",
+      "target": "jotham",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jotham",
+      "target": "ahaz",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "ahaz",
+      "target": "hezekiah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "hezekiah",
+      "target": "manasseh",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "manasseh",
+      "target": "amon",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "amon",
+      "target": "josiah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "josiah",
+      "target": "jeconiah",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jeconiah",
+      "target": "shealtiel",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "shealtiel",
+      "target": "zerubbabel",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "zerubbabel",
+      "target": "abiud",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "abiud",
+      "target": "eliakim",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "eliakim",
+      "target": "azor",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "azor",
+      "target": "zadok",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "zadok",
+      "target": "achim",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "achim",
+      "target": "eliud",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "eliud",
+      "target": "eleazar",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "eleazar",
+      "target": "matthan",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "matthan",
+      "target": "jacob2",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "jacob2",
+      "target": "joseph",
+      "type": "father-of",
+      "label": "father of"
+    },
+    {
+      "source": "tamar",
+      "target": "perez",
+      "type": "mother-of",
+      "label": "mother of"
+    },
+    {
+      "source": "rahab",
+      "target": "boaz",
+      "type": "mother-of",
+      "label": "mother of"
+    },
+    {
+      "source": "ruth",
+      "target": "obed",
+      "type": "mother-of",
+      "label": "mother of"
+    },
+    {
+      "source": "bathsheba",
+      "target": "solomon",
+      "type": "mother-of",
+      "label": "mother of"
+    },
+    {
+      "source": "david",
+      "target": "nathan",
+      "type": "father-of",
+      "label": "father of (Luke's line)"
+    },
+    {
+      "source": "judah",
+      "target": "tamar",
+      "type": "spouse",
+      "label": "by Tamar"
+    },
+    {
+      "source": "salmon",
+      "target": "rahab",
+      "type": "spouse",
+      "label": "husband of"
+    },
+    {
+      "source": "boaz",
+      "target": "ruth",
+      "type": "spouse",
+      "label": "husband of"
+    },
+    {
+      "source": "david",
+      "target": "bathsheba",
+      "type": "spouse",
+      "label": "husband of"
+    },
+    {
+      "source": "joseph",
+      "target": "mary",
+      "type": "spouse",
+      "label": "husband of"
+    },
+    {
+      "source": "mary",
+      "target": "jesus",
+      "type": "mother-of",
+      "label": "mother of"
+    },
+    {
+      "source": "joseph",
+      "target": "jesus",
+      "type": "legal-father-of",
+      "label": "legal father of"
+    }
+  ]
+}

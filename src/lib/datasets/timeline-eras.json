@@ -1,0 +1,350 @@
+{
+  "id": "timeline-eras",
+  "title": "Timeline of Redemptive History",
+  "version": 1,
+  "description": "The Bible's story in thirteen eras, from creation to the early church. Dates before the monarchy are approximate and debated; the shape of the story is not.",
+  "sources": [
+    {
+      "title": "Exile and Restoration",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/exile-and-restoration"
+    },
+    {
+      "title": "In the Fullness of Time",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/fullness-time"
+    },
+    {
+      "title": "The Kingdom of God in the Old Testament: From Abraham to Israel",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/kingdom-god-old-testament-abraham-israel"
+    },
+    {
+      "title": "The Prophets",
+      "publisher": "Ligonier Ministries",
+      "url": "https://learn.ligonier.org/articles/prophets-before-exile"
+    }
+  ],
+  "nodeTypes": {
+    "era": {
+      "color": "#3b82f6",
+      "label": "Era"
+    }
+  },
+  "layout": "timeline",
+  "notes": "Era boundaries overlap in reality (e.g. prophets span eras). Early dates follow traditional/conservative chronology ranges and are flagged approximate.",
+  "nodes": [
+    {
+      "id": "creation",
+      "type": "era",
+      "name": "Creation & Fall",
+      "dates": "c. 4000 BC (traditional)",
+      "detail": "God creates all things good; Adam and Eve fall; promise of the seed who will crush the serpent.",
+      "verses": [
+        "Genesis 1-3",
+        "Genesis 3:15"
+      ],
+      "books": [
+        "Genesis",
+        "Job (setting debated)"
+      ],
+      "level": 0,
+      "tradition": false
+    },
+    {
+      "id": "patriarchs",
+      "type": "era",
+      "name": "Patriarchs",
+      "dates": "c. 2100-1800 BC",
+      "detail": "Abraham, Isaac, Jacob, Joseph. Covenant promises of land, offspring, and blessing to the nations; family ends in Egypt.",
+      "verses": [
+        "Genesis 12-50"
+      ],
+      "books": [
+        "Genesis"
+      ],
+      "level": 1,
+      "tradition": false
+    },
+    {
+      "id": "exodus",
+      "type": "era",
+      "name": "Exodus & Law",
+      "dates": "c. 1446 or 1290 BC (debated)",
+      "detail": "God redeems Israel from Egypt, gives the Law at Sinai, tabernacle built; forty years in the wilderness.",
+      "verses": [
+        "Exodus 1-40",
+        "Deuteronomy"
+      ],
+      "books": [
+        "Exodus",
+        "Leviticus",
+        "Numbers",
+        "Deuteronomy"
+      ],
+      "level": 2,
+      "tradition": false
+    },
+    {
+      "id": "conquest",
+      "type": "era",
+      "name": "Conquest",
+      "dates": "c. 1400 or 1250 BC",
+      "detail": "Joshua leads Israel into the promised land; covenant renewal at Shechem.",
+      "verses": [
+        "Joshua 1-24"
+      ],
+      "books": [
+        "Joshua"
+      ],
+      "level": 3,
+      "tradition": false
+    },
+    {
+      "id": "judges",
+      "type": "era",
+      "name": "Judges",
+      "dates": "c. 1375-1050 BC",
+      "detail": "Cycles of apostasy, oppression, and deliverance. 'There was no king in Israel; everyone did what was right in his own eyes.'",
+      "verses": [
+        "Judges 21:25",
+        "Ruth"
+      ],
+      "books": [
+        "Judges",
+        "Ruth"
+      ],
+      "level": 4,
+      "tradition": false
+    },
+    {
+      "id": "united",
+      "type": "era",
+      "name": "United Kingdom",
+      "dates": "c. 1050-930 BC",
+      "detail": "Saul, David, Solomon. Jerusalem capital, Davidic covenant, temple built \u2014 then Solomon's idolatry.",
+      "verses": [
+        "1 Samuel 8",
+        "2 Samuel 7",
+        "1 Kings 8-11"
+      ],
+      "books": [
+        "1-2 Samuel",
+        "1 Kings 1-11",
+        "Psalms (many)",
+        "Proverbs",
+        "Ecclesiastes",
+        "Song of Songs"
+      ],
+      "level": 5,
+      "tradition": false
+    },
+    {
+      "id": "divided",
+      "type": "era",
+      "name": "Divided Kingdom",
+      "dates": "930-722 BC",
+      "detail": "Ten tribes (Israel, capital Samaria) split from Judah (Jerusalem). Prophets call both kingdoms back; Israel falls to Assyria 722 BC.",
+      "verses": [
+        "1 Kings 12",
+        "2 Kings 17"
+      ],
+      "books": [
+        "1-2 Kings",
+        "Hosea",
+        "Amos",
+        "Jonah",
+        "Isaiah (begins)",
+        "Micah"
+      ],
+      "level": 6,
+      "tradition": false
+    },
+    {
+      "id": "judah-alone",
+      "type": "era",
+      "name": "Judah Alone",
+      "dates": "722-586 BC",
+      "detail": "Judah survives Assyria under Hezekiah, reforms under Josiah, then falls to Babylon; temple destroyed 586 BC.",
+      "verses": [
+        "2 Kings 18-25",
+        "Jeremiah"
+      ],
+      "books": [
+        "Isaiah",
+        "Jeremiah",
+        "Lamentations",
+        "Zephaniah",
+        "Habakkuk",
+        "Nahum",
+        "Obadiah"
+      ],
+      "level": 7,
+      "tradition": false
+    },
+    {
+      "id": "exile",
+      "type": "era",
+      "name": "Exile",
+      "dates": "586-539 BC",
+      "detail": "God's people in Babylon; Ezekiel and Daniel minister; promise of return after seventy years.",
+      "verses": [
+        "Jeremiah 29:10",
+        "Ezekiel",
+        "Daniel"
+      ],
+      "books": [
+        "Ezekiel",
+        "Daniel"
+      ],
+      "level": 8,
+      "tradition": false
+    },
+    {
+      "id": "return",
+      "type": "era",
+      "name": "Return & Restoration",
+      "dates": "539-432 BC",
+      "detail": "Cyrus decrees return; temple rebuilt (515 BC), Ezra teaches the Law (458), Nehemiah rebuilds walls (445).",
+      "verses": [
+        "Ezra 1-10",
+        "Nehemiah"
+      ],
+      "books": [
+        "Ezra",
+        "Nehemiah",
+        "Esther",
+        "Haggai",
+        "Zechariah",
+        "Malachi"
+      ],
+      "level": 9,
+      "tradition": false
+    },
+    {
+      "id": "intertestamental",
+      "type": "era",
+      "name": "Intertestamental",
+      "dates": "432-5 BC",
+      "detail": "Four centuries of silence: Persia, Alexander, Ptolemies, Seleucids, Maccabean revolt, Rome. Synagogues, Septuagint, Pharisees and Sadducees emerge.",
+      "verses": [
+        "Daniel 8",
+        "Daniel 11"
+      ],
+      "books": [],
+      "level": 10,
+      "tradition": false
+    },
+    {
+      "id": "gospels",
+      "type": "era",
+      "name": "Life of Jesus",
+      "dates": "c. 5 BC-AD 30",
+      "detail": "In the fullness of time, the Son of David is born; kingdom proclaimed, cross, resurrection.",
+      "verses": [
+        "Matthew 1",
+        "Galatians 4:4",
+        "Mark 1:15"
+      ],
+      "books": [
+        "Matthew",
+        "Mark",
+        "Luke",
+        "John"
+      ],
+      "level": 11,
+      "tradition": false
+    },
+    {
+      "id": "acts",
+      "type": "era",
+      "name": "Early Church",
+      "dates": "AD 30-100",
+      "detail": "Spirit poured out at Pentecost; gospel to the nations; Paul's journeys; Jerusalem falls AD 70; apostolic writings completed.",
+      "verses": [
+        "Acts 1-28",
+        "Revelation"
+      ],
+      "books": [
+        "Acts",
+        "Romans-Revelation"
+      ],
+      "level": 12,
+      "tradition": false
+    }
+  ],
+  "edges": [
+    {
+      "source": "creation",
+      "target": "patriarchs",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "patriarchs",
+      "target": "exodus",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "exodus",
+      "target": "conquest",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "conquest",
+      "target": "judges",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "judges",
+      "target": "united",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "united",
+      "target": "divided",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "divided",
+      "target": "judah-alone",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "judah-alone",
+      "target": "exile",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "exile",
+      "target": "return",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "return",
+      "target": "intertestamental",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "intertestamental",
+      "target": "gospels",
+      "type": "followed-by",
+      "label": "then"
+    },
+    {
+      "source": "gospels",
+      "target": "acts",
+      "type": "followed-by",
+      "label": "then"
+    }
+  ]
+}

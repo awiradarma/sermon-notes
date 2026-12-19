@@ -1,35 +1,47 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import React from 'react'
-import type { Note } from '../../lib/types'
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, act, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import React from 'react';
+import type { Note } from '../../lib/types';
+import { ThemeProvider } from '../theme-provider';
 
-const useNotesMock = vi.hoisted(() => vi.fn())
-const usePublicNotesMock = vi.hoisted(() => vi.fn())
+const useNotesMock = vi.hoisted(() => vi.fn());
+const usePublicNotesMock = vi.hoisted(() => vi.fn());
+const usePlanProgressMock = vi.hoisted(() => vi.fn());
+const fetchBibleTextMock = vi.hoisted(() => vi.fn());
+
 const fgCapture = vi.hoisted(() => ({
   props: null as Record<string, unknown> | null,
   zoomToFit: vi.fn(),
-}))
+  centerAt: vi.fn(),
+  zoom: vi.fn(() => 1),
+  d3Force: vi.fn(() => ({ strength: vi.fn(), distance: vi.fn() })),
+  d3ReheatSimulation: vi.fn(),
+}));
 
 vi.mock('../../lib/hooks', () => ({
   useNotes: useNotesMock,
   usePublicNotes: usePublicNotesMock,
-}))
+  usePlanProgress: usePlanProgressMock,
+}));
+vi.mock('../../lib/bibleApi', () => ({
+  fetchBibleText: fetchBibleTextMock,
+}));
 
 vi.mock('react-force-graph-2d', () => ({
   default: React.forwardRef(function ForceGraphMock(
     props: Record<string, unknown>,
-    ref: React.ForwardedRef<{ zoomToFit: typeof fgCapture.zoomToFit }>,
+    ref: React.ForwardedRef<typeof fgCapture>,
   ) {
     React.useLayoutEffect(() => {
-      fgCapture.props = props
-    })
-    React.useImperativeHandle(ref, () => ({ zoomToFit: fgCapture.zoomToFit }))
-    return <div data-testid="force-graph-mock" />
+      fgCapture.props = props;
+    });
+    React.useImperativeHandle(ref, () => fgCapture);
+    return <div data-testid="force-graph-mock" />;
   }),
-}))
+}));
 
-import { GraphView } from './GraphView'
+import { GraphView } from './GraphView';
 
 const sampleNotes: Note[] = [
   {
@@ -41,7 +53,7 @@ const sampleNotes: Note[] = [
     verses: ['1 John 1:9', 'James 2:17'],
     tags: ['Faith', 'Grace'],
     seriesTitle: 'Foundations',
-    content: '',
+    content: '<p>Faith without works is dead</p>',
     isPublic: true,
     heartCount: 0,
     imageUrls: [],
@@ -53,10 +65,10 @@ const sampleNotes: Note[] = [
     title: 'Living Hope',
     preacher: 'Pastor Alice',
     sermonDate: new Date(2026, 2, 8),
-    verses: ['1 Peter 1:3'],
+    verses: ['1 Peter 1:3', 'Matthew 1:1'],
     tags: ['Hope'],
     seriesTitle: 'Foundations',
-    content: '',
+    content: '<p>Born again to a living hope</p>',
     isPublic: true,
     heartCount: 0,
     imageUrls: [],
@@ -65,164 +77,180 @@ const sampleNotes: Note[] = [
   {
     docId: 'n3',
     userId: 'u1',
-    title: 'Unconnected Sermon',
-    preacher: 'Pastor Dan',
-    sermonDate: new Date(2026, 2, 15),
-    verses: ['Romans 8:1'],
-    tags: ['Romans'],
-    seriesTitle: 'Other Series',
-    content: '',
+    title: 'Day 1 — Genesis 1 · Matthew 1',
+    preacher: '',
+    sermonDate: new Date(2027, 0, 1),
+    verses: ['Genesis 1', 'Matthew 1'],
+    tags: ['reading-plan', 'day-001'],
+    seriesTitle: 'Two-Year Reading Plan',
+    content: '<p>In the beginning</p>',
     isPublic: false,
     heartCount: 0,
     imageUrls: [],
-    updatedAt: new Date(2026, 2, 15),
+    updatedAt: new Date(2027, 0, 1),
+    planId: 'two-year-volume-1',
+    planDay: 1,
   },
-]
+  {
+    docId: 'n4',
+    userId: 'u1',
+    title: 'Day 2 — Genesis 2 · Matthew 2',
+    preacher: '',
+    sermonDate: new Date(2027, 0, 2),
+    verses: ['Genesis 2', 'Matthew 2'],
+    tags: ['reading-plan', 'day-002'],
+    seriesTitle: 'Two-Year Reading Plan',
+    content: '<p>Creation complete</p>',
+    isPublic: false,
+    heartCount: 0,
+    imageUrls: [],
+    updatedAt: new Date(2027, 0, 2),
+    planId: 'two-year-volume-1',
+    planDay: 2,
+  },
+];
 
 type GraphData = {
-  nodes: Array<{ id: string; name: string; group: string; color: string; internalId?: string; val: number }>
-  links: Array<{ source: string; target: string }>
-}
+  nodes: Array<{ id: string; name: string; group: string; color: string; internalId?: string; val: number }>;
+  links: Array<{ source: string; target: string; isPlanPath?: boolean }>;
+};
+
+const renderGraph = (props: React.ComponentProps<typeof GraphView> = {}) =>
+  render(
+    <ThemeProvider defaultTheme="light">
+      <GraphView {...props} />
+    </ThemeProvider>,
+  );
 
 describe('GraphView', () => {
   beforeEach(() => {
-    fgCapture.props = null
-    useNotesMock.mockReturnValue({ notes: sampleNotes, loading: false })
-    usePublicNotesMock.mockReturnValue({ publicNotes: sampleNotes.slice(0, 2), loading: false })
-  })
+    fgCapture.props = null;
+    fgCapture.zoomToFit.mockClear();
+    fgCapture.centerAt.mockClear();
+    fgCapture.zoom.mockClear();
+    fetchBibleTextMock.mockResolvedValue('<p>In the beginning</p>');
+    useNotesMock.mockReturnValue({ notes: sampleNotes, loading: false });
+    usePublicNotesMock.mockReturnValue({ publicNotes: sampleNotes.slice(0, 2), loading: false });
+    usePlanProgressMock.mockReturnValue({
+      progress: null,
+      startDate: '2027-01-01',
+      completedDays: [1, 2],
+      loading: false,
+    });
+  });
 
   it('renders spinner while loading', () => {
-    useNotesMock.mockReturnValue({ notes: [], loading: true })
-    const { container } = render(<GraphView />)
-    expect(container.querySelector('.animate-spin')).toBeInTheDocument()
-  })
+    useNotesMock.mockReturnValue({ notes: [], loading: true });
+    const { container } = renderGraph();
+    expect(container.querySelector('.animate-spin')).toBeInTheDocument();
+  });
 
-  it('builds graph nodes and links for private notes and respects publicMode', () => {
-    const { rerender } = render(<GraphView />)
-    const data = fgCapture.props!.graphData as GraphData
+  it('builds graph nodes for private notes, respects publicMode, and toggles Plan Path overlay', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderGraph();
+    const data = fgCapture.props!.graphData as GraphData;
 
-    // 3 notes + 3 preachers + 2 series + 4 tags (verses off by default)
-    expect(data.nodes.filter(n => n.group === 'note')).toHaveLength(3)
-    expect(data.nodes.filter(n => n.group === 'preacher')).toHaveLength(3)
-    expect(data.nodes.filter(n => n.group === 'series')).toHaveLength(2)
-    expect(data.nodes.filter(n => n.group === 'tag')).toHaveLength(4)
-    expect(data.nodes.filter(n => n.group === 'verse')).toHaveLength(0)
+    expect(data.nodes.filter((n) => n.group === 'note')).toHaveLength(4);
+    expect(data.nodes.filter((n) => n.group === 'preacher')).toHaveLength(2);
 
-    rerender(<GraphView publicMode />)
-    const pubData = fgCapture.props!.graphData as GraphData
-    expect(pubData.nodes.filter(n => n.group === 'note')).toHaveLength(2)
-  })
+    // Enable Plan Path overlay -> plan notes become plan-note with sequential day link
+    await user.click(screen.getByRole('button', { name: /Plan Path/i }));
+    const overlayData = fgCapture.props!.graphData as GraphData;
+    expect(overlayData.nodes.filter((n) => n.group === 'plan-note')).toHaveLength(2);
+    expect(overlayData.links.some((l) => l.isPlanPath)).toBe(true);
 
-  it('toggles legend, visibility checkboxes (including verses), and filters by tag, preacher, and book', async () => {
-    const user = userEvent.setup()
-    render(<GraphView />)
+    rerender(
+      <ThemeProvider defaultTheme="light">
+        <GraphView publicMode />
+      </ThemeProvider>,
+    );
+    const pubData = fgCapture.props!.graphData as GraphData;
+    expect(pubData.nodes.filter((n) => n.group === 'note')).toHaveLength(2);
+  });
 
-    // Legend toggle
-    expect(screen.getByText('Graph Explorer')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Legend/i }))
-    expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument()
+  it('switches to Canon layout with all 66 canonical books', async () => {
+    const user = userEvent.setup();
+    renderGraph();
 
-    // Open Filters panel and enable Show Verses
-    await user.click(screen.getByRole('button', { name: /Filters/i }))
-    await user.click(screen.getByLabelText('Show Verses'))
+    await user.click(screen.getByRole('button', { name: /Canon/i }));
+    const canonData = fgCapture.props!.graphData as GraphData;
+    expect(canonData.nodes.filter((n) => n.group === 'verse')).toHaveLength(66);
+    expect(canonData.nodes.filter((n) => n.group === 'note').length).toBeGreaterThanOrEqual(4);
+  });
 
-    let data = fgCapture.props!.graphData as GraphData
-    expect(data.nodes.filter(n => n.group === 'verse').map(n => n.name)).toEqual(
-      expect.arrayContaining(['1 John', 'James', '1 Peter', 'Romans']),
-    )
+  it('opens side Detail Panel on single click, opens Note, isolates via button, and clears on Esc', async () => {
+    const user = userEvent.setup();
+    const onNodeClick = vi.fn();
+    renderGraph({ onNodeClick });
 
-    // Filter by Book ("1 John")
-    await user.click(screen.getByRole('button', { name: '1 John' }))
-    data = fgCapture.props!.graphData as GraphData
-    expect(data.nodes.filter(n => n.group === 'note').map(n => n.internalId)).toEqual(['n1'])
-    // Unselect book filter
-    await user.click(screen.getByRole('button', { name: '1 John' }))
+    const data = fgCapture.props!.graphData as GraphData;
+    const noteNode = data.nodes.find((n) => n.internalId === 'n1')!;
+    const handleClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
 
-    // Filter by Tag ("#hope")
-    await user.click(screen.getByRole('button', { name: '#hope' }))
-    data = fgCapture.props!.graphData as GraphData
-    expect(data.nodes.filter(n => n.group === 'note').map(n => n.internalId)).toEqual(['n2'])
-    await user.click(screen.getByRole('button', { name: '#hope' }))
+    act(() => handleClick(noteNode));
+    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
+    expect(screen.getByText('Faith & Works')).toBeInTheDocument();
 
-    // Filter by Preacher ("Pastor Dan")
-    await user.click(screen.getByRole('button', { name: 'Pastor Dan' }))
-    data = fgCapture.props!.graphData as GraphData
-    expect(data.nodes.filter(n => n.group === 'note').map(n => n.internalId)).toEqual(['n3'])
-  })
+    await user.click(screen.getByRole('button', { name: 'Open Note' }));
+    expect(onNodeClick).toHaveBeenCalledWith('n1');
 
-  it('isolates connected notes on first click, opens note on second click or button, and clears focus', async () => {
-    const user = userEvent.setup()
-    const onNodeClick = vi.fn()
-    render(<GraphView onNodeClick={onNodeClick} />)
+    // Isolate Connections filters graph to connected notes (n1 + n2 share Foundations series)
+    await user.click(screen.getByRole('button', { name: 'Isolate Connections' }));
+    const isolated = fgCapture.props!.graphData as GraphData;
+    expect(isolated.nodes.filter((n) => n.group === 'note').map((n) => n.internalId)).toEqual(['n1', 'n2']);
 
-    const handleClick = fgCapture.props!.onNodeClick as (node: Record<string, unknown>) => void
+    // Esc clears selection and isolation
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('complementary', { name: /Node details/i })).not.toBeInTheDocument();
+    const restored = fgCapture.props!.graphData as GraphData;
+    expect(restored.nodes.filter((n) => n.group === 'note')).toHaveLength(4);
+  });
 
-    // Clicking a non-note node does nothing
-    act(() => handleClick({ group: 'tag', id: 'tag_faith' }))
-    expect(screen.queryByRole('button', { name: 'Open Note' })).not.toBeInTheDocument()
+  it('switches to Curated Datasets (Genealogy, Timeline, Kings), shows linked notes, provenance, and cross-links', async () => {
+    const user = userEvent.setup();
+    renderGraph();
 
-    // First click on n1 focuses it and keeps n2 (shared series "Foundations"), drops n3
-    act(() => handleClick({ group: 'note', internalId: 'n1' }))
-    const focusedData = fgCapture.props!.graphData as GraphData
-    expect(focusedData.nodes.filter(n => n.group === 'note').map(n => n.internalId)).toEqual(['n1', 'n2'])
-    expect(screen.getByRole('button', { name: 'Open Note' })).toBeInTheDocument()
+    // Switch to Kings of Israel & Judah
+    await user.click(screen.getByRole('button', { name: /Kings/i }));
+    const kingsData = fgCapture.props!.graphData as GraphData;
+    expect(kingsData.nodes).toHaveLength(43);
 
-    // Clicking "Open Note" button calls onNodeClick
-    await user.click(screen.getByRole('button', { name: 'Open Note' }))
-    expect(onNodeClick).toHaveBeenCalledWith('n1')
+    // Open About / Sources provenance popover
+    await user.click(screen.getByRole('button', { name: /About/i }));
+    expect(screen.getByText(/Sources & Provenance/i)).toBeInTheDocument();
 
-    // Second click on already-focused node also triggers onNodeClick
-    const latestClick = fgCapture.props!.onNodeClick as (node: Record<string, unknown>) => void
-    act(() => latestClick({ group: 'note', internalId: 'n1' }))
-    expect(onNodeClick).toHaveBeenCalledTimes(2)
+    // Click David in Kings -> Detail Panel shows cross-link to Genealogy of Jesus
+    const davidNode = kingsData.nodes.find((n) => n.id === 'david-k')!;
+    const handleClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
+    act(() => handleClick(davidNode));
 
-    // Clear Focus restores all 3 notes
-    await user.click(screen.getByTitle('Clear Focus'))
-    const restoredData = fgCapture.props!.graphData as GraphData
-    expect(restoredData.nodes.filter(n => n.group === 'note')).toHaveLength(3)
-  })
+    const jumpBtn = screen.getByRole('button', { name: /View David in Genealogy of Jesus/i });
+    await user.click(jumpBtn);
 
-  it('draws node circles and labels on canvas and triggers zoomToFit after delay', () => {
-    vi.useFakeTimers()
-    render(<GraphView />)
+    // Now on Genealogy of Jesus (47 nodes) with David selected!
+    const genData = fgCapture.props!.graphData as GraphData;
+    expect(genData.nodes).toHaveLength(47);
+    expect(screen.getByRole('heading', { name: 'David' })).toBeInTheDocument();
 
-    const drawNode = fgCapture.props!.nodeCanvasObject as (
-      node: Record<string, unknown>,
-      ctx: Record<string, unknown>,
-      scale: number,
-    ) => void
-    const ctx = {
-      beginPath: vi.fn(),
-      arc: vi.fn(),
-      fill: vi.fn(),
-      strokeText: vi.fn(),
-      fillText: vi.fn(),
-      fillStyle: '',
-      strokeStyle: '',
-      font: '',
-      textAlign: '',
-      textBaseline: '',
-      lineWidth: 0,
-    }
+    // Click Abraham -> shows matched notes overlapping Genesis 12 or Matthew 1
+    const abrahamNode = genData.nodes.find((n) => n.id === 'abraham')!;
+    const latestClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
+    act(() => latestClick(abrahamNode));
+    expect(screen.getByText(/My Notes on These Verses/i)).toBeInTheDocument();
+    expect(screen.getByText('Living Hope')).toBeInTheDocument();
+  });
 
-    // Zoomed in: draws label
-    drawNode({ x: 10, y: 20, val: 4, color: '#f97316', name: 'Faith & Works' }, ctx, 1)
-    expect(ctx.arc).toHaveBeenCalled()
-    expect(ctx.fillText).toHaveBeenCalledWith('Faith & Works', 10, expect.any(Number))
+  it('searches nodes and fits camera on onEngineStop', async () => {
+    const user = userEvent.setup();
+    renderGraph();
 
-    // Zoomed out & unfocused: skips label
-    ctx.fillText.mockClear()
-    drawNode({ x: 10, y: 20, val: 4, color: '#f97316', name: 'Hidden' }, ctx, 0.2)
-    expect(ctx.fillText).not.toHaveBeenCalled()
+    const searchInput = screen.getByLabelText('Search graph nodes');
+    await user.type(searchInput, 'Faith');
+    await user.click(screen.getByRole('button', { name: /Faith & Works/i }));
+    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
 
-    // Focused node (val: 10): draws label even zoomed out
-    drawNode({ x: 10, y: 20, val: 10, color: '#dc2626', name: 'Focused' }, ctx, 0.2)
-    expect(ctx.fillText).toHaveBeenCalledWith('Focused', 10, expect.any(Number))
-
-    // Zoom-to-fit fires after 600ms
-    act(() => {
-      vi.advanceTimersByTime(650)
-    })
-    expect(fgCapture.zoomToFit).toHaveBeenCalledWith(400, 50, expect.any(Function))
-  })
-})
+    const onEngineStop = fgCapture.props!.onEngineStop as () => void;
+    act(() => onEngineStop());
+    expect(fgCapture.zoomToFit).toHaveBeenCalled();
+  });
+});

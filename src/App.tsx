@@ -14,13 +14,21 @@ interface ParsedDeepLink {
   tab: string | null;
   planDateIso: string | null;
   planDay: number | null;
+  graphDatasetId: string | null;
+  graphNodeId: string | null;
 }
 
 function parseDeepLink(pathname: string, search: string): ParsedDeepLink {
   const params = new URLSearchParams(search);
   const planDateMatch = pathname.match(/^\/plan\/(\d{4}-\d{2}-\d{2})\/?$/);
   if (planDateMatch) {
-    return { tab: 'plan', planDateIso: planDateMatch[1], planDay: null };
+    return {
+      tab: 'plan',
+      planDateIso: planDateMatch[1],
+      planDay: null,
+      graphDatasetId: null,
+      graphNodeId: null,
+    };
   }
 
   if (pathname === '/plan' || pathname === '/plan/') {
@@ -29,14 +37,22 @@ function parseDeepLink(pathname: string, search: string): ParsedDeepLink {
       tab: 'plan',
       planDateIso: null,
       planDay: Number.isInteger(dayParam) && dayParam >= 1 ? dayParam : null,
+      graphDatasetId: null,
+      graphNodeId: null,
     };
   }
 
   if (pathname === '/graph' || pathname === '/graph/') {
-    return { tab: 'graph', planDateIso: null, planDay: null };
+    return {
+      tab: 'graph',
+      planDateIso: null,
+      planDay: null,
+      graphDatasetId: params.get('dataset'),
+      graphNodeId: params.get('node'),
+    };
   }
 
-  return { tab: null, planDateIso: null, planDay: null };
+  return { tab: null, planDateIso: null, planDay: null, graphDatasetId: null, graphNodeId: null };
 }
 
 function AppContent() {
@@ -48,6 +64,8 @@ function AppContent() {
   );
   const [deepLinkDateIso, setDeepLinkDateIso] = useState<string | null>(initialLink.planDateIso);
   const [deepLinkDay, setDeepLinkDay] = useState<number | null>(initialLink.planDay);
+  const [graphDatasetId, setGraphDatasetId] = useState<string | null>(initialLink.graphDatasetId);
+  const [graphNodeId, setGraphNodeId] = useState<string | null>(initialLink.graphNodeId);
 
   const [editingNoteId, setEditingNoteId] = useState<string | undefined>();
   const [planPrefill, setPlanPrefill] = useState<PlanReflectionPrefill | undefined>();
@@ -64,6 +82,8 @@ function AppContent() {
         setActiveTab(parsed.tab);
         setDeepLinkDateIso(parsed.planDateIso);
         setDeepLinkDay(parsed.planDay);
+        setGraphDatasetId(parsed.graphDatasetId);
+        setGraphNodeId(parsed.graphNodeId);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -104,8 +124,28 @@ function AppContent() {
     if (tab !== 'plan' && window.location.pathname.startsWith('/plan')) {
       window.history.replaceState(null, '', '/');
     }
+    if (tab !== 'graph' && window.location.pathname.startsWith('/graph')) {
+      window.history.replaceState(null, '', '/');
+    }
     setActiveTab(tab);
   };
+
+  const handleExploreDataset = (datasetId: string, nodeId?: string) => {
+    setGraphDatasetId(datasetId);
+    setGraphNodeId(nodeId || null);
+    setActiveTab('graph');
+  };
+
+  const handleGraphDatasetChange = useCallback((datasetId: string | null, nodeId?: string | null) => {
+    const params = new URLSearchParams();
+    if (datasetId) params.set('dataset', datasetId);
+    if (datasetId && nodeId) params.set('node', nodeId);
+    const qs = params.toString();
+    const target = qs ? `/graph?${qs}` : '/graph';
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  }, []);
 
   const handlePlanDateChange = useCallback((dateIso: string) => {
     const targetPath = `/plan/${dateIso}`;
@@ -128,6 +168,7 @@ function AppContent() {
           onWriteReflection={handleWritePlanReflection}
           onEditNote={(noteId) => handleEditNote(noteId, 'plan')}
           onRequestSignIn={() => setActiveTab('home')}
+          onExploreDataset={handleExploreDataset}
         />
       )}
       {activeTab === 'home' && requireAuth(<LibraryView onEditNote={(id) => handleEditNote(id, 'home')} />)}
@@ -135,6 +176,9 @@ function AppContent() {
       {activeTab === 'graph' && (
         <GraphView
           publicMode={!user}
+          initialDatasetId={graphDatasetId}
+          initialNodeId={graphNodeId}
+          onDatasetChange={handleGraphDatasetChange}
           onNodeClick={user ? (noteId) => handleEditNote(noteId, 'graph') : undefined}
         />
       )}
