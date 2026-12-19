@@ -127,7 +127,13 @@ describe('GraphView (Explore)', () => {
     fgCapture.zoomToFit.mockClear();
     fgCapture.centerAt.mockClear();
     fgCapture.zoom.mockClear();
-    fetchBibleTextMock.mockResolvedValue('<p>In the beginning</p>');
+    fetchBibleTextMock.mockResolvedValue({
+      ref: 'Genesis 1:1',
+      version: 'ESV',
+      html: '<p>In the beginning</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
     useNotesMock.mockReturnValue({ notes: sampleNotes, loading: false });
     usePublicNotesMock.mockReturnValue({ publicNotes: sampleNotes.filter((n) => n.isPublic), loading: false });
     usePlanProgressMock.mockReturnValue({

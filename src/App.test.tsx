@@ -301,8 +301,13 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /Export Data/i })).toBeInTheDocument();
 
     const select = screen.getByRole('combobox');
-    await user.selectOptions(select, 'de4e12af7f28f599-01');
-    expect(localStorage.getItem('preferredBibleId')).toBe('de4e12af7f28f599-01');
+    expect(select).toHaveValue('ESV');
+    await user.selectOptions(select, 'WEB');
+    expect(localStorage.getItem('preferredBibleId')).toBe('WEB');
+    await user.selectOptions(select, 'ESV');
+    expect(localStorage.getItem('preferredBibleId')).toBe('ESV');
+    await user.selectOptions(select, 'KJV');
+    expect(localStorage.getItem('preferredBibleId')).toBe('KJV');
 
     await user.click(screen.getByRole('button', { name: /Sign Out from Sanctuary/i }));
     expect(authState.signOut).toHaveBeenCalledTimes(1);

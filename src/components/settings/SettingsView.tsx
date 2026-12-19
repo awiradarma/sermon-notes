@@ -19,6 +19,7 @@ import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID } from '../../lib/readingPlan';
 import { exportUserDataJson } from '../../lib/exportData';
 import { useTheme, type Theme } from '../theme-provider';
+import { BIBLE_VERSIONS, normalizeBibleVersion } from '../../lib/bibleApi';
 
 interface SettingsViewProps {
   preferredBibleId: string;
@@ -310,11 +311,11 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
             </div>
           </form>
 
-          {/* Bible API Integration */}
+          {/* Bible Translation */}
           <div className="pt-4 border-t border-border">
             <h4 className="text-sm font-semibold mb-2 text-foreground">Bible Translation</h4>
             <p className="text-xs text-muted-foreground mb-3">
-              Bible passages are loaded automatically using <code>api.bible</code>.
+              ESV is the default translation for our church group. You can switch to another translation anytime.
             </p>
 
             <div className="mt-3">
@@ -326,16 +327,18 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
               </label>
               <select
                 id="preferred-bible-select"
-                value={preferredBibleId}
+                value={normalizeBibleVersion(preferredBibleId)}
                 onChange={(e) => onSaveBiblePrefs(e.target.value)}
                 className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
               >
-                <option value="9879dbb7cfe39e4d-01">WEB (World English Bible)</option>
-                <option value="06125adad2d5898a-01">ASV (American Standard Version)</option>
-                <option value="de4e12af7f28f599-01">KJV (King James Version)</option>
+                {BIBLE_VERSIONS.map((v) => (
+                  <option key={v.code} value={v.code}>
+                    {v.label}
+                  </option>
+                ))}
               </select>
               <p className="text-xs text-muted-foreground mt-2">
-                Any existing generated notes will keep their original translation.
+                Your preferred translation applies across Today, Notes, Community, and Explore.
               </p>
             </div>
           </div>

@@ -1,7 +1,15 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { usePublicNotes, useNotes, useUserProfile } from '../../lib/hooks';
-import { fetchBibleText } from '../../lib/bibleApi';
+import {
+  fetchBibleText,
+  reportFums,
+  type ScriptureResult,
+} from '../../lib/bibleApi';
+import {
+  ScriptureCopyrightFooter,
+  ScriptureFallbackBanner,
+} from '../common/ScriptureFooter';
 import type { Note } from '../../lib/types';
 import {
   Calendar,
@@ -49,7 +57,7 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
   // Reading Plan is the default filter during the plan year
   const [onlyReadingPlan, setOnlyReadingPlan] = useState(true);
 
-  const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
+  const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
   const [isVersesCollapsed, setIsVersesCollapsed] = useState(false);
 
   // Backfill missing/generic authorName on the signed-in user's own published notes
@@ -93,8 +101,8 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
     let active = true;
     if (viewingNote && viewingNote.verses.length > 0) {
       const query = viewingNote.verses.join('; ');
-      fetchBibleText(query).then((text) => {
-        if (active) setFetchedVerses(text);
+      fetchBibleText(query).then((res) => {
+        if (active) setFetchedScripture(res);
       });
     }
     return () => {
@@ -102,7 +110,8 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
     };
   }, [viewingNote]);
 
-  const activeFetchedVerses = viewingNote && viewingNote.verses.length > 0 ? fetchedVerses : null;
+  const activeFetchedScripture =
+    viewingNote && viewingNote.verses.length > 0 ? fetchedScripture : null;
 
   const filteredNotes = useMemo(() => {
     const list = onlyReadingPlan
@@ -354,14 +363,22 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
                 )}
               </div>
 
-              {activeFetchedVerses && (
+              {activeFetchedScripture && (
                 <div className="mb-6 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in">
                   <button
                     type="button"
-                    onClick={() => setIsVersesCollapsed(!isVersesCollapsed)}
+                    onClick={() => {
+                      const nextCollapsed = !isVersesCollapsed;
+                      setIsVersesCollapsed(nextCollapsed);
+                      if (!nextCollapsed && activeFetchedScripture.fumsToken) {
+                        reportFums(activeFetchedScripture.fumsToken);
+                      }
+                    }}
                     className="w-full flex items-center justify-between p-3 bg-muted/40 hover:bg-muted text-sm font-semibold transition-colors border-b border-transparent"
                   >
-                    <div className="flex items-center gap-2">Scripture Reference (WEB)</div>
+                    <div className="flex items-center gap-2">
+                      Scripture Reference ({activeFetchedScripture.version})
+                    </div>
                     {isVersesCollapsed ? (
                       <ChevronDown className="w-4 h-4 text-muted-foreground" />
                     ) : (
@@ -369,10 +386,19 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
                     )}
                   </button>
                   {!isVersesCollapsed && (
-                    <div
-                      className="p-4 prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground bg-background/50 border-t border-border max-h-64 overflow-y-auto"
-                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(activeFetchedVerses) }}
-                    />
+                    <div className="p-4 bg-background/50 border-t border-border max-h-64 overflow-y-auto">
+                      <ScriptureFallbackBanner
+                        fallback={activeFetchedScripture.fallback}
+                        fallbackReason={activeFetchedScripture.fallbackReason}
+                      />
+                      <div
+                        className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
+                        dangerouslySetInnerHTML={{
+                          __html: sanitizeHtml(activeFetchedScripture.html),
+                        }}
+                      />
+                      <ScriptureCopyrightFooter scripture={activeFetchedScripture} compact />
+                    </div>
                   )}
                 </div>
               )}

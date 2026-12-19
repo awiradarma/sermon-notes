@@ -178,14 +178,23 @@ export function toApiBiblePassageId(reading: PlanReading): string {
 export const DEFAULT_YOUVERSION_VERSION_ID = 59; // ESV
 
 const API_BIBLE_TO_YOUVERSION: Record<string, number> = {
-  'de4e12af7f28f599-01': 1,   // KJV
-  '06125adad2d5898a-01': 12,  // ASV
-  '9879dbb7cfe39e4d-01': 206, // WEBUS (World English Bible)
+  ESV: 59,                    // ESV
+  KJV: 1,                     // KJV
+  ASV: 12,                    // ASV
+  WEB: 206,                   // WEBUS (World English Bible)
+  'de4e12af7f28f599-01': 1,   // Legacy KJV ID
+  '06125adad2d5898a-01': 12,  // Legacy ASV ID
+  '9879dbb7cfe39e4d-01': 206, // Legacy WEB ID
 };
 
 export function resolveYouVersionId(preferredBibleId?: string | null): number {
   if (!preferredBibleId) return DEFAULT_YOUVERSION_VERSION_ID;
-  return API_BIBLE_TO_YOUVERSION[preferredBibleId] ?? DEFAULT_YOUVERSION_VERSION_ID;
+  const trimmed = preferredBibleId.trim();
+  return (
+    API_BIBLE_TO_YOUVERSION[trimmed] ??
+    API_BIBLE_TO_YOUVERSION[trimmed.toUpperCase()] ??
+    DEFAULT_YOUVERSION_VERSION_ID
+  );
 }
 
 /**

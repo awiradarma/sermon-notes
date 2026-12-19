@@ -1,164 +1,174 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fetchBibleText, fetchBiblePassage, clearBiblePassageCache } from './bibleApi'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  fetchBibleText,
+  fetchBiblePassage,
+  clearBiblePassageCache,
+  getPreferredBibleVersion,
+  normalizeBibleVersion,
+  reportFums,
+} from './bibleApi';
 
 const okResponse = (body: unknown) =>
-  ({ ok: true, statusText: 'OK', json: async () => body }) as Response
+  ({ ok: true, status: 200, statusText: 'OK', json: async () => body }) as Response;
 
-describe('fetchBibleText', () => {
-  let fetchMock: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    vi.stubEnv('VITE_BIBLE_API_KEY', 'test-key')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.unstubAllEnvs()
-  })
-
-  it('returns null and warns when the API key is missing', async () => {
-    vi.stubEnv('VITE_BIBLE_API_KEY', '')
-    expect(await fetchBibleText('John 3:16')).toBeNull()
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(console.warn).toHaveBeenCalled()
-  })
-
-  it('sends the api-key header and URL-encoded query', async () => {
-    fetchMock.mockResolvedValue(okResponse({ data: {} }))
-    await fetchBibleText('1 John 1:9; Romans 8:1')
-
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(
-      `https://rest.api.bible/v1/bibles/9879dbb7cfe39e4d-01/search?query=${encodeURIComponent('1 John 1:9; Romans 8:1')}`,
-    )
-    expect(init.headers['api-key']).toBe('test-key')
-  })
-
-  it('defaults to the WEB translation', async () => {
-    fetchMock.mockResolvedValue(okResponse({ data: {} }))
-    await fetchBibleText('John 3:16')
-    expect(fetchMock.mock.calls[0][0]).toContain('/bibles/9879dbb7cfe39e4d-01/')
-  })
-
-  it('uses the preferred translation saved in localStorage', async () => {
-    localStorage.setItem('preferredBibleId', 'de4e12af7f28f599-01')
-    fetchMock.mockResolvedValue(okResponse({ data: {} }))
-    await fetchBibleText('John 3:16')
-    expect(fetchMock.mock.calls[0][0]).toContain('/bibles/de4e12af7f28f599-01/')
-  })
-
-  it('returns the first passage content when passages are present', async () => {
-    fetchMock.mockResolvedValue(
-      okResponse({ data: { passages: [{ content: '<p>First</p>' }, { content: '<p>Second</p>' }] } }),
-    )
-    expect(await fetchBibleText('John 3:16')).toBe('<p>First</p>')
-  })
-
-  it('wraps joined verse text in a paragraph when only verses are present', async () => {
-    fetchMock.mockResolvedValue(
-      okResponse({ data: { verses: [{ text: 'In the beginning' }, { text: 'God created' }] } }),
-    )
-    expect(await fetchBibleText('Genesis 1:1')).toBe('<p>In the beginning God created</p>')
-  })
-
-  it('prefers passages over verses', async () => {
-    fetchMock.mockResolvedValue(
-      okResponse({ data: { passages: [{ content: '<p>P</p>' }], verses: [{ text: 'V' }] } }),
-    )
-    expect(await fetchBibleText('x')).toBe('<p>P</p>')
-  })
-
-  it('returns null when there are no results', async () => {
-    fetchMock.mockResolvedValue(okResponse({ data: { passages: [], verses: [] } }))
-    expect(await fetchBibleText('nothing')).toBeNull()
-  })
-
-  it('returns null when the response has no data', async () => {
-    fetchMock.mockResolvedValue(okResponse({}))
-    expect(await fetchBibleText('nothing')).toBeNull()
-  })
-
-  it('returns null and warns on a non-OK response', async () => {
-    fetchMock.mockResolvedValue({ ok: false, statusText: 'Unauthorized' } as Response)
-    expect(await fetchBibleText('John 3:16')).toBeNull()
-    expect(console.warn).toHaveBeenCalledWith('api.bible error', 'Unauthorized')
-  })
-
-  it('returns null and logs when fetch rejects', async () => {
-    fetchMock.mockRejectedValue(new Error('network down'))
-    expect(await fetchBibleText('John 3:16')).toBeNull()
-    expect(console.error).toHaveBeenCalled()
-  })
-
-  it('returns null when the body is not valid JSON', async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => {
-        throw new SyntaxError('bad json')
-      },
-    } as unknown as Response)
-    expect(await fetchBibleText('John 3:16')).toBeNull()
-  })
-})
-
-describe('fetchBiblePassage', () => {
-  let fetchMock: ReturnType<typeof vi.fn>
+describe('bibleApi (scripture proxy client)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let sendBeaconMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    clearBiblePassageCache()
-    localStorage.clear()
-    fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    vi.stubEnv('VITE_BIBLE_API_KEY', 'test-key')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-  })
+    clearBiblePassageCache();
+    localStorage.clear();
+    fetchMock = vi.fn();
+    sendBeaconMock = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperty(navigator, 'sendBeacon', {
+      value: sendBeaconMock,
+      configurable: true,
+      writable: true,
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
 
   afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.unstubAllEnvs()
-  })
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-  it('fetches via /passages/{osis} and caches subsequent calls', async () => {
-    fetchMock.mockResolvedValue(okResponse({ data: { content: '<p>In the beginning...</p>' } }))
+  it('defaults to ESV when localStorage has no saved preference', () => {
+    expect(getPreferredBibleVersion()).toBe('ESV');
+    expect(normalizeBibleVersion(null)).toBe('ESV');
+    expect(normalizeBibleVersion('9879dbb7cfe39e4d-01')).toBe('WEB');
+    expect(normalizeBibleVersion('06125adad2d5898a-01')).toBe('ASV');
+    expect(normalizeBibleVersion('de4e12af7f28f599-01')).toBe('KJV');
+  });
+
+  it('routes all requests through /api/scripture with ESV default and returns copyright metadata without FUMS for ESV', async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        ref: 'Genesis 1',
+        version: 'ESV',
+        html: '<p>In the beginning, God created the heavens and the earth.</p>',
+        copyright: 'ESV Copyright',
+        copyrightUrl: 'https://www.esv.org',
+      }),
+    );
+
+    const res = await fetchBibleText('Genesis 1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/scripture?ref=Genesis+1&version=ESV');
+    expect(res).toEqual({
+      ref: 'Genesis 1',
+      version: 'ESV',
+      html: '<p>In the beginning, God created the heavens and the earth.</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
+    expect(sendBeaconMock).not.toHaveBeenCalled();
+  });
+
+  it('respects saved user translation preference (including legacy API.Bible IDs)', async () => {
+    localStorage.setItem('preferredBibleId', 'de4e12af7f28f599-01');
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        ref: 'John 3:16',
+        version: 'KJV',
+        html: '<p>For God so loved the world...</p>',
+        copyright: 'KJV Public Domain',
+        fumsToken: 'tok-kjv-1',
+      }),
+    );
+
+    const res = await fetchBibleText('John 3:16');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/scripture?ref=John+3%3A16&version=KJV');
+    expect(res?.version).toBe('KJV');
+    expect(sendBeaconMock).toHaveBeenCalledWith(
+      'https://fums.api.bible/f3?t=tok-kjv-1',
+    );
+  });
+
+  it('caches non-ESV passages in memory and still reports FUMS on cache hits', async () => {
+    localStorage.setItem('preferredBibleId', 'WEB');
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        ref: 'Genesis 1',
+        version: 'WEB',
+        html: '<p>In the beginning...</p>',
+        copyright: 'WEB Public Domain',
+        fumsToken: 'tok-web-1',
+      }),
+    );
+
     const reading = {
       book: 'Genesis',
       osis: 'GEN',
       chapterStart: 1,
       chapterEnd: 1,
       label: 'Genesis 1',
-    }
-    const first = await fetchBiblePassage(reading)
-    const second = await fetchBiblePassage(reading)
+    };
 
-    expect(first).toBe('<p>In the beginning...</p>')
-    expect(second).toBe('<p>In the beginning...</p>')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0][0]).toContain('/bibles/9879dbb7cfe39e4d-01/passages/GEN.1?')
-  })
+    const first = await fetchBiblePassage(reading, { planDate: '2027-01-01' });
+    const second = await fetchBiblePassage(reading, { planDate: '2027-01-01' });
 
-  it('falls back to /search when /passages fails', async () => {
-    fetchMock
-      .mockResolvedValueOnce({ ok: false, statusText: 'Not Found' } as Response)
-      .mockResolvedValueOnce(okResponse({ data: { passages: [{ content: '<p>Fallback</p>' }] } }))
+    expect(first?.html).toBe('<p>In the beginning...</p>');
+    expect(second?.html).toBe('<p>In the beginning...</p>');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/scripture?ref=Genesis+1&version=WEB&planDate=2027-01-01',
+    );
+    // FUMS reported on BOTH initial load and cache hit
+    expect(sendBeaconMock).toHaveBeenCalledTimes(2);
+    expect(sendBeaconMock).toHaveBeenNthCalledWith(
+      1,
+      'https://fums.api.bible/f3?t=tok-web-1',
+    );
+    expect(sendBeaconMock).toHaveBeenNthCalledWith(
+      2,
+      'https://fums.api.bible/f3?t=tok-web-1',
+    );
+  });
 
-    const result = await fetchBiblePassage({
-      book: 'Luke',
-      osis: 'LUK',
-      chapterStart: 1,
-      chapterEnd: 1,
-      verseStart: 1,
-      verseEnd: 38,
-      label: 'Luke 1:1-38',
-    })
+  it('passes through fallback metadata when ESV falls back to WEB and reports WEB FUMS', async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        ref: 'Genesis 1',
+        version: 'WEB',
+        html: '<p>WEB fallback text</p>',
+        copyright: 'WEB Public Domain',
+        fumsToken: 'tok-fallback-1',
+        fallback: true,
+        fallbackFrom: 'ESV',
+        fallbackReason: 'ESV unavailable, showing WEB',
+      }),
+    );
 
-    expect(result).toBe('<p>Fallback</p>')
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[0][0]).toContain('/passages/LUK.1.1-LUK.1.38?')
-    expect(fetchMock.mock.calls[1][0]).toContain('/search?query=Luke%201%3A1-38')
-  })
-})
+    const res = await fetchBibleText('Genesis 1');
+    expect(res?.fallback).toBe(true);
+    expect(res?.version).toBe('WEB');
+    expect(res?.fallbackReason).toBe('ESV unavailable, showing WEB');
+    expect(sendBeaconMock).toHaveBeenCalledWith(
+      'https://fums.api.bible/f3?t=tok-fallback-1',
+    );
+  });
+
+  it('returns null gracefully on non-OK response or network error', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      statusText: 'Bad Request',
+    } as Response);
+    expect(await fetchBibleText('Invalid 999')).toBeNull();
+
+    fetchMock.mockRejectedValueOnce(new Error('network down'));
+    expect(await fetchBibleText('John 3:16')).toBeNull();
+  });
+
+  it('uses window.fums when available', () => {
+    const fumsSpy = vi.fn();
+    (window as Window & { fums?: (action: string, token: string) => void }).fums = fumsSpy;
+    reportFums('tok-window');
+    expect(fumsSpy).toHaveBeenCalledWith('trackView', 'tok-window');
+    expect(sendBeaconMock).not.toHaveBeenCalled();
+    delete (window as Window & { fums?: (action: string, token: string) => void }).fums;
+  });
+});

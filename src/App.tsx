@@ -25,6 +25,11 @@ import {
   getReadingPlan,
 } from './lib/readingPlan';
 import { parseDeepLink, getPathForTab } from './lib/routes';
+import {
+  clearBiblePassageCache,
+  getPreferredBibleVersion,
+  normalizeBibleVersion,
+} from './lib/bibleApi';
 
 function pushUrl(target: string) {
   if (`${window.location.pathname}${window.location.search}` !== target) {
@@ -72,7 +77,7 @@ function AppContent() {
   const [returnTabAfterSave, setReturnTabAfterSave] = useState<string>('home');
   const [returnTabAfterRead, setReturnTabAfterRead] = useState<string>('home');
   const [preferredBibleId, setPreferredBibleId] = useState(
-    () => localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01',
+    () => getPreferredBibleVersion(),
   );
 
   // Build today's reading-plan reflection prefill for the [+] New two-choice composer
@@ -121,8 +126,10 @@ function AppContent() {
   }, [user]);
 
   const handleSaveBiblePrefs = (val: string) => {
-    localStorage.setItem('preferredBibleId', val);
-    setPreferredBibleId(val);
+    const normalized = normalizeBibleVersion(val);
+    localStorage.setItem('preferredBibleId', normalized);
+    clearBiblePassageCache();
+    setPreferredBibleId(normalized);
   };
 
   const handleOpenNoteRead = (noteId: string, returnTab: string = 'home') => {
@@ -239,6 +246,7 @@ function AppContent() {
         <PlanView
           initialDateIso={deepLinkDateIso}
           initialDay={deepLinkDay}
+          preferredBibleId={preferredBibleId}
           onDateChange={handlePlanDateChange}
           onWriteReflection={handleWritePlanReflection}
           onEditNote={(noteId) => handleEditNote(noteId, 'plan')}

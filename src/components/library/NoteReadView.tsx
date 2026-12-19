@@ -14,7 +14,15 @@ import {
   Clock,
 } from 'lucide-react';
 import { useNotes } from '../../lib/hooks';
-import { fetchBibleText } from '../../lib/bibleApi';
+import {
+  fetchBibleText,
+  reportFums,
+  type ScriptureResult,
+} from '../../lib/bibleApi';
+import {
+  ScriptureCopyrightFooter,
+  ScriptureFallbackBanner,
+} from '../common/ScriptureFooter';
 import { sanitizeHtml } from '../../lib/sanitize';
 
 interface NoteReadViewProps {
@@ -27,7 +35,7 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
   const { notes, loading } = useNotes();
   const note = notes.find((n) => n.docId === noteId);
 
-  const [fetchedScripture, setFetchedScripture] = useState<string | null>(null);
+  const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
   const [loadingScripture, setLoadingScripture] = useState(false);
   const [isScriptureOpen, setIsScriptureOpen] = useState(false);
 
@@ -57,16 +65,18 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
     );
   }
 
-  const scriptureHtml = note.scriptureContent || fetchedScripture;
+  const scriptureHtml = note.scriptureContent || fetchedScripture?.html || null;
 
   const handleToggleScripture = async () => {
     const nextOpen = !isScriptureOpen;
     setIsScriptureOpen(nextOpen);
     if (nextOpen && !scriptureHtml && note.verses.length > 0) {
       setLoadingScripture(true);
-      const html = await fetchBibleText(note.verses.join('; '));
-      setFetchedScripture(html);
+      const res = await fetchBibleText(note.verses.join('; '));
+      setFetchedScripture(res);
       setLoadingScripture(false);
+    } else if (nextOpen && fetchedScripture?.fumsToken) {
+      reportFums(fetchedScripture.fumsToken);
     }
   };
 
@@ -200,10 +210,19 @@ export function NoteReadView({ noteId, onBack, onEdit }: NoteReadViewProps) {
                       <Loader2 className="w-4 h-4 animate-spin" /> Loading scripture...
                     </div>
                   ) : scriptureHtml ? (
-                    <div
-                      className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
-                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(scriptureHtml) }}
-                    />
+                    <div>
+                      <ScriptureFallbackBanner
+                        fallback={fetchedScripture?.fallback}
+                        fallbackReason={fetchedScripture?.fallbackReason}
+                      />
+                      <div
+                        className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(scriptureHtml) }}
+                      />
+                      {fetchedScripture && (
+                        <ScriptureCopyrightFooter scripture={fetchedScripture} compact />
+                      )}
+                    </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       Scripture text could not be loaded right now.

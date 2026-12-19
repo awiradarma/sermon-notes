@@ -14,6 +14,20 @@ const hooksMocks = vi.hoisted(() => ({
 
 const bibleMocks = vi.hoisted(() => ({
   fetchBiblePassage: vi.fn(),
+  getPreferredBibleVersion: vi.fn(() => 'ESV' as const),
+  normalizeBibleVersion: vi.fn((v?: string | null) => {
+    const m: Record<string, 'ESV' | 'WEB' | 'ASV' | 'KJV'> = {
+      esv: 'ESV',
+      web: 'WEB',
+      asv: 'ASV',
+      kjv: 'KJV',
+      '9879dbb7cfe39e4d-01': 'WEB',
+      '06125adad2d5898a-01': 'ASV',
+      'de4e12af7f28f599-01': 'KJV',
+    };
+    return (v && m[v.trim().toLowerCase()]) || 'ESV';
+  }),
+  reportFums: vi.fn(),
 }));
 
 const enrichmentMocks = vi.hoisted(() => ({
@@ -53,7 +67,13 @@ describe('PlanView (Today tab)', () => {
       toggleDayComplete,
       updateStartDate: vi.fn(),
     });
-    bibleMocks.fetchBiblePassage.mockResolvedValue('<p>In the beginning God created...</p>');
+    bibleMocks.fetchBiblePassage.mockResolvedValue({
+      ref: 'Genesis 1',
+      version: 'ESV',
+      html: '<p>In the beginning God created...</p>',
+      copyright: 'Scripture quotations are from the ESV® Bible.',
+      copyrightUrl: 'https://www.esv.org',
+    });
     enrichmentMocks.fetchDayEnrichment.mockResolvedValue(null);
     enrichmentMocks.fetchPlanDaysManifest.mockResolvedValue({ days: [] });
   });
@@ -84,8 +104,14 @@ describe('PlanView (Today tab)', () => {
     await waitFor(() => {
       expect(bibleMocks.fetchBiblePassage).toHaveBeenCalledWith(
         expect.objectContaining({ osis: 'GEN', chapterStart: 1, chapterEnd: 1 }),
+        expect.objectContaining({ version: 'ESV', planDate: '2027-01-01' }),
       );
       expect(screen.getByText('In the beginning God created...')).toBeInTheDocument();
+      expect(screen.getByTestId('scripture-copyright-footer')).toHaveTextContent(/ESV/i);
+      expect(screen.getByRole('link', { name: /esv\.org/i })).toHaveAttribute(
+        'href',
+        'https://www.esv.org',
+      );
     });
 
     // Mark complete lives in desktop sidebar (after reflection) and sticky mobile bar
@@ -235,5 +261,40 @@ describe('PlanView (Today tab)', () => {
     await user.click(screen.getByRole('button', { name: /Genesis 30/i }));
     expect(screen.getByText('Genesis 30')).toBeInTheDocument();
     expect(screen.getByText('Mark 1')).toBeInTheDocument();
+  });
+
+  it('displays fallback banner when ESV is unavailable and falls back to WEB', async () => {
+    const user = userEvent.setup();
+    bibleMocks.fetchBiblePassage.mockResolvedValueOnce({
+      ref: 'Genesis 1',
+      version: 'WEB',
+      html: '<p>In the beginning, God created the heavens and the earth.</p>',
+      copyright: 'World English Bible (WEB) — Public Domain.',
+      fumsToken: 'fums-web-fallback',
+      fallback: true,
+      fallbackFrom: 'ESV',
+      fallbackReason: 'ESV unavailable, showing WEB',
+    });
+
+    render(
+      <PlanView
+        initialDateIso="2027-01-01"
+        onWriteReflection={onWriteReflection}
+        onEditNote={onEditNote}
+        onRequestSignIn={onRequestSignIn}
+      />,
+    );
+
+    const readButtons = screen.getAllByRole('button', { name: 'Read' });
+    await user.click(readButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('esv-fallback-notice')).toHaveTextContent(
+        'ESV unavailable, showing WEB',
+      );
+      expect(
+        screen.getByText('In the beginning, God created the heavens and the earth.'),
+      ).toBeInTheDocument();
+    });
   });
 });

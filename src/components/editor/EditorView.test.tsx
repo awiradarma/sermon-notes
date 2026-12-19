@@ -19,7 +19,14 @@ vi.mock('../../lib/hooks', async (importOriginal) => {
     resolveDisplayName: actual.resolveDisplayName,
   };
 });
-vi.mock('../../lib/bibleApi', () => ({ fetchBibleText: fetchBibleTextMock }));
+vi.mock('../../lib/bibleApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/bibleApi')>();
+  return {
+    ...actual,
+    fetchBibleText: fetchBibleTextMock,
+    reportFums: vi.fn(),
+  };
+});
 vi.mock('./TipTapEditor', () => ({
   TipTapEditor: ({
     content,
@@ -107,7 +114,13 @@ describe('EditorView', () => {
       knownTags: ['grace', 'hope'],
       themePreference: 'auto',
     });
-    fetchBibleTextMock.mockResolvedValue('<p>For God so loved the world</p>');
+    fetchBibleTextMock.mockResolvedValue({
+      ref: 'John 3:16',
+      version: 'ESV',
+      html: '<p>For God so loved the world</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
   });
 
   it('requires a non-empty title before saving and never shows Delete on new unsaved notes', async () => {
@@ -402,9 +415,13 @@ describe('EditorView', () => {
 
   it('sanitizes XSS payloads in fetched scripture HTML', async () => {
     vi.useFakeTimers();
-    fetchBibleTextMock.mockResolvedValueOnce(
-      '<p>Safe verse</p><script>window.__xss=1</script><img src=x onerror=alert(1) />',
-    );
+    fetchBibleTextMock.mockResolvedValueOnce({
+      ref: 'John 3:16',
+      version: 'ESV',
+      html: '<p>Safe verse</p><script>window.__xss=1</script><img src=x onerror=alert(1) />',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
 
     const { container } = render(<EditorView />);
     fireEvent.change(screen.getByPlaceholderText(/Verses/i), { target: { value: 'John 3:16' } });
@@ -420,6 +437,13 @@ describe('EditorView', () => {
   it('debounces scripture fetching when verses change and supports manual refresh & collapse', async () => {
     vi.useFakeTimers();
     localStorage.setItem('preferredBibleId', 'de4e12af7f28f599-01'); // KJV
+    fetchBibleTextMock.mockResolvedValueOnce({
+      ref: 'John 3:16',
+      version: 'KJV',
+      html: '<p>For God so loved the world</p>',
+      copyright: 'KJV Public Domain',
+      fumsToken: 'tok-kjv',
+    });
 
     render(<EditorView />);
 

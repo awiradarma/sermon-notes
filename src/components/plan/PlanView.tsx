@@ -27,7 +27,17 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, usePlanProgress } from '../../lib/hooks';
-import { fetchBiblePassage } from '../../lib/bibleApi';
+import {
+  fetchBiblePassage,
+  getPreferredBibleVersion,
+  normalizeBibleVersion,
+  reportFums,
+  type ScriptureResult,
+} from '../../lib/bibleApi';
+import {
+  ScriptureCopyrightFooter,
+  ScriptureFallbackBanner,
+} from '../common/ScriptureFooter';
 import { sanitizeHtml } from '../../lib/sanitize';
 import { getCuratedLinksForPlanDay } from '../../lib/datasets';
 import {
@@ -61,6 +71,7 @@ interface PlanViewProps {
   planId?: string;
   initialDateIso?: string | null;
   initialDay?: number | null;
+  preferredBibleId?: string | null;
   onDateChange?: (dateIso: string, day: number) => void;
   onWriteReflection: (prefill: PlanReflectionPrefill) => void;
   onEditNote: (noteId: string) => void;
@@ -77,6 +88,7 @@ export function PlanView({
   planId = DEFAULT_PLAN_ID,
   initialDateIso,
   initialDay,
+  preferredBibleId: preferredBibleIdProp,
   onDateChange,
   onWriteReflection,
   onEditNote,
@@ -134,8 +146,9 @@ export function PlanView({
 
   const isPreStart = stats.scheduleStatus === 'before-start';
   const completedSet = useMemo(() => new Set(completedDays), [completedDays]);
-  const preferredBibleId =
-    typeof window !== 'undefined' ? localStorage.getItem('preferredBibleId') : null;
+  const effectiveBibleVersion = preferredBibleIdProp
+    ? normalizeBibleVersion(preferredBibleIdProp)
+    : getPreferredBibleVersion();
   const isCompleted = completedSet.has(selectedDay);
 
   const existingReflection = useMemo(
@@ -147,7 +160,7 @@ export function PlanView({
 
   // Inline Bible passage expansion state
   const [expandedReadings, setExpandedReadings] = useState<Record<string, boolean>>({});
-  const [passageHtml, setPassageHtml] = useState<Record<string, string | null>>({});
+  const [passageResults, setPassageResults] = useState<Record<string, ScriptureResult | null>>({});
   const [loadingReadings, setLoadingReadings] = useState<Record<string, boolean>>({});
 
   // Daily enrichment + manifest state
@@ -194,15 +207,22 @@ export function PlanView({
   }, []);
 
   const handleToggleReading = async (reading: PlanReading) => {
-    const key = `${selectedDay}:${reading.label}`;
-    const willOpen = !expandedReadings[key];
-    setExpandedReadings((prev) => ({ ...prev, [key]: willOpen }));
+    const toggleKey = `${selectedDay}:${reading.label}`;
+    const resultKey = `${selectedDay}:${effectiveBibleVersion}:${reading.label}`;
+    const willOpen = !expandedReadings[toggleKey];
+    setExpandedReadings((prev) => ({ ...prev, [toggleKey]: willOpen }));
 
-    if (willOpen && passageHtml[key] === undefined) {
-      setLoadingReadings((prev) => ({ ...prev, [key]: true }));
-      const html = await fetchBiblePassage(reading);
-      setPassageHtml((prev) => ({ ...prev, [key]: html }));
-      setLoadingReadings((prev) => ({ ...prev, [key]: false }));
+    const existing = passageResults[resultKey];
+    if (willOpen && existing === undefined) {
+      setLoadingReadings((prev) => ({ ...prev, [resultKey]: true }));
+      const result = await fetchBiblePassage(reading, {
+        version: effectiveBibleVersion,
+        planDate: selectedDateIso,
+      });
+      setPassageResults((prev) => ({ ...prev, [resultKey]: result }));
+      setLoadingReadings((prev) => ({ ...prev, [resultKey]: false }));
+    } else if (willOpen && existing?.fumsToken) {
+      reportFums(existing.fumsToken);
     }
   };
 
@@ -517,10 +537,11 @@ export function PlanView({
                 ) : (
                   dayEntry.readings.map((reading) => {
                     const key = `${selectedDay}:${reading.label}`;
+                    const resultKey = `${selectedDay}:${effectiveBibleVersion}:${reading.label}`;
                     const isOpen = !!expandedReadings[key];
-                    const isLoading = !!loadingReadings[key];
-                    const html = passageHtml[key];
-                    const bibleComHref = toBibleComUrl(reading, preferredBibleId);
+                    const isLoading = !!loadingReadings[resultKey];
+                    const result = passageResults[resultKey];
+                    const bibleComHref = toBibleComUrl(reading, effectiveBibleVersion);
 
                     return (
                       <div
@@ -534,7 +555,9 @@ export function PlanView({
                             </div>
                             <div>
                               <h3 className="text-lg font-bold text-foreground">{reading.label}</h3>
-                              <p className="text-xs text-muted-foreground">{reading.book}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {reading.book} · {result?.version || effectiveBibleVersion}
+                              </p>
                             </div>
                           </div>
 
@@ -563,11 +586,18 @@ export function PlanView({
                               <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
                                 <Loader2 className="w-4 h-4 animate-spin" /> Loading passage...
                               </div>
-                            ) : html ? (
-                              <div
-                                className="prose dark:prose-invert prose-sm max-w-[72ch] leading-relaxed"
-                                dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
-                              />
+                            ) : result ? (
+                              <div>
+                                <ScriptureFallbackBanner
+                                  fallback={result.fallback}
+                                  fallbackReason={result.fallbackReason}
+                                />
+                                <div
+                                  className="prose dark:prose-invert prose-sm max-w-[72ch] leading-relaxed"
+                                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.html) }}
+                                />
+                                <ScriptureCopyrightFooter scripture={result} />
+                              </div>
                             ) : (
                               <p className="text-sm text-muted-foreground">
                                 Could not load passage text right now. You can read{' '}

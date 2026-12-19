@@ -14,7 +14,11 @@ import {
   Network,
 } from 'lucide-react';
 import type { Note } from '../../lib/types';
-import { fetchBibleText } from '../../lib/bibleApi';
+import { fetchBibleText, type ScriptureResult } from '../../lib/bibleApi';
+import {
+  ScriptureCopyrightFooter,
+  ScriptureFallbackBanner,
+} from '../common/ScriptureFooter';
 import { sanitizeHtml } from '../../lib/sanitize';
 import {
   findMatchingNotesForVerses,
@@ -51,7 +55,7 @@ export function GraphDetailPanel({
   connectedNotes = [],
 }: GraphDetailPanelProps) {
   const [selectedVerse, setSelectedVerse] = useState<string | null>(null);
-  const [verseHtml, setVerseHtml] = useState<string | null>(null);
+  const [verseResult, setVerseResult] = useState<ScriptureResult | null>(null);
   const [loadingVerse, setLoadingVerse] = useState(false);
 
   const handleTapVerse = async (ref: string) => {
@@ -60,10 +64,10 @@ export function GraphDetailPanel({
       return;
     }
     setSelectedVerse(ref);
-    setVerseHtml(null);
+    setVerseResult(null);
     setLoadingVerse(true);
-    const html = await fetchBibleText(ref);
-    setVerseHtml(html);
+    const res = await fetchBibleText(ref);
+    setVerseResult(res);
     setLoadingVerse(false);
   };
 
@@ -324,11 +328,18 @@ export function GraphDetailPanel({
                   <div className="flex items-center gap-1.5 text-muted-foreground py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading verse...
                   </div>
-                ) : verseHtml ? (
-                  <div
-                    className="prose dark:prose-invert prose-xs max-w-none max-h-44 overflow-y-auto"
-                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(verseHtml) }}
-                  />
+                ) : verseResult ? (
+                  <div>
+                    <ScriptureFallbackBanner
+                      fallback={verseResult.fallback}
+                      fallbackReason={verseResult.fallbackReason}
+                    />
+                    <div
+                      className="prose dark:prose-invert prose-xs max-w-none max-h-44 overflow-y-auto"
+                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(verseResult.html) }}
+                    />
+                    <ScriptureCopyrightFooter scripture={verseResult} compact />
+                  </div>
                 ) : (
                   <p className="text-muted-foreground">Passage text unavailable right now.</p>
                 )}

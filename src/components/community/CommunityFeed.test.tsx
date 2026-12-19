@@ -15,7 +15,10 @@ vi.mock('../../lib/hooks', () => ({
   useNotes: useNotesMock,
   useUserProfile: useUserProfileMock,
 }));
-vi.mock('../../lib/bibleApi', () => ({ fetchBibleText: fetchBibleTextMock }));
+vi.mock('../../lib/bibleApi', () => ({
+  fetchBibleText: fetchBibleTextMock,
+  reportFums: vi.fn(),
+}));
 
 import { CommunityFeed } from './CommunityFeed';
 
@@ -54,7 +57,13 @@ describe('CommunityFeed', () => {
       defaultReflectionPublic: false,
       updateUserProfile: vi.fn(),
     });
-    fetchBibleTextMock.mockResolvedValue('<p>Seeing the multitudes...</p>');
+    fetchBibleTextMock.mockResolvedValue({
+      ref: 'Matthew 5:1',
+      version: 'ESV',
+      html: '<p>Seeing the multitudes...</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
     usePublicNotesMock.mockReturnValue({
       publicNotes: [
         makeNote(),
@@ -173,9 +182,13 @@ describe('CommunityFeed', () => {
       loading: false,
       likeNote,
     });
-    fetchBibleTextMock.mockResolvedValue(
-      '<p>Scripture</p><script>window.__xss=3</script><iframe src="https://evil.test"></iframe>',
-    );
+    fetchBibleTextMock.mockResolvedValue({
+      ref: 'Genesis 1:1',
+      version: 'ESV',
+      html: '<p>Scripture</p><script>window.__xss=3</script><iframe src="https://evil.test"></iframe>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
 
     const { container } = render(<CommunityFeed />);
     expect(container.querySelector('script')).toBeNull();

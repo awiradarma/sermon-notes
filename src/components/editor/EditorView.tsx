@@ -1,7 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
-import { fetchBibleText } from '../../lib/bibleApi';
+import {
+  fetchBibleText,
+  getBibleVersionShortLabel,
+  getPreferredBibleVersion,
+  normalizeBibleVersion,
+  reportFums,
+  type ScriptureResult,
+} from '../../lib/bibleApi';
+import {
+  ScriptureCopyrightFooter,
+  ScriptureFallbackBanner,
+} from '../common/ScriptureFooter';
 import { TipTapEditor } from './TipTapEditor';
 import { BIBLE_BOOKS } from '../../lib/bibleBooks';
 import { findPlanDayNote } from '../../lib/readingPlan';
@@ -128,6 +139,7 @@ export function EditorView({
   const [planDay, setPlanDay] = useState<number | undefined>(initialPrefill?.planDay);
 
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
+  const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
   // Lock prefilled verses so plan reflections do NOT auto-fetch/save scriptureContent (stays on-demand)
   const [scriptureRefLoaded, setScriptureRefLoaded] = useState(prefillVersesString);
   const [isVersesCollapsed, setIsVersesCollapsed] = useState<boolean>(() => {
@@ -147,7 +159,7 @@ export function EditorView({
     return phone || Boolean(initialPrefill);
   });
   const [currentBibleId, setCurrentBibleId] = useState<string>(
-    () => localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01',
+    () => getPreferredBibleVersion(),
   );
 
   // UI state
@@ -239,8 +251,14 @@ export function EditorView({
       isPublic: state.isPublic,
       content: state.content,
       verses: state.verses,
-      scriptureContent: state.fetchedVerses || null,
-      bibleVersion: state.bibleVersion,
+      scriptureContent:
+        state.fetchedVerses &&
+        state.fetchedVerses !== 'Loading...' &&
+        !state.fetchedVerses.startsWith('<i>Failed') &&
+        normalizeBibleVersion(state.bibleVersion) !== 'ESV'
+          ? state.fetchedVerses
+          : null,
+      bibleVersion: state.bibleVersion ? normalizeBibleVersion(state.bibleVersion) : null,
       tags: state.tags,
       imageUrls: [],
       ...(state.planId ? { planId: state.planId } : {}),
@@ -432,9 +450,10 @@ export function EditorView({
 
     // Lock the initial loaded reference so we don't auto-fetch old notes
     setScriptureRefLoaded(note.verses.join(', '));
+    setFetchedScripture(null);
     if (note.scriptureContent) {
       setFetchedVerses(note.scriptureContent);
-      if (note.bibleVersion) setCurrentBibleId(note.bibleVersion);
+      if (note.bibleVersion) setCurrentBibleId(normalizeBibleVersion(note.bibleVersion));
     } else if (note.verses.length > 0) {
       setFetchedVerses(null);
     }
@@ -516,6 +535,7 @@ export function EditorView({
       setVersesText('');
       setScriptureRefLoaded('');
       setFetchedVerses(null);
+      setFetchedScripture(null);
       setTags([]);
       setPlanId(undefined);
       setPlanDay(undefined);
@@ -545,9 +565,17 @@ export function EditorView({
       .filter(Boolean);
     if (versesArr.length === 0) return;
     setFetchedVerses('Loading...');
-    const text = await fetchBibleText(versesArr.join('; '));
-    setFetchedVerses(text || '<i>Failed to load scripture. Check API key.</i>');
-    setCurrentBibleId(localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01');
+    setFetchedScripture(null);
+    const result = await fetchBibleText(versesArr.join('; '));
+    if (result) {
+      setFetchedScripture(result);
+      setFetchedVerses(result.html);
+      setCurrentBibleId(result.version);
+    } else {
+      setFetchedScripture(null);
+      setFetchedVerses('<i>Failed to load scripture right now.</i>');
+      setCurrentBibleId(getPreferredBibleVersion());
+    }
     setScriptureRefLoaded('');
   };
 
@@ -559,6 +587,7 @@ export function EditorView({
       .filter(Boolean);
     if (versesArr.length === 0) {
       setFetchedVerses(null);
+      setFetchedScripture(null);
       return;
     }
 
@@ -567,9 +596,16 @@ export function EditorView({
     }
 
     const timer = setTimeout(() => {
-      fetchBibleText(versesArr.join('; ')).then((text) => {
-        setFetchedVerses(text || '<i>Failed to load scripture. Check API key.</i>');
-        setCurrentBibleId(localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01');
+      fetchBibleText(versesArr.join('; ')).then((result) => {
+        if (result) {
+          setFetchedScripture(result);
+          setFetchedVerses(result.html);
+          setCurrentBibleId(result.version);
+        } else {
+          setFetchedScripture(null);
+          setFetchedVerses('<i>Failed to load scripture right now.</i>');
+          setCurrentBibleId(getPreferredBibleVersion());
+        }
       });
     }, 1000);
     return () => clearTimeout(timer);
@@ -594,7 +630,7 @@ export function EditorView({
 
       const payload = buildNotePayload({
         ...state,
-        bibleVersion: localStorage.getItem('preferredBibleId') || null,
+        bibleVersion: getPreferredBibleVersion(),
       });
 
       let targetId = persistedNoteIdRef.current;
@@ -715,6 +751,9 @@ export function EditorView({
   const handleToggleScripture = () => {
     setIsVersesCollapsed((prev) => {
       const next = !prev;
+      if (!next && fetchedScripture?.fumsToken) {
+        reportFums(fetchedScripture.fumsToken);
+      }
       if (typeof window !== 'undefined' && user?.uid) {
         try {
           window.localStorage.setItem(
@@ -1168,11 +1207,7 @@ export function EditorView({
               <div className="flex items-center gap-2">
                 <BookIcon className="w-4 h-4 text-primary" />
                 Scripture Reference (
-                {currentBibleId === '06125adad2d5898a-01'
-                  ? 'ASV'
-                  : currentBibleId === 'de4e12af7f28f599-01'
-                    ? 'KJV'
-                    : 'WEB'}
+                {getBibleVersionShortLabel(fetchedScripture?.version || currentBibleId)}
                 )
               </div>
               {isVersesCollapsed ? (
@@ -1182,10 +1217,19 @@ export function EditorView({
               )}
             </button>
             {!isVersesCollapsed && (
-              <div
-                className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto"
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }}
-              />
+              <div className="p-4 bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto">
+                <ScriptureFallbackBanner
+                  fallback={fetchedScripture?.fallback}
+                  fallbackReason={fetchedScripture?.fallbackReason}
+                />
+                <div
+                  className="prose dark:prose-invert prose-sm max-w-none text-muted-foreground"
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }}
+                />
+                {fetchedScripture && (
+                  <ScriptureCopyrightFooter scripture={fetchedScripture} compact />
+                )}
+              </div>
             )}
           </div>
         )}
