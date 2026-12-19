@@ -222,13 +222,9 @@ export function resolveDisplayName(
 }
 
 export function getDefaultAdvancedViews(
-  user: { email?: string | null; displayName?: string | null } | null,
+  _user?: { email?: string | null; displayName?: string | null } | null,
 ): boolean {
-  if (!user) return false;
-  const email = (user.email || '').trim().toLowerCase();
-  if (/^andre([._+-]|@|$)/i.test(email)) return true;
-  const name = (user.displayName || '').trim().toLowerCase();
-  if (/\bandre\b/i.test(name)) return true;
+  void _user;
   return false;
 }
 

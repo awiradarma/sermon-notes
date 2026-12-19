@@ -27,6 +27,7 @@ import {
   mapNote,
   usePublicNotes,
   useNotes,
+  useUserProfile,
   saveMetadataToProfile,
   fetchUserProfile,
   resolveDisplayName,
@@ -444,11 +445,49 @@ describe('resolveDisplayName & getDefaultAdvancedViews', () => {
     expect(resolveDisplayName(null, null)).toBe('Church Member')
   })
 
-  it('defaults advancedViews ON for Andre and OFF for new/other accounts', () => {
-    expect(getDefaultAdvancedViews({ email: 'andre@church.org' })).toBe(true)
-    expect(getDefaultAdvancedViews({ email: 'andre.p@gmail.com' })).toBe(true)
+  it('defaults advancedViews OFF for all new accounts when no stored preference exists', () => {
+    expect(getDefaultAdvancedViews({ email: 'andre@church.org' })).toBe(false)
+    expect(getDefaultAdvancedViews({ email: 'andre.test@yahoo.com' })).toBe(false)
     expect(getDefaultAdvancedViews({ email: 'sarah@church.org' })).toBe(false)
     expect(getDefaultAdvancedViews({ email: 'newmember@example.com' })).toBe(false)
     expect(getDefaultAdvancedViews(null)).toBe(false)
+  })
+
+  it('keeps fresh accounts in calm/simple mode while preserving existing users stored advancedViews=true', () => {
+    localStorage.clear()
+    let cb!: (snap: { exists: () => boolean; data: () => Record<string, unknown> }) => void
+    fs.onSnapshot.mockImplementation((_ref: unknown, onNext: typeof cb) => {
+      cb = onNext
+      return vi.fn()
+    })
+
+    // Fresh Yahoo test account (even with "andre" in email) with no stored preference -> OFF
+    useAuthMock.mockReturnValue({
+      user: { uid: 'fresh-yahoo', email: 'andre.test@yahoo.com' },
+      loading: false,
+    })
+    const { result: freshResult } = renderHook(() => useUserProfile())
+    act(() => cb({ exists: () => false, data: () => ({}) }))
+    expect(freshResult.current.advancedViews).toBe(false)
+
+    // Existing account with stored advancedViews: true in Firestore -> preserved ON
+    useAuthMock.mockReturnValue({
+      user: { uid: 'existing-u1', email: 'andre@church.org' },
+      loading: false,
+    })
+    const { result: existingResult } = renderHook(() => useUserProfile())
+    act(() =>
+      cb({
+        exists: () => true,
+        data: () => ({
+          userId: 'existing-u1',
+          displayName: 'Andre',
+          knownPreachers: [],
+          themePreference: 'auto',
+          advancedViews: true,
+        }),
+      }),
+    )
+    expect(existingResult.current.advancedViews).toBe(true)
   })
 })

@@ -61,6 +61,7 @@ export function LoginScreen() {
           knownPreachers: [],
           knownTags: [],
           themePreference: 'auto',
+          advancedViews: false,
           inviteVerified: true,
           inviteCodeHash: codeHash,
         },
