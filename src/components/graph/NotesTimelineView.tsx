@@ -141,19 +141,36 @@ export function NotesTimelineView({
       (note.verses || []).some((v) => v.toLowerCase().includes(query));
 
     const lanes = laneNames.map((laneName) => {
-      const laneNotes = filteredNotes
+      const sortedLaneNotes = filteredNotes
         .filter((n) => {
           const s = n.seriesTitle?.trim() || '';
           if (laneName === 'Other') return !s || !topSet.has(s);
           return s === laneName;
         })
-        .sort((a, b) => a.sermonDate.getTime() - b.sermonDate.getTime())
-        .map((note) => ({
+        .sort((a, b) => a.sermonDate.getTime() - b.sermonDate.getTime());
+
+      // Gently stagger vertically (-8px / 0 / +8px) when dots in the same lane fall within 1.4% so dense clusters stay legible
+      const staggerCycle = [0, -8, 8, -14, 14];
+      let clusterIdx = 0;
+      let prevPct = -100;
+
+      const laneNotes = sortedLaneNotes.map((note) => {
+        const pct = dateToPercent(note.sermonDate);
+        if (pct - prevPct < 1.4) {
+          clusterIdx += 1;
+        } else {
+          clusterIdx = 0;
+        }
+        prevPct = pct;
+
+        return {
           note,
-          pct: dateToPercent(note.sermonDate),
+          pct,
+          yOffsetPx: staggerCycle[clusterIdx % staggerCycle.length],
           isPlan: isPlanReflectionNote(note),
           matchesSearch: matchesQuery(note),
-        }));
+        };
+      });
 
       return {
         laneName,
@@ -191,8 +208,8 @@ export function NotesTimelineView({
     clickedNote: Note,
     clickedPct: number,
   ) => {
-    // Snap nearby overlapping dots within threshold (scaled inversely by zoom)
-    const thresholdPct = 1.5 / desktopZoom;
+    // Generous overlap threshold matching ~36-44px hit radius so dense clusters (e.g. Other lane) always offer a clean picker
+    const thresholdPct = Math.max(2.4, 3.2 / desktopZoom);
     const nearby = laneItems
       .filter((item) => Math.abs(item.pct - clickedPct) <= thresholdPct)
       .map((item) => item.note);
@@ -374,8 +391,8 @@ export function NotesTimelineView({
                               />
                             )}
 
-                            {/* Note dots with generous 40px invisible hit area */}
-                            {lane.items.map(({ note, pct, isPlan, matchesSearch }) => {
+                            {/* Note dots with generous 44px invisible hit area */}
+                            {lane.items.map(({ note, pct, yOffsetPx, isPlan, matchesSearch }) => {
                               const isSelected = selectedNoteId === `note_${note.docId}`;
                               const dotColor = isPlan ? GRAPH_COLORS.planNote : GRAPH_COLORS.note;
 
@@ -395,8 +412,11 @@ export function NotesTimelineView({
                                   onBlur={() =>
                                     setHoveredNote((cur) => (cur?.docId === note.docId ? null : cur))
                                   }
-                                  style={{ left: `${pct}%` }}
-                                  className={`group absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full focus:outline-none ${
+                                  style={{
+                                    left: `${pct}%`,
+                                    transform: `translate(-50%, calc(-50% + ${yOffsetPx}px))`,
+                                  }}
+                                  className={`group absolute top-1/2 w-11 h-11 flex items-center justify-center rounded-full focus:outline-none ${
                                     isSelected ? 'z-20' : 'z-10'
                                   } ${!matchesSearch ? 'opacity-20' : ''}`}
                                 >

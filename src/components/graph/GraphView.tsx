@@ -156,11 +156,9 @@ export function GraphView({
   const [selectedPanelNode, setSelectedPanelNode] = useState<GraphNode | null>(null);
   const [selectedPanelNotes, setSelectedPanelNotes] = useState<Note[]>([]);
 
-  // Hover, Legend & About State (Legend default-closed on mobile, open on wide desktop)
+  // Hover, Legend & About State (Legend defaults closed so it never occludes Column I or canvas content)
   const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
-  const [isLegendOpen, setIsLegendOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
-  );
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
 
   // Search State
@@ -821,7 +819,7 @@ export function GraphView({
       (!activeDataset && myNotesMode === 'explore' && (egoHopDepth === 1 || globalScale > 0.65 || node.degree >= 3));
 
     if (showLabel) {
-      const label = node.name.length > 32 && !isSelected && !isHovered ? `${node.name.slice(0, 30)}…` : node.name;
+      const fullLabel = node.name;
       const isWideGenealogy = activeDataset?.id === 'genealogy-jesus' && dimensions.width >= 900;
       const fontSize = isWideGenealogy
         ? Math.max(11.5, Math.min(15, 13 / Math.max(0.7, globalScale)))
@@ -831,44 +829,83 @@ export function GraphView({
       ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
       ctx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
 
+      // Wrap long labels cleanly onto up to 2 lines (avoid truncating mid-title in Explore)
+      const wrapTwoLines = (text: string, maxCharsPerLine: number): string[] => {
+        if (text.length <= maxCharsPerLine) return [text];
+        const words = text.split(/\s+/);
+        const lines: string[] = [];
+        let current = '';
+        for (const word of words) {
+          const next = current ? `${current} ${word}` : word;
+          if (next.length <= maxCharsPerLine || !current) {
+            current = next;
+          } else {
+            lines.push(current);
+            current = word;
+            if (lines.length === 1) break;
+          }
+        }
+        const consumed = lines.join(' ');
+        const rest = consumed ? text.slice(consumed.length).trim() : current;
+        if (lines.length === 0) {
+          return [text.slice(0, maxCharsPerLine - 1) + '…'];
+        }
+        if (rest) {
+          lines.push(rest.length > maxCharsPerLine + 4 ? `${rest.slice(0, maxCharsPerLine + 2)}…` : rest);
+        }
+        return lines;
+      };
+
+      const labelLines =
+        !activeDataset && myNotesMode === 'explore'
+          ? wrapTwoLines(fullLabel, 26)
+          : [fullLabel.length > 36 && !isSelected && !isHovered ? `${fullLabel.slice(0, 34)}…` : fullLabel];
+      const lineHeight = fontSize * 1.18;
+
+      const nx = node.x;
+      const ny = node.y;
       const placement = node.labelPlacement || 'below';
 
       if (placement === 'right') {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const textX = node.x + radius + 5;
-        ctx.strokeText(label, textX, node.y);
-        ctx.fillText(label, textX, node.y);
+        const textX = nx + radius + 5;
+        ctx.strokeText(labelLines[0], textX, ny);
+        ctx.fillText(labelLines[0], textX, ny);
       } else if (placement === 'above-angled') {
         ctx.save();
-        ctx.translate(node.x, node.y - radius - 5);
+        ctx.translate(nx, ny - radius - 5);
         ctx.rotate(-0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.strokeText(label, 0, 0);
-        ctx.fillText(label, 0, 0);
+        ctx.strokeText(labelLines[0], 0, 0);
+        ctx.fillText(labelLines[0], 0, 0);
         ctx.restore();
       } else if (placement === 'below-angled') {
         ctx.save();
-        ctx.translate(node.x, node.y + radius + 5);
+        ctx.translate(nx, ny + radius + 5);
         ctx.rotate(0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.strokeText(label, 0, 0);
-        ctx.fillText(label, 0, 0);
+        ctx.strokeText(labelLines[0], 0, 0);
+        ctx.fillText(labelLines[0], 0, 0);
         ctx.restore();
       } else if (placement === 'above') {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        const textY = node.y - radius - 4;
-        ctx.strokeText(label, node.x, textY);
-        ctx.fillText(label, node.x, textY);
+        labelLines.forEach((ln, idx) => {
+          const textY = ny - radius - 4 - (labelLines.length - 1 - idx) * lineHeight;
+          ctx.strokeText(ln, nx, textY);
+          ctx.fillText(ln, nx, textY);
+        });
       } else {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        const textY = node.y + radius + 3.5;
-        ctx.strokeText(label, node.x, textY);
-        ctx.fillText(label, node.x, textY);
+        labelLines.forEach((ln, idx) => {
+          const textY = ny + radius + 3.5 + idx * lineHeight;
+          ctx.strokeText(ln, nx, textY);
+          ctx.fillText(ln, nx, textY);
+        });
       }
     }
 

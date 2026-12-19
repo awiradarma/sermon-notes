@@ -44,6 +44,7 @@ function buildLaneBars(
   kings: CuratedNode[],
   defaultAbove: boolean,
   query: string,
+  forceAboveOnly = false,
 ): PositionedKingBar[] {
   const sorted = [...kings].sort((a, b) => {
     const sa = parseReignSpanBC(a.dates)?.startBC ?? 900;
@@ -73,14 +74,20 @@ function buildLaneBars(
 
     if (!labelInside) {
       // Alternate above/below first, then stack across 3 clean tiers if packed tightly (e.g. 885 BC / 752 BC)
-      const candidates: Array<{ above: boolean; tier: number }> = [
-        { above: idx % 2 === 0 ? defaultAbove : !defaultAbove, tier: 0 },
-        { above: idx % 2 === 0 ? !defaultAbove : defaultAbove, tier: 0 },
-        { above: defaultAbove, tier: 1 },
-        { above: !defaultAbove, tier: 1 },
-        { above: defaultAbove, tier: 2 },
-        { above: !defaultAbove, tier: 2 },
-      ];
+      const candidates: Array<{ above: boolean; tier: number }> = forceAboveOnly
+        ? [
+            { above: true, tier: 0 },
+            { above: true, tier: 1 },
+            { above: true, tier: 2 },
+          ]
+        : [
+            { above: idx % 2 === 0 ? defaultAbove : !defaultAbove, tier: 0 },
+            { above: idx % 2 === 0 ? !defaultAbove : defaultAbove, tier: 0 },
+            { above: defaultAbove, tier: 1 },
+            { above: !defaultAbove, tier: 1 },
+            { above: defaultAbove, tier: 2 },
+            { above: !defaultAbove, tier: 2 },
+          ];
 
       let chosen = candidates[0];
       for (const cand of candidates) {
@@ -138,7 +145,7 @@ export function KingsGanttView({
 
     return {
       israelBars: buildLaneBars(israel, true, query),
-      unitedBars: buildLaneBars(united, true, query),
+      unitedBars: buildLaneBars(united, true, query, true),
       judahBars: buildLaneBars(judah, false, query),
       splitPct: yearToPct(930),
       israelFallPct: yearToPct(722),
@@ -159,7 +166,7 @@ export function KingsGanttView({
           left: `${bar.midPct}%`,
           transform: `translate(-50%, ${yOffsetPx}px)`,
         }}
-        className={`absolute top-1/2 pointer-events-none ${!bar.matchesSearch ? 'opacity-20' : ''}`}
+        className={`absolute top-1/2 z-20 pointer-events-none ${!bar.matchesSearch ? 'opacity-20' : ''}`}
       >
         {/* Leader line */}
         <div
@@ -178,10 +185,10 @@ export function KingsGanttView({
               ? { bottom: `${tierOffset + 10}px` }
               : { top: `${tierOffset + 10}px` }
           }
-          className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
+          className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-bold px-1.5 py-0.5 rounded border shadow-sm transition-colors ${
             isSelected
-              ? 'bg-primary text-primary-foreground border-primary shadow-sm z-30'
-              : 'bg-background/95 text-foreground border-border/80 hover:border-primary z-10'
+              ? 'bg-primary text-primary-foreground border-primary z-30'
+              : 'bg-background/95 text-foreground border-border/80 hover:border-primary z-20'
           }`}
         >
           {shortName}
@@ -317,7 +324,7 @@ export function KingsGanttView({
             </div>
 
             {/* MIDDLE LANE: UNITED KINGDOM (1050–930 BC feeding Solomon branch) */}
-            <div className="flex items-stretch h-32 bg-muted/15">
+            <div className="flex items-stretch h-40 bg-muted/15">
               <div className="sticky left-0 z-20 w-28 sm:w-36 shrink-0 px-3 bg-card/95 border-r border-border flex flex-col justify-center">
                 <span className="text-xs font-extrabold text-foreground">United Kingdom</span>
                 <span className="text-[10px] text-muted-foreground">1050–930 BC · 4 kings</span>
@@ -336,10 +343,10 @@ export function KingsGanttView({
                   className="absolute top-0 bottom-0 border-l-2 border-primary/50 pointer-events-none"
                 />
                 {unitedBars.map((b) =>
-                  renderBar(b, b.node.id === 'ish-bosheth' ? -22 : b.node.id === 'david-k' ? 12 : 0),
+                  renderBar(b, b.node.id === 'ish-bosheth' ? -14 : b.node.id === 'david-k' ? 18 : 0),
                 )}
                 {unitedBars.map((b) =>
-                  renderCallout(b, b.node.id === 'ish-bosheth' ? -22 : b.node.id === 'david-k' ? 12 : 0),
+                  renderCallout(b, b.node.id === 'ish-bosheth' ? -14 : b.node.id === 'david-k' ? 18 : 0),
                 )}
               </div>
             </div>

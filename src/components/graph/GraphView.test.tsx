@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import type { Note } from '../../lib/types';
@@ -181,7 +181,8 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
 
     // Click Foundations -> panel lists Living Hope
     await user.click(screen.getByText('Foundations'));
-    expect(screen.getByText('Living Hope')).toBeInTheDocument();
+    const panel = screen.getByRole('complementary', { name: /Node details/i });
+    expect(within(panel).getByText('Living Hope')).toBeInTheDocument();
   });
 
   it('switches to My Notes Timeline with year gridlines, series lanes, Plan Path overlay, and detail panel', async () => {
@@ -196,8 +197,10 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
     expect(screen.getByText('2025')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Plan Path/i }));
-    // Click a note dot -> opens detail panel with clickable Series link
+    // Click a crowded note dot -> opens overlapping-dot disambiguation picker, then selecting opens detail panel
     await user.click(screen.getByRole('button', { name: /^Suffering Servant \(/i }));
+    expect(screen.getByText(/2 overlapping notes in Isaiah Study/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Suffering Servant ·/i }));
     expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
 
     // Clicking "Series: Isaiah Study" in note detail panel re-centers Explore on that series
@@ -290,6 +293,10 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
     expect(screen.getByText('Israel (North)')).toBeInTheDocument();
     expect(screen.getByText('Judah (South)')).toBeInTheDocument();
     expect(screen.getByText('600 BC')).toBeInTheDocument();
+    // Ish-bosheth callout pill renders cleanly above its bar (never clipped behind David)
+    const ishLabel = screen.getByRole('button', { name: 'Ish-bosheth' });
+    expect(ishLabel).toBeInTheDocument();
+    expect(ishLabel.style.bottom).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: /About/i }));
     expect(screen.getByText(/Sources & Provenance/i)).toBeInTheDocument();
@@ -307,20 +314,23 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
     expect(screen.getByText('Living Hope')).toBeInTheDocument();
   });
 
-  it('defaults Legend closed on mobile width (390px) and toggles cleanly', async () => {
+  it('defaults Legend closed on both desktop (1680px) and mobile (390px) and toggles cleanly', async () => {
     const origWidth = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-    try {
-      const user = userEvent.setup();
-      renderGraph();
+    for (const width of [1680, 390]) {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      try {
+        const user = userEvent.setup();
+        const { unmount } = renderGraph();
 
-      expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /Legend/i }));
-      expect(screen.getByText('Graph Explorer')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /Close legend/i }));
-      expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+        expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Legend/i }));
+        expect(screen.getByText('Graph Explorer')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Close legend/i }));
+        expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
+        unmount();
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      }
     }
   });
 });
