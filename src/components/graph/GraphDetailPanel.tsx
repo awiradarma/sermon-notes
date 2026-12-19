@@ -11,6 +11,7 @@ import {
   Loader2,
   ShieldCheck,
   Sparkles,
+  Network,
 } from 'lucide-react';
 import type { Note } from '../../lib/types';
 import { fetchBibleText } from '../../lib/bibleApi';
@@ -29,7 +30,7 @@ interface GraphDetailPanelProps {
   publicNotes: Note[];
   onClose: () => void;
   onOpenNote?: (noteId: string) => void;
-  onIsolateNote?: (noteId: string) => void;
+  onExploreConnections?: (nodeId: string) => void;
   onNavigateDataset: (datasetId: string, nodeId?: string) => void;
   connectedNotes?: Note[];
 }
@@ -45,7 +46,7 @@ export function GraphDetailPanel({
   publicNotes,
   onClose,
   onOpenNote,
-  onIsolateNote,
+  onExploreConnections,
   onNavigateDataset,
   connectedNotes = [],
 }: GraphDetailPanelProps) {
@@ -93,7 +94,7 @@ export function GraphDetailPanel({
   return (
     <aside
       aria-label="Node details"
-      className="absolute bottom-0 left-0 right-0 md:top-3 md:bottom-3 md:left-auto md:right-3 z-30 md:w-96 max-h-[65%] md:max-h-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-sm border border-border rounded-t-2xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-right-4 duration-200"
+      className="absolute bottom-0 left-0 right-0 md:top-3 md:bottom-3 md:left-auto md:right-3 z-30 md:w-96 max-h-[68%] md:max-h-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-sm border border-border rounded-t-2xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-right-4 duration-200"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 p-4 border-b border-border bg-muted/30">
@@ -108,7 +109,9 @@ export function GraphDetailPanel({
                 ? activeDataset?.nodeTypes[curated.type]?.label || curated.type
                 : node.group === 'plan-note'
                   ? 'Reading Plan Reflection'
-                  : node.group}
+                  : node.group === 'verse'
+                    ? 'Bible Book'
+                    : node.group}
             </span>
             {curated?.kingdom && (
               <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
@@ -222,7 +225,7 @@ export function GraphDetailPanel({
             </div>
 
             {note.seriesTitle && (
-              <p className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+              <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">
                 Series: {note.seriesTitle}
               </p>
             )}
@@ -232,7 +235,7 @@ export function GraphDetailPanel({
                 {note.tags.map((t) => (
                   <span
                     key={t}
-                    className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium"
+                    className="text-[11px] px-2 py-0.5 rounded-full bg-green-500/10 text-green-700 dark:text-green-300 font-medium"
                   >
                     #{t}
                   </span>
@@ -254,16 +257,29 @@ export function GraphDetailPanel({
                   Open Note
                 </button>
               )}
-              {onIsolateNote && note.docId && (
+              {onExploreConnections && (
                 <button
                   type="button"
-                  onClick={() => onIsolateNote(note.docId!)}
-                  className="px-3.5 py-2 rounded-xl border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                  onClick={() => onExploreConnections(node.id)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
                 >
-                  Isolate Connections
+                  <Network className="w-3.5 h-3.5" /> Explore Connections
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Explore Connections CTA for Book / Series / Tag / Preacher hubs */}
+        {!curated && !note && onExploreConnections && (
+          <div>
+            <button
+              type="button"
+              onClick={() => onExploreConnections(node.id)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors"
+            >
+              <Network className="w-3.5 h-3.5" /> Explore Connections
+            </button>
           </div>
         )}
 
@@ -350,7 +366,8 @@ export function GraphDetailPanel({
                     >
                       <p className="text-xs font-bold text-foreground truncate">{n.title}</p>
                       <p className="text-[11px] text-muted-foreground truncate">
-                        {n.verses.join(', ')}
+                        {n.sermonDate.toLocaleDateString()}
+                        {n.seriesTitle ? ` · ${n.seriesTitle}` : ''}
                       </p>
                     </button>
                   ))}
@@ -385,28 +402,35 @@ export function GraphDetailPanel({
           </div>
         )}
 
-        {/* Connected Notes for Hub Nodes (book / tag / preacher / series) */}
-        {!curated && !note && connectedNotes.length > 0 && (
+        {/* Connected Notes for Book / Series / Tag / Preacher hubs */}
+        {!curated && !note && (
           <div className="space-y-1.5 pt-2 border-t border-border">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Connected Notes ({connectedNotes.length})
+              Notes ({connectedNotes.length})
             </h4>
-            <div className="space-y-1.5">
-              {connectedNotes.map((n) => (
-                <button
-                  key={n.docId}
-                  type="button"
-                  onClick={() => onOpenNote?.(n.docId!)}
-                  className="w-full text-left px-3 py-2 rounded-xl border border-border hover:border-primary/50 hover:bg-muted/50 transition-colors"
-                >
-                  <p className="text-xs font-bold text-foreground truncate">{n.title}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {n.sermonDate.toLocaleDateString()}
-                    {n.preacher ? ` · ${n.preacher}` : ''}
-                  </p>
-                </button>
-              ))}
-            </div>
+            {connectedNotes.length > 0 ? (
+              <div className="space-y-1.5">
+                {connectedNotes.map((n) => (
+                  <button
+                    key={n.docId}
+                    type="button"
+                    onClick={() => onOpenNote?.(n.docId!)}
+                    className="w-full text-left px-3 py-2 rounded-xl border border-border hover:border-primary/50 hover:bg-muted/50 transition-colors"
+                  >
+                    <p className="text-xs font-bold text-foreground truncate">{n.title}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {n.sermonDate.toLocaleDateString()}
+                      {n.seriesTitle ? ` · ${n.seriesTitle}` : ''}
+                      {n.preacher ? ` · ${n.preacher}` : ''}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                No notes recorded here yet.
+              </p>
+            )}
           </div>
         )}
 

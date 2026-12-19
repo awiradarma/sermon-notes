@@ -1,7 +1,6 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
 import {
-  Filter,
   Search,
   Maximize2,
   Minimize2,
@@ -16,20 +15,35 @@ import {
   CalendarCheck,
   Sparkles,
   List,
+  Layers,
+  Clock,
+  Compass,
+  PlusCircle,
+  RotateCcw,
 } from 'lucide-react';
 import { useNotes, usePublicNotes, usePlanProgress } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID, getReadingPlan } from '../../lib/readingPlan';
-import { CURATED_DATASETS, getCuratedDataset } from '../../lib/datasets';
+import { CURATED_DATASETS, getCuratedDataset, type CuratedNode } from '../../lib/datasets';
 import { useTheme } from '../theme-provider';
 import {
-  buildCanonLayoutGraph,
+  GRAPH_COLORS,
   buildCuratedDatasetGraph,
-  buildNotesForceGraph,
-  extractBookName,
+  buildEgoGraph,
+  buildFullNotesIndex,
+  canonBookColor,
+  getCurrentPlanEraId,
+  isPlanReflectionNote,
   type GraphLink,
   type GraphNode,
 } from './graphLayouts';
 import { GraphDetailPanel } from './GraphDetailPanel';
+import { TimelineSpineView } from './TimelineSpineView';
+import { NotesCanonView, type CanonBookSelection } from './NotesCanonView';
+import { NotesSeriesView, type SeriesClusterSelection } from './NotesSeriesView';
+import { NotesTimelineView } from './NotesTimelineView';
+import type { Note } from '../../lib/types';
+
+export type MyNotesMode = 'canon' | 'series' | 'timeline' | 'explore';
 
 interface GraphViewProps {
   onNodeClick?: (noteId: string) => void;
@@ -56,7 +70,7 @@ export function GraphView({
   const { notes: privateNotes, loading: privateLoading } = useNotes();
   const { publicNotes, loading: publicLoading } = usePublicNotes();
   const plan = useMemo(() => getReadingPlan(DEFAULT_PLAN_ID), []);
-  const { completedDays } = usePlanProgress(plan.planId);
+  const { completedDays, startDate } = usePlanProgress(plan.planId);
 
   const notes = publicMode ? publicNotes : privateNotes;
   const loading = publicMode ? publicLoading : privateLoading;
@@ -66,7 +80,6 @@ export function GraphView({
   const fgRef = useRef<any>(null);
   const userZoomedRef = useRef(false);
   const programmaticUntilRef = useRef(0);
-  const lastClickRef = useRef<{ id: string; at: number } | null>(null);
 
   const [dimensions, setDimensions] = useState(() => ({
     width: typeof window !== 'undefined' ? Math.max(320, window.innerWidth) : 800,
@@ -75,14 +88,39 @@ export function GraphView({
   const [isClient, setIsClient] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Dataset & Layout Mode State
+  // Dataset & My Notes Mode State (My Notes defaults to calm Canon grid!)
   const [activeDatasetId, setActiveDatasetId] = useState<string | null>(
     initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
   );
   const [pendingFocusNodeId, setPendingFocusNodeId] = useState<string | null>(initialNodeId);
-  const [notesLayout, setNotesLayout] = useState<'force' | 'canon'>('force');
+  const [myNotesMode, setMyNotesMode] = useState<MyNotesMode>('canon');
   const [planOverlay, setPlanOverlay] = useState(false);
+  const [selectedPreacher, setSelectedPreacher] = useState<string | null>(null);
   const [curatedFreeForce, setCuratedFreeForce] = useState(false);
+
+  // Ego Explore state
+  const [egoRootId, setEgoRootId] = useState<string | null>(null);
+  const [egoHopDepth, setEgoHopDepth] = useState<number>(1);
+
+  // Detail Panel Selection State
+  const [selectedPanelNode, setSelectedPanelNode] = useState<GraphNode | null>(null);
+  const [selectedPanelNotes, setSelectedPanelNotes] = useState<Note[]>([]);
+
+  // Hover, Legend & About State (Legend default-closed on mobile, open on wide desktop)
+  const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
+  const [isLegendOpen, setIsLegendOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
+
+  // Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  useEffect(() => {
+    setIsClient(true);
+  }, []);
 
   // Sync external deep-link props
   useEffect(() => {
@@ -101,36 +139,17 @@ export function GraphView({
     [activeDatasetId],
   );
 
-  // Filter State (My Notes)
-  const [showVerses, setShowVerses] = useState(false);
-  const [showTags, setShowTags] = useState(true);
-  const [showPreachers, setShowPreachers] = useState(true);
-  const [showSeries, setShowSeries] = useState(true);
-
-  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
-  const [selectedPreachers, setSelectedPreachers] = useState<Set<string>>(new Set());
-  const [selectedBooks, setSelectedBooks] = useState<Set<string>>(new Set());
-
-  // Interaction State (Legend default-closed on mobile, default-open only on wide desktop >= 1024px)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [isolatedNoteId, setIsolatedNoteId] = useState<string | null>(null);
-  const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
-  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
-  const [isLegendOpen, setIsLegendOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  const currentPlanEra = useMemo(
+    () => getCurrentPlanEraId(plan, startDate),
+    [plan, startDate],
   );
-  const [isAboutOpen, setIsAboutOpen] = useState(false);
 
-  // Search State
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchIndex, setSearchIndex] = useState(0);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  // Is the current view rendered via ForceGraph2D canvas?
+  const usesCanvas =
+    Boolean(activeDataset && activeDataset.id !== 'timeline-eras') ||
+    (!activeDataset && myNotesMode === 'explore');
 
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
-
-  // Measure the actual canvas container (below the responsive toolbar)
+  // Measure canvas container for ForceGraph2D views
   useEffect(() => {
     const el = canvasWrapRef.current;
     if (!el) return;
@@ -168,7 +187,6 @@ export function GraphView({
     };
   }, []);
 
-  // Track browser fullscreen changes
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -178,89 +196,66 @@ export function GraphView({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Dynamic filter lists for My Notes
-  const allTags = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          notes.flatMap((n) => (n.tags || []).map((t) => (typeof t === 'string' ? t.toLowerCase() : ''))),
-        ),
-      )
-        .filter(Boolean)
-        .sort(),
-    [notes],
-  );
-  const allPreachers = useMemo(
-    () => Array.from(new Set(notes.map((n) => n.preacher))).filter(Boolean).sort(),
-    [notes],
-  );
-  const allBooks = useMemo(
-    () =>
-      Array.from(new Set(notes.flatMap((n) => (n.verses || []).map(extractBookName))))
-        .filter(Boolean)
-        .sort(),
-    [notes],
+  // Full notes index for unified search + hub lookups
+  const fullNotesIndex = useMemo(
+    () => buildFullNotesIndex(notes, planOverlay),
+    [notes, planOverlay],
   );
 
-  // Build active graph data scaled to live canvas dimensions
-  const builtGraph = useMemo(() => {
-    if (activeDataset) {
+  // Ego Graph (My Notes -> Explore)
+  const egoResult = useMemo(
+    () =>
+      !activeDataset && myNotesMode === 'explore'
+        ? buildEgoGraph(notes, egoRootId, egoHopDepth, planOverlay)
+        : null,
+    [activeDataset, myNotesMode, notes, egoRootId, egoHopDepth, planOverlay],
+  );
+
+  // Active ForceGraph2D dataset (Genealogy, Kings, or My Notes Explore)
+  const canvasGraph = useMemo(() => {
+    if (activeDataset && activeDataset.id !== 'timeline-eras') {
       return buildCuratedDatasetGraph(activeDataset, curatedFreeForce, dimensions);
     }
-    if (notesLayout === 'canon') {
-      return buildCanonLayoutGraph(notes, plan, completedDays, planOverlay, dimensions);
+    if (egoResult) {
+      return egoResult.graph;
     }
-    return buildNotesForceGraph({
-      notes,
-      showVerses,
-      showTags,
-      showPreachers,
-      showSeries,
-      planOverlay,
-      selectedTags,
-      selectedPreachers,
-      selectedBooks,
-      isolatedNoteId,
-    });
-  }, [
-    activeDataset,
-    curatedFreeForce,
-    notesLayout,
-    notes,
-    plan,
-    completedDays,
-    planOverlay,
-    showVerses,
-    showTags,
-    showPreachers,
-    showSeries,
-    selectedTags,
-    selectedPreachers,
-    selectedBooks,
-    isolatedNoteId,
-    dimensions,
-  ]);
+    return {
+      nodes: [],
+      links: [],
+      neighbors: new Map<string, Set<string>>(),
+      isDeterministic: true,
+      guides: [],
+    };
+  }, [activeDataset, curatedFreeForce, dimensions, egoResult]);
 
-  const graphData = useMemo(
-    () => ({ nodes: builtGraph.nodes, links: builtGraph.links }),
-    [builtGraph],
+  const canvasGraphData = useMemo(
+    () => ({ nodes: canvasGraph.nodes, links: canvasGraph.links }),
+    [canvasGraph],
   );
 
-  const selectedNode = useMemo(
-    () => builtGraph.nodes.find((n) => n.id === selectedNodeId) || null,
-    [builtGraph.nodes, selectedNodeId],
+  const egoRootNode = useMemo(
+    () =>
+      egoResult?.resolvedRootId
+        ? canvasGraph.nodes.find((n) => n.id === egoResult.resolvedRootId) || null
+        : null,
+    [egoResult, canvasGraph.nodes],
   );
 
-  // Programmatic camera fit that frames ALL nodes + labels without falsely locking userZoomedRef
+  // Programmatic fit-to-canvas for all ForceGraph2D views
   const fitAllNodes = useCallback(
-    (duration = 350) => {
+    (duration = 320) => {
       const fg = fgRef.current;
-      if (!fg || dimensions.width <= 0 || dimensions.height <= 0) return;
+      if (!fg || !usesCanvas || dimensions.width <= 0 || dimensions.height <= 0) return;
 
       programmaticUntilRef.current = Date.now() + duration + 250;
 
-      if (builtGraph.isDeterministic && builtGraph.bounds && typeof fg.centerAt === 'function' && typeof fg.zoom === 'function') {
-        const { minX, maxX, minY, maxY } = builtGraph.bounds;
+      if (
+        canvasGraph.isDeterministic &&
+        canvasGraph.bounds &&
+        typeof fg.centerAt === 'function' &&
+        typeof fg.zoom === 'function'
+      ) {
+        const { minX, maxX, minY, maxY } = canvasGraph.bounds;
         const spanX = Math.max(1, maxX - minX);
         const spanY = Math.max(1, maxY - minY);
         const cx = (minX + maxX) / 2;
@@ -268,7 +263,7 @@ export function GraphView({
         const padPx = dimensions.width < 640 ? 18 : 28;
         const availW = Math.max(100, dimensions.width - padPx * 2);
         const availH = Math.max(100, dimensions.height - padPx * 2);
-        const targetZoom = Math.max(0.15, Math.min(2.2, Math.min(availW / spanX, availH / spanY)));
+        const targetZoom = Math.max(0.18, Math.min(2.2, Math.min(availW / spanX, availH / spanY)));
 
         fg.centerAt(cx, cy, duration);
         fg.zoom(targetZoom, duration);
@@ -280,67 +275,67 @@ export function GraphView({
         fg.zoomToFit(duration, pad, () => true);
       }
     },
-    [builtGraph.isDeterministic, builtGraph.bounds, dimensions.width, dimensions.height],
+    [usesCanvas, canvasGraph.isDeterministic, canvasGraph.bounds, dimensions.width, dimensions.height],
   );
 
-  // Tune D3 forces dynamically for large screens when using free-force layout
-  useEffect(() => {
-    const fg = fgRef.current;
-    if (!fg || typeof fg.d3Force !== 'function') return;
-
-    const count = Math.max(1, builtGraph.nodes.length);
-    const areaFactor = Math.sqrt(Math.max(1, (dimensions.width * dimensions.height) / (800 * 600)));
-    const chargeStrength = -Math.min(420, (120 + count * 1.4) * areaFactor);
-    const linkDist = Math.min(130, 55 + areaFactor * 20);
-
-    const charge = fg.d3Force('charge');
-    if (charge && typeof charge.strength === 'function') {
-      charge.strength(chargeStrength);
-    }
-    const link = fg.d3Force('link');
-    if (link && typeof link.distance === 'function') {
-      link.distance(linkDist);
-    }
-    if (typeof fg.d3ReheatSimulation === 'function' && !builtGraph.isDeterministic) {
-      fg.d3ReheatSimulation();
-    }
-  }, [builtGraph.nodes.length, builtGraph.isDeterministic, dimensions.width, dimensions.height]);
-
-  // Reset manual zoom lock on dataset or layout switch
+  // Reset manual zoom on view/dataset/ego switch
   useEffect(() => {
     userZoomedRef.current = false;
-  }, [activeDatasetId, curatedFreeForce, notesLayout]);
+  }, [activeDatasetId, myNotesMode, curatedFreeForce, egoRootId, egoHopDepth]);
 
-  // Auto-fit on initial load, dataset/layout switch, and resize (until user manually zooms/pans)
+  // Auto-fit on load, switch, and resize until user manually pans/zooms
   useEffect(() => {
-    if (userZoomedRef.current || pendingFocusNodeId) return;
-    const delay = builtGraph.isDeterministic ? 60 : 220;
+    if (!usesCanvas || userZoomedRef.current || pendingFocusNodeId) return;
     const t = setTimeout(() => {
       if (!userZoomedRef.current && !pendingFocusNodeId) {
-        fitAllNodes(300);
+        fitAllNodes(280);
       }
-    }, delay);
+    }, 60);
     return () => clearTimeout(t);
-  }, [fitAllNodes, builtGraph.isDeterministic, pendingFocusNodeId, activeDatasetId, notesLayout, curatedFreeForce]);
+  }, [usesCanvas, fitAllNodes, pendingFocusNodeId, activeDatasetId, myNotesMode, egoRootId, egoHopDepth]);
 
-  const flyToNode = useCallback((node: GraphNode) => {
-    setSelectedNodeId(node.id);
-    const nx = node.fx ?? node.x;
-    const ny = node.fy ?? node.y;
-    if (nx != null && ny != null && fgRef.current?.centerAt) {
-      userZoomedRef.current = true;
-      programmaticUntilRef.current = Date.now() + 650;
-      fgRef.current.centerAt(nx, ny, 450);
-      fgRef.current.zoom?.(1.8, 450);
-    }
-  }, []);
+  // Helper to resolve connected notes for any hub node in My Notes
+  const getConnectedNotesForNodeId = useCallback(
+    (nodeId: string): Note[] => {
+      const neighborIds = fullNotesIndex.neighbors.get(nodeId);
+      if (!neighborIds) return [];
+      const docIds = new Set<string>();
+      for (const nid of neighborIds) {
+        if (nid.startsWith('note_')) docIds.add(nid.slice(5));
+      }
+      return notes
+        .filter((n) => n.docId && docIds.has(n.docId))
+        .sort((a, b) => b.sermonDate.getTime() - a.sermonDate.getTime());
+    },
+    [fullNotesIndex.neighbors, notes],
+  );
 
-  // Focus a pending deep-linked or cross-linked node once dataset is loaded
+  // Focus a pending deep-linked or cross-linked curated node
   useEffect(() => {
-    if (!pendingFocusNodeId) return;
-    const target = builtGraph.nodes.find((n) => n.id === pendingFocusNodeId);
+    if (!pendingFocusNodeId || !activeDataset) return;
+    const cn = activeDataset.nodes.find((n) => n.id === pendingFocusNodeId);
+    if (!cn) return;
+
+    if (activeDataset.id === 'timeline-eras') {
+      setSelectedPanelNode({
+        id: cn.id,
+        name: cn.name,
+        subtitle: cn.dates,
+        group: 'curated',
+        color: GRAPH_COLORS.era,
+        curatedNode: cn,
+        val: 6,
+        degree: 0,
+      });
+      setSelectedPanelNotes([]);
+      setPendingFocusNodeId(null);
+      return;
+    }
+
+    const target = canvasGraph.nodes.find((n) => n.id === pendingFocusNodeId);
     if (target) {
-      setSelectedNodeId(target.id);
+      setSelectedPanelNode(target);
+      setSelectedPanelNotes([]);
       const t = setTimeout(() => {
         const nx = target.fx ?? target.x;
         const ny = target.fy ?? target.y;
@@ -354,28 +349,70 @@ export function GraphView({
       setPendingFocusNodeId(null);
       return () => clearTimeout(t);
     }
-  }, [pendingFocusNodeId, builtGraph.nodes]);
+  }, [pendingFocusNodeId, activeDataset, canvasGraph.nodes]);
 
-  // Notify URL sync on dataset/node changes
+  // URL sync
   useEffect(() => {
-    onDatasetChange?.(activeDatasetId, selectedNodeId);
-  }, [activeDatasetId, selectedNodeId, onDatasetChange]);
+    onDatasetChange?.(activeDatasetId, selectedPanelNode?.id || null);
+  }, [activeDatasetId, selectedPanelNode?.id, onDatasetChange]);
 
-  // Search results
+  // Unified search across current dataset OR all My Notes entities (note/book/series/tag/preacher)
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return builtGraph.nodes
+
+    if (activeDataset) {
+      return activeDataset.nodes
+        .filter(
+          (n) =>
+            n.name.toLowerCase().includes(q) ||
+            (n.dates?.toLowerCase().includes(q) ?? false) ||
+            n.detail.toLowerCase().includes(q) ||
+            (n.books || []).some((b) => b.toLowerCase().includes(q)),
+        )
+        .slice(0, 8)
+        .map((cn) => ({
+          id: cn.id,
+          name: cn.name,
+          subtitle: cn.dates || cn.era,
+          color:
+            cn.verdict === 'good'
+              ? GRAPH_COLORS.verdictGood
+              : cn.verdict === 'evil'
+                ? GRAPH_COLORS.verdictEvil
+                : cn.verdict === 'mixed'
+                  ? GRAPH_COLORS.verdictMixed
+                  : activeDataset.nodeTypes[cn.type]?.color || GRAPH_COLORS.era,
+          curatedNode: cn,
+        }));
+    }
+
+    return fullNotesIndex.nodes
       .filter(
         (n) =>
           n.name.toLowerCase().includes(q) ||
-          (n.subtitle && n.subtitle.toLowerCase().includes(q)) ||
-          (n.curatedNode?.detail && n.curatedNode.detail.toLowerCase().includes(q)),
+          (n.subtitle && n.subtitle.toLowerCase().includes(q)),
       )
-      .slice(0, 8);
-  }, [builtGraph.nodes, searchQuery]);
+      .slice(0, 8)
+      .map((n) => ({
+        id: n.id,
+        name: n.name,
+        subtitle:
+          n.group === 'verse'
+            ? 'Bible Book'
+            : n.group === 'series'
+              ? 'Series'
+              : n.group === 'preacher'
+                ? 'Preacher'
+                : n.group === 'tag'
+                  ? 'Tag'
+                  : n.subtitle,
+        color: n.color,
+        graphNode: n,
+      }));
+  }, [searchQuery, activeDataset, fullNotesIndex.nodes]);
 
-  // Keyboard shortcuts: Esc clears focus/selection, +/- zooms
+  // Keyboard shortcuts: Esc clears selection/popovers, +/- zooms canvas
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -386,14 +423,14 @@ export function GraphView({
           target.isContentEditable);
 
       if (e.key === 'Escape') {
-        setSelectedNodeId(null);
-        setIsolatedNoteId(null);
+        setSelectedPanelNode(null);
+        setSelectedPanelNotes([]);
         setIsSearchOpen(false);
         setIsAboutOpen(false);
         return;
       }
 
-      if (isInput) return;
+      if (isInput || !usesCanvas) return;
 
       if (e.key === '+' || e.key === '=') {
         const cur = fgRef.current?.zoom?.();
@@ -413,17 +450,17 @@ export function GraphView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [usesCanvas]);
 
   const handleEngineStop = useCallback(() => {
-    if (!userZoomedRef.current && !pendingFocusNodeId) {
-      fitAllNodes(350);
+    if (usesCanvas && !userZoomedRef.current && !pendingFocusNodeId) {
+      fitAllNodes(320);
     }
-  }, [pendingFocusNodeId, fitAllNodes]);
+  }, [usesCanvas, pendingFocusNodeId, fitAllNodes]);
 
   const handleFitView = () => {
     userZoomedRef.current = false;
-    fitAllNodes(350);
+    fitAllNodes(320);
   };
 
   const handleZoomBy = (factor: number) => {
@@ -450,50 +487,148 @@ export function GraphView({
   const handleSwitchDataset = (datasetId: string | null, nodeId?: string) => {
     userZoomedRef.current = false;
     setActiveDatasetId(datasetId);
-    setSelectedNodeId(null);
-    setIsolatedNoteId(null);
+    setSelectedPanelNode(null);
+    setSelectedPanelNotes([]);
     setIsAboutOpen(false);
-    setIsFilterPanelOpen(false);
     setSearchQuery('');
     setPendingFocusNodeId(nodeId || null);
   };
 
-  const handleNodeClick = (rawNode: any) => {
-    const node = rawNode as GraphNode;
-    const now = Date.now();
-    const isDoubleClick =
-      lastClickRef.current &&
-      lastClickRef.current.id === node.id &&
-      now - lastClickRef.current.at < 350;
-    lastClickRef.current = { id: node.id, at: now };
+  const handleSwitchMyNotesMode = (mode: MyNotesMode) => {
+    userZoomedRef.current = false;
+    setMyNotesMode(mode);
+    setSelectedPanelNode(null);
+    setSelectedPanelNotes([]);
+  };
 
-    if (isDoubleClick && (node.group === 'note' || node.group === 'plan-note') && node.internalId) {
-      if (isolatedNoteId === node.internalId && onNodeClick) {
-        onNodeClick(node.internalId);
+  const handleExploreConnections = (nodeId: string) => {
+    userZoomedRef.current = false;
+    setActiveDatasetId(null);
+    setMyNotesMode('explore');
+    setEgoRootId(nodeId);
+    setEgoHopDepth(1);
+    setSelectedPanelNode(null);
+    setSelectedPanelNotes([]);
+  };
+
+  const handleSelectSearchResult = (item: (typeof searchResults)[number]) => {
+    setIsSearchOpen(false);
+    if ('curatedNode' in item && item.curatedNode) {
+      const cn = item.curatedNode;
+      if (activeDataset?.id === 'timeline-eras') {
+        handleSelectTimelineEra(cn);
       } else {
-        setIsolatedNoteId(node.internalId);
+        const node = canvasGraph.nodes.find((n) => n.id === cn.id);
+        if (node) {
+          setSelectedPanelNode(node);
+          setSelectedPanelNotes([]);
+          const nx = node.fx ?? node.x;
+          const ny = node.fy ?? node.y;
+          if (nx != null && ny != null && fgRef.current?.centerAt) {
+            userZoomedRef.current = true;
+            programmaticUntilRef.current = Date.now() + 650;
+            fgRef.current.centerAt(nx, ny, 450);
+            fgRef.current.zoom?.(1.8, 450);
+          }
+        }
       }
       return;
     }
 
-    setSelectedNodeId(node.id);
+    if ('graphNode' in item && item.graphNode) {
+      const gn = item.graphNode;
+      if (myNotesMode === 'explore') {
+        handleExploreConnections(gn.id);
+        return;
+      }
+      if (gn.group === 'note' || gn.group === 'plan-note') {
+        setSelectedPanelNode(gn);
+        setSelectedPanelNotes([]);
+      } else if (gn.group === 'verse' && myNotesMode === 'canon') {
+        setSelectedPanelNode(gn);
+        setSelectedPanelNotes(getConnectedNotesForNodeId(gn.id));
+      } else if (gn.group === 'series' && myNotesMode === 'series') {
+        setSelectedPanelNode(gn);
+        setSelectedPanelNotes(getConnectedNotesForNodeId(gn.id));
+      } else {
+        // Jump into Explore ego graph for tags/preachers or cross-mode entities
+        handleExploreConnections(gn.id);
+      }
+    }
   };
 
-  const selectedHubNotes = useMemo(() => {
-    if (!selectedNode || selectedNode.curatedNode || selectedNode.note) return [];
-    const neighborIds = builtGraph.neighbors.get(selectedNode.id);
-    if (!neighborIds) return [];
-    const noteIds = new Set<string>();
-    for (const nid of neighborIds) {
-      if (nid.startsWith('note_')) noteIds.add(nid.slice(5));
-    }
-    return notes.filter((n) => n.docId && noteIds.has(n.docId));
-  }, [selectedNode, builtGraph.neighbors, notes]);
+  const handleSelectTimelineEra = (cn: CuratedNode) => {
+    setSelectedPanelNode({
+      id: cn.id,
+      name: cn.name,
+      subtitle: cn.dates,
+      group: 'curated',
+      color: cn.id === currentPlanEra.eraId ? GRAPH_COLORS.planNote : GRAPH_COLORS.era,
+      curatedNode: cn,
+      val: 6,
+      degree: 0,
+    });
+    setSelectedPanelNotes([]);
+  };
 
+  const handleSelectCanonBook = (sel: CanonBookSelection) => {
+    setSelectedPanelNode({
+      id: `verse_${sel.bookName}`,
+      name: sel.bookName,
+      subtitle: `${sel.coveredChapters}/${sel.totalChapters} chapters covered (${sel.percent}%)`,
+      group: 'verse',
+      color: canonBookColor(sel.percent),
+      val: 6,
+      degree: sel.notes.length,
+    });
+    setSelectedPanelNotes(sel.notes);
+  };
+
+  const handleSelectSeriesCluster = (sel: SeriesClusterSelection) => {
+    setSelectedPanelNode({
+      id: `series_${sel.seriesTitle}`,
+      name: sel.seriesTitle,
+      subtitle: `${sel.notes.length} ${sel.notes.length === 1 ? 'note' : 'notes'} · ${sel.dateRange}`,
+      group: 'series',
+      color: GRAPH_COLORS.series,
+      val: 6,
+      degree: sel.notes.length,
+    });
+    // Chronological date order per spec
+    setSelectedPanelNotes(sel.notes);
+  };
+
+  const handleSelectTimelineNote = (note: Note) => {
+    const isPlan = isPlanReflectionNote(note);
+    setSelectedPanelNode({
+      id: `note_${note.docId}`,
+      name: note.title,
+      subtitle: note.sermonDate.toLocaleDateString(),
+      group: isPlan ? 'plan-note' : 'note',
+      color: isPlan ? GRAPH_COLORS.planNote : GRAPH_COLORS.note,
+      internalId: note.docId,
+      note,
+      val: 5,
+      degree: 0,
+    });
+    setSelectedPanelNotes([]);
+  };
+
+  const handleCanvasNodeClick = (rawNode: any) => {
+    const node = rawNode as GraphNode;
+    setSelectedPanelNode(node);
+    if (!node.curatedNode && !node.note) {
+      setSelectedPanelNotes(getConnectedNotesForNodeId(node.id));
+    } else {
+      setSelectedPanelNotes([]);
+    }
+  };
+
+  const selectedNodeId = selectedPanelNode?.id || null;
   const activeHighlightId = hoveredNode?.id || selectedNodeId;
   const activeNeighborSet = useMemo(
-    () => (activeHighlightId ? builtGraph.neighbors.get(activeHighlightId) || new Set<string>() : null),
-    [activeHighlightId, builtGraph.neighbors],
+    () => (activeHighlightId ? canvasGraph.neighbors.get(activeHighlightId) || new Set<string>() : null),
+    [activeHighlightId, canvasGraph.neighbors],
   );
 
   const isDark =
@@ -532,20 +667,18 @@ export function GraphView({
     ctx.fillStyle = node.color;
     ctx.fill();
 
-    const isImportant =
+    // In Explore ego graph and Curated datasets, show labels clearly for root, hubs, hover, selected, and 1-hop neighbors
+    const showLabel =
       isSelected ||
       isHovered ||
-      node.val >= 9 ||
-      node.degree >= 5 ||
+      node.isEgoRoot ||
       Boolean(activeDataset) ||
-      (notesLayout === 'canon' && node.group === 'verse');
-    const zoomThreshold = activeDataset ? 0.25 : 0.5;
+      (!activeDataset && myNotesMode === 'explore' && (egoHopDepth === 1 || globalScale > 0.65 || node.degree >= 3));
 
-    if (globalScale > zoomThreshold || isImportant) {
-      const label = node.name;
-      // Keep labels legible at fit zoom without exploding when zoomed far in
+    if (showLabel) {
+      const label = node.name.length > 32 && !isSelected && !isHovered ? `${node.name.slice(0, 30)}…` : node.name;
       const fontSize = Math.max(9.5, Math.min(13, 11.5 / Math.max(0.75, globalScale)));
-      ctx.font = `${isSelected || isHovered ? '700' : '600'} ${fontSize}px Sans-Serif`;
+      ctx.font = `${isSelected || isHovered || node.isEgoRoot ? '700' : '600'} ${fontSize}px Sans-Serif`;
       ctx.lineWidth = Math.max(2, 3 / Math.max(0.6, globalScale));
       ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
       ctx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
@@ -555,7 +688,7 @@ export function GraphView({
       if (placement === 'above-angled') {
         ctx.save();
         ctx.translate(node.x, node.y - radius - 5);
-        ctx.rotate(-0.72); // ~ -41 deg upward-right
+        ctx.rotate(-0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.strokeText(label, 0, 0);
@@ -564,7 +697,7 @@ export function GraphView({
       } else if (placement === 'below-angled') {
         ctx.save();
         ctx.translate(node.x, node.y + radius + 5);
-        ctx.rotate(0.72); // ~ +41 deg downward-right
+        ctx.rotate(0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.strokeText(label, 0, 0);
@@ -589,14 +722,14 @@ export function GraphView({
   };
 
   const drawCanvasBackground = (ctx: CanvasRenderingContext2D, globalScale: number) => {
-    if (builtGraph.guides.length === 0) return;
+    if (canvasGraph.guides.length === 0) return;
 
     ctx.save?.();
     const fontSize = Math.max(10, Math.min(13, 12 / Math.max(0.7, globalScale)));
     ctx.font = `700 ${fontSize}px Sans-Serif`;
     ctx.textBaseline = 'middle';
 
-    for (const g of builtGraph.guides) {
+    for (const g of canvasGraph.guides) {
       if (g.kind === 'hline' && g.x2 != null && g.y2 != null) {
         ctx.beginPath();
         ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.16)';
@@ -630,7 +763,7 @@ export function GraphView({
     if (activeHighlightId) {
       const touches = s === activeHighlightId || t === activeHighlightId;
       if (!touches) return 'rgba(150, 150, 150, 0.06)';
-      return link.isPlanPath ? '#0d9488' : '#3b82f6';
+      return link.isPlanPath ? GRAPH_COLORS.planNote : '#3b82f6';
     }
     if (link.isPlanPath) return 'rgba(13, 148, 136, 0.75)';
     return isDark ? 'rgba(148, 163, 184, 0.3)' : 'rgba(100, 116, 139, 0.28)';
@@ -649,7 +782,7 @@ export function GraphView({
       ref={rootRef}
       className="flex flex-col flex-1 min-h-0 w-full h-full bg-background overflow-hidden"
     >
-      {/* Responsive Non-Overlapping Toolbar: stacked rows on mobile, single wrapping row on desktop */}
+      {/* Responsive Non-Overlapping Toolbar */}
       <div className="shrink-0 border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm px-3 py-2 z-20 flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2">
         {/* Row 1 (Mobile) / Left (Desktop): Dataset Switcher + Legend Toggle */}
         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -682,7 +815,6 @@ export function GraphView({
             ))}
           </div>
 
-          {/* Compact Legend Toggle */}
           <button
             type="button"
             onClick={() => setIsLegendOpen((v) => !v)}
@@ -697,8 +829,85 @@ export function GraphView({
           </button>
         </div>
 
-        {/* Row 2 (Mobile) / Right (Desktop): Search + Mode Toggles + Camera Controls */}
+        {/* Row 2 (Mobile) / Right (Desktop): Mode Switcher + Search + Context Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* My Notes Segmented Modes: Canon | Series | Timeline | Explore */}
+          {!activeDataset && (
+            <div
+              role="tablist"
+              aria-label="My Notes views"
+              className="flex items-center bg-muted/60 border border-border rounded-xl p-0.5 shrink-0 overflow-x-auto no-scrollbar"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={myNotesMode === 'canon'}
+                onClick={() => handleSwitchMyNotesMode('canon')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
+                  myNotesMode === 'canon'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-foreground/70 hover:text-foreground'
+                }`}
+              >
+                <BookOpen className="w-3 h-3" /> Canon
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={myNotesMode === 'series'}
+                onClick={() => handleSwitchMyNotesMode('series')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
+                  myNotesMode === 'series'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-foreground/70 hover:text-foreground'
+                }`}
+              >
+                <Layers className="w-3 h-3" /> Series
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={myNotesMode === 'timeline'}
+                onClick={() => handleSwitchMyNotesMode('timeline')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
+                  myNotesMode === 'timeline'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-foreground/70 hover:text-foreground'
+                }`}
+              >
+                <Clock className="w-3 h-3" /> Timeline
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={myNotesMode === 'explore'}
+                onClick={() => handleSwitchMyNotesMode('explore')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
+                  myNotesMode === 'explore'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-foreground/70 hover:text-foreground'
+                }`}
+              >
+                <Compass className="w-3 h-3" /> Explore
+              </button>
+            </div>
+          )}
+
+          {/* Plan Path Overlay toggle (works in Canon, Timeline, and Explore) */}
+          {!activeDataset && (myNotesMode === 'canon' || myNotesMode === 'timeline' || myNotesMode === 'explore') && (
+            <button
+              type="button"
+              onClick={() => setPlanOverlay((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
+                planOverlay
+                  ? 'bg-teal-600 text-white border-teal-600'
+                  : 'bg-card text-foreground border-border hover:bg-muted'
+              }`}
+            >
+              <CalendarCheck className="w-3.5 h-3.5" /> Plan Path
+            </button>
+          )}
+
           {/* Search Box */}
           <div className="relative flex-1 min-w-[130px] md:flex-none">
             <div className="flex items-center bg-card border border-border rounded-xl px-2.5 py-1.5">
@@ -721,13 +930,12 @@ export function GraphView({
                     setSearchIndex((i) => (i - 1 + searchResults.length) % searchResults.length);
                   } else if (e.key === 'Enter' && searchResults[searchIndex]) {
                     e.preventDefault();
-                    flyToNode(searchResults[searchIndex]);
-                    setIsSearchOpen(false);
+                    handleSelectSearchResult(searchResults[searchIndex]);
                   }
                 }}
-                placeholder="Find node..."
+                placeholder={activeDataset ? 'Find in graph...' : 'Find note, book, series...'}
                 aria-label="Search graph nodes"
-                className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-full md:w-40"
+                className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none w-full md:w-44"
               />
               {searchQuery && (
                 <button
@@ -750,10 +958,7 @@ export function GraphView({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      flyToNode(item);
-                      setIsSearchOpen(false);
-                    }}
+                    onClick={() => handleSelectSearchResult(item)}
                     className={`w-full text-left px-3 py-2 text-xs flex items-center gap-2 transition-colors ${
                       idx === searchIndex ? 'bg-primary/10 text-primary' : 'hover:bg-muted text-foreground'
                     }`}
@@ -774,76 +979,22 @@ export function GraphView({
             )}
           </div>
 
-          {/* My Notes Layout + Plan Overlay + Filters */}
-          {!activeDataset && (
+          {/* Curated Dataset Controls */}
+          {activeDataset && (
             <>
-              <div className="flex items-center bg-muted/60 border border-border rounded-xl p-0.5 shrink-0">
+              {activeDataset.id !== 'timeline-eras' && (
                 <button
                   type="button"
-                  onClick={() => setNotesLayout('force')}
-                  className={`px-2 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                    notesLayout === 'force'
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-foreground/70 hover:text-foreground'
-                  }`}
-                >
-                  Force
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotesLayout('canon')}
-                  className={`px-2 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 ${
-                    notesLayout === 'canon'
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-foreground/70 hover:text-foreground'
-                  }`}
-                >
-                  <BookOpen className="w-3 h-3" /> Canon
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setPlanOverlay((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
-                  planOverlay
-                    ? 'bg-teal-600 text-white border-teal-600'
-                    : 'bg-card text-foreground border-border hover:bg-muted'
-                }`}
-              >
-                <CalendarCheck className="w-3.5 h-3.5" /> Plan Path
-              </button>
-
-              {notesLayout === 'force' && (
-                <button
-                  type="button"
-                  onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border transition-all text-xs font-semibold shrink-0 ${
-                    isFilterPanelOpen
+                  onClick={() => setCuratedFreeForce((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors shrink-0 ${
+                    curatedFreeForce
                       ? 'bg-primary text-primary-foreground border-primary'
                       : 'bg-card text-foreground border-border hover:bg-muted'
                   }`}
                 >
-                  <Filter className="w-3.5 h-3.5" /> Filters
+                  {curatedFreeForce ? 'Pinned' : 'Free Force'}
                 </button>
               )}
-            </>
-          )}
-
-          {/* Curated Dataset Controls */}
-          {activeDataset && (
-            <>
-              <button
-                type="button"
-                onClick={() => setCuratedFreeForce((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors shrink-0 ${
-                  curatedFreeForce
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-card text-foreground border-border hover:bg-muted'
-                }`}
-              >
-                {curatedFreeForce ? 'Pinned' : 'Free Force'}
-              </button>
               <button
                 type="button"
                 onClick={() => setIsAboutOpen((v) => !v)}
@@ -858,35 +1009,39 @@ export function GraphView({
             </>
           )}
 
-          {/* Camera Controls */}
+          {/* Camera Controls (shown on canvas views + Fullscreen always on desktop) */}
           <div className="flex items-center bg-card border border-border rounded-xl p-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleZoomBy(1.3)}
-              title="Zoom in (+)"
-              aria-label="Zoom in"
-              className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleZoomBy(1 / 1.3)}
-              title="Zoom out (-)"
-              aria-label="Zoom out"
-              className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleFitView}
-              title="Fit to screen"
-              aria-label="Fit to screen"
-              className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-            </button>
+            {usesCanvas && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleZoomBy(1.3)}
+                  title="Zoom in (+)"
+                  aria-label="Zoom in"
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleZoomBy(1 / 1.3)}
+                  title="Zoom out (-)"
+                  aria-label="Zoom out"
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFitView}
+                  title="Fit to screen"
+                  aria-label="Fit to screen"
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-muted"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleToggleFullscreen}
@@ -900,23 +1055,22 @@ export function GraphView({
         </div>
       </div>
 
-      {/* Canvas Container (exact remaining viewport below toolbar; zero overlap with toolbar!) */}
+      {/* Main Content Container below toolbar */}
       <div
         ref={canvasWrapRef}
         onWheel={() => {
-          userZoomedRef.current = true;
+          if (usesCanvas) userZoomedRef.current = true;
         }}
         onPointerDown={(e) => {
-          // Only mark manual pan/zoom when interacting with the canvas itself
-          if ((e.target as HTMLElement).tagName === 'CANVAS') {
+          if (usesCanvas && (e.target as HTMLElement).tagName === 'CANVAS') {
             userZoomedRef.current = true;
           }
         }}
-        className="relative flex-1 min-h-0 w-full overflow-hidden"
+        className="relative flex-1 min-h-0 w-full overflow-hidden flex flex-col"
       >
-        {/* Collapsible Legend Overlay (default-closed on mobile, default-open on desktop >= 1024px) */}
+        {/* Unified Consistent Color Legend Overlay */}
         {isLegendOpen && (
-          <div className="absolute top-3 left-3 z-10 bg-card/95 backdrop-blur-sm p-3.5 rounded-xl border border-border shadow-md w-52 space-y-2">
+          <div className="absolute top-3 left-3 z-20 bg-card/95 backdrop-blur-sm p-3.5 rounded-xl border border-border shadow-md w-56 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-foreground leading-tight">
                 {activeDataset ? activeDataset.title : 'Graph Explorer'}
@@ -930,89 +1084,73 @@ export function GraphView({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+
             {activeDataset?.id === 'kings-israel-judah' ? (
               <div className="flex flex-col gap-1 text-xs font-medium">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500" /> Good reign
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictGood }} /> Good reign
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-amber-500" /> Mixed reign
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictMixed }} /> Mixed reign
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-red-500" /> Evil reign
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictEvil }} /> Evil reign
                 </div>
               </div>
             ) : activeDataset?.id === 'genealogy-jesus' ? (
               <div className="flex flex-col gap-1 text-xs font-medium">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#f97316' }} /> Lineage
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.note }} /> Lineage
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#ec4899' }} /> Four Named Women
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.namedWoman }} /> Four Named Women
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#f59e0b' }} /> Jesus (Messiah)
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.messiah }} /> Jesus (Messiah)
                 </div>
               </div>
-            ) : activeDataset ? (
-              <div className="flex flex-col gap-1 text-xs font-medium">
-                {Object.entries(activeDataset.nodeTypes).map(([key, cfg]) => (
-                  <div key={key} className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: cfg.color }} />{' '}
-                    {cfg.label}
-                  </div>
-                ))}
-              </div>
-            ) : notesLayout === 'canon' ? (
+            ) : activeDataset?.id === 'timeline-eras' ? (
               <div className="flex flex-col gap-1 text-xs font-medium">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500" /> 100% Covered
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.era }} /> Historical Era Span
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-blue-500" /> 50–99% Covered
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.planNote }} /> You Are Here (Plan Day {currentPlanEra.day})
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-yellow-500" /> 1–49% Covered
+                  <span className="w-2.5 h-2.5 rotate-45 bg-foreground inline-block" /> Key Event Marker
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-slate-400" /> Unread Book
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#f97316' }} /> Sermon Note
-                </div>
-                {planOverlay && (
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#0d9488' }} /> Plan Reflection
-                  </div>
-                )}
               </div>
             ) : (
+              /* Consistent My Notes Legend — same colors across Canon, Series, Timeline, and Explore */
               <div className="flex flex-col gap-1 text-xs font-medium">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#f97316' }} /> Notes
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.note }} /> Sermon Note / Count
                 </div>
-                {planOverlay && (
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.planNote }} /> Plan Reflection / Path
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.series }} /> Series
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.preacher }} /> Preacher
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: GRAPH_COLORS.tag }} /> Tag
+                </div>
+                <div className="pt-1.5 mt-1 border-t border-border/70 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Canon Coverage
+                  </p>
                   <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#0d9488' }} /> Plan Reflections
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookFull }} /> 100%
+                    <span className="w-2.5 h-2.5 rounded-full ml-1" style={{ backgroundColor: GRAPH_COLORS.bookMid }} /> 50–99%
+                    <span className="w-2.5 h-2.5 rounded-full ml-1" style={{ backgroundColor: GRAPH_COLORS.bookLow }} /> 1–49%
                   </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#3b82f6' }} /> Preachers
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#a855f7' }} /> Series
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#22c55e' }} /> Tags
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: '#eab308' }} /> Verses
                 </div>
               </div>
             )}
-            <p className="text-[10px] text-muted-foreground italic">
-              Tap a node for details · Double-click a note to isolate · Esc clears.
-            </p>
           </div>
         )}
 
@@ -1062,244 +1200,162 @@ export function GraphView({
           </div>
         )}
 
-        {/* Filter Panel (My Notes Force Mode) */}
-        {!activeDataset && notesLayout === 'force' && (
-          <div
-            className={`absolute top-3 right-3 z-20 bg-card/95 backdrop-blur-sm p-4 rounded-xl border border-border shadow-lg max-h-[75%] overflow-y-auto w-64 max-w-[calc(100%-1.5rem)] flex flex-col gap-4 transition-all origin-top-right ${
-              isFilterPanelOpen ? 'scale-100 opacity-100' : 'scale-95 opacity-0 pointer-events-none'
-            }`}
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm text-foreground">Visibility</h3>
-              {isolatedNoteId && (
-                <button
-                  type="button"
-                  onClick={() => setIsolatedNoteId(null)}
-                  className="text-[10px] bg-secondary text-secondary-foreground px-2 py-1 rounded hover:opacity-80"
-                >
-                  Clear Focus
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2 border-b border-border pb-4">
-              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="rounded"
-                  checked={showVerses}
-                  onChange={(e) => setShowVerses(e.target.checked)}
-                />{' '}
-                Show Verses
-              </label>
-              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="rounded"
-                  checked={showTags}
-                  onChange={(e) => setShowTags(e.target.checked)}
-                />{' '}
-                Show Tags
-              </label>
-              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="rounded"
-                  checked={showPreachers}
-                  onChange={(e) => setShowPreachers(e.target.checked)}
-                />{' '}
-                Show Preachers
-              </label>
-              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="rounded"
-                  checked={showSeries}
-                  onChange={(e) => setShowSeries(e.target.checked)}
-                />{' '}
-                Show Series
-              </label>
-            </div>
-
-            {allTags.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Filter by Tag
-                </h4>
-                <div className="flex flex-wrap gap-1">
-                  {allTags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        const newSet = new Set(selectedTags);
-                        if (newSet.has(tag)) newSet.delete(tag);
-                        else newSet.add(tag);
-                        setSelectedTags(newSet);
-                      }}
-                      className={`text-[10px] px-2 py-1 rounded-full transition-colors font-medium border ${
-                        selectedTags.has(tag)
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-transparent text-muted-foreground border-border hover:bg-muted'
-                      }`}
-                    >
-                      #{tag}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {allPreachers.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Filter by Preacher
-                </h4>
-                <div className="flex flex-wrap gap-1">
-                  {allPreachers.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => {
-                        const newSet = new Set(selectedPreachers);
-                        if (newSet.has(p)) newSet.delete(p);
-                        else newSet.add(p);
-                        setSelectedPreachers(newSet);
-                      }}
-                      className={`text-[10px] px-2 py-1 rounded-full transition-colors font-medium border ${
-                        selectedPreachers.has(p)
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-transparent text-muted-foreground border-border hover:bg-muted'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {allBooks.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Filter by Book
-                </h4>
-                <div className="flex flex-wrap gap-1">
-                  {allBooks.map((b) => (
-                    <button
-                      key={b}
-                      type="button"
-                      onClick={() => {
-                        const newSet = new Set(selectedBooks);
-                        if (newSet.has(b)) newSet.delete(b);
-                        else newSet.add(b);
-                        setSelectedBooks(newSet);
-                      }}
-                      className={`text-[10px] px-2 py-1 rounded-full transition-colors font-medium border ${
-                        selectedBooks.has(b)
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-transparent text-muted-foreground border-border hover:bg-muted'
-                      }`}
-                    >
-                      {b}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Hover Tooltip Banner */}
-        {hoveredNode && !selectedNode && (
-          <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-card/95 backdrop-blur-sm border border-border px-4 py-2 rounded-xl shadow-lg max-w-sm text-center">
-            <p className="text-xs font-bold text-foreground">{hoveredNode.name}</p>
-            {hoveredNode.subtitle && (
-              <p className="text-[11px] text-muted-foreground">{hoveredNode.subtitle}</p>
-            )}
-            {hoveredNode.note && hoveredNode.note.verses.length > 0 && (
-              <p className="text-[10px] text-primary mt-0.5 truncate">
-                {hoveredNode.note.verses.join(' · ')}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Isolation Banner */}
-        {isolatedNoteId && (
-          <div className="absolute bottom-4 left-3 z-20 bg-primary/95 backdrop-blur-sm text-primary-foreground px-4 py-2 rounded-full shadow-lg flex items-center gap-3">
-            <span className="text-xs font-semibold line-clamp-1 max-w-[180px]">
-              Isolated: {notes.find((n) => n.docId === isolatedNoteId)?.title}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsolatedNoteId(null)}
-              title="Clear Focus"
-              className="text-xs bg-primary-foreground/20 hover:bg-primary-foreground/30 px-2 py-0.5 rounded-full font-bold"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-
-        {/* Side Detail Panel (positioned cleanly inside canvas container below toolbar) */}
-        {selectedNode && (
-          <GraphDetailPanel
-            key={selectedNode.id}
-            node={selectedNode}
-            activeDataset={activeDataset}
-            userNotes={privateNotes}
-            publicNotes={publicNotes}
-            connectedNotes={selectedHubNotes}
-            onClose={() => setSelectedNodeId(null)}
-            onOpenNote={onNodeClick}
-            onIsolateNote={
-              !activeDataset && notesLayout === 'force'
-                ? (id) => setIsolatedNoteId((cur) => (cur === id ? null : id))
-                : undefined
-            }
-            onNavigateDataset={(dsId, nodeId) => handleSwitchDataset(dsId, nodeId)}
+        {/* PART A: Curated Timeline of Redemptive History Spine */}
+        {activeDataset?.id === 'timeline-eras' && (
+          <TimelineSpineView
+            dataset={activeDataset}
+            selectedNodeId={selectedNodeId}
+            currentPlanEraId={currentPlanEra.eraId}
+            currentPlanDay={currentPlanEra.day}
+            searchQuery={searchQuery}
+            onSelectEra={handleSelectTimelineEra}
           />
         )}
 
-        {isClient && dimensions.width > 0 && dimensions.height > 0 && (
-          <ForceGraph2D
-            ref={fgRef}
-            width={dimensions.width}
-            height={dimensions.height}
-            graphData={graphData}
-            nodeLabel={() => ''}
-            nodeCanvasObject={drawNode}
-            onRenderFramePre={drawCanvasBackground}
-            nodeColor="color"
-            linkColor={getLinkColor}
-            linkWidth={(rawLink: any) => {
-              const link = rawLink as GraphLink;
-              if (link.isPlanPath) return 2.2;
-              const s = typeof link.source === 'string' ? link.source : (link.source as unknown as GraphNode)?.id;
-              const t = typeof link.target === 'string' ? link.target : (link.target as unknown as GraphNode)?.id;
-              if (activeHighlightId && (s === activeHighlightId || t === activeHighlightId)) return 2;
-              return 1;
+        {/* PART B Mode 1: My Notes -> Canon (Default) */}
+        {!activeDataset && myNotesMode === 'canon' && (
+          <NotesCanonView
+            notes={notes}
+            plan={plan}
+            completedDays={completedDays}
+            planOverlay={planOverlay}
+            selectedBookId={selectedNodeId}
+            searchQuery={searchQuery}
+            onSelectBook={handleSelectCanonBook}
+          />
+        )}
+
+        {/* PART B Mode 2: My Notes -> Series */}
+        {!activeDataset && myNotesMode === 'series' && (
+          <NotesSeriesView
+            notes={notes}
+            selectedSeriesId={selectedNodeId}
+            selectedPreacher={selectedPreacher}
+            onSelectPreacher={setSelectedPreacher}
+            searchQuery={searchQuery}
+            onSelectSeries={handleSelectSeriesCluster}
+          />
+        )}
+
+        {/* PART B Mode 3: My Notes -> Timeline */}
+        {!activeDataset && myNotesMode === 'timeline' && (
+          <NotesTimelineView
+            notes={notes}
+            planOverlay={planOverlay}
+            selectedNoteId={selectedNodeId}
+            selectedPreacher={selectedPreacher}
+            onSelectPreacher={setSelectedPreacher}
+            searchQuery={searchQuery}
+            onSelectNote={handleSelectTimelineNote}
+          />
+        )}
+
+        {/* PART B Mode 4 (Explore Ego Graph) & Curated Canvas Datasets (Genealogy, Kings) */}
+        {usesCanvas && (
+          <>
+            {/* Ego Graph Controls HUD */}
+            {!activeDataset && myNotesMode === 'explore' && (
+              <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-2 bg-card/95 backdrop-blur-sm border border-border rounded-xl px-3 py-2 shadow-lg">
+                <div className="text-xs">
+                  <span className="text-muted-foreground">Ego graph: </span>
+                  <strong className="text-foreground">{egoRootNode?.name || 'None'}</strong>
+                  <span className="text-muted-foreground"> · {egoHopDepth} {egoHopDepth === 1 ? 'hop' : 'hops'}</span>
+                </div>
+                {egoResult && egoResult.totalAvailableNeighbors > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEgoHopDepth((h) => Math.min(3, h + 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Expand (+1 hop)
+                  </button>
+                )}
+                {egoHopDepth > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setEgoHopDepth(1)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Hover Tooltip Banner */}
+            {hoveredNode && !selectedPanelNode && (
+              <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-card/95 backdrop-blur-sm border border-border px-4 py-2 rounded-xl shadow-lg max-w-sm text-center">
+                <p className="text-xs font-bold text-foreground">{hoveredNode.name}</p>
+                {hoveredNode.subtitle && (
+                  <p className="text-[11px] text-muted-foreground">{hoveredNode.subtitle}</p>
+                )}
+                {hoveredNode.note && hoveredNode.note.verses.length > 0 && (
+                  <p className="text-[10px] text-primary mt-0.5 truncate">
+                    {hoveredNode.note.verses.join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {isClient && dimensions.width > 0 && dimensions.height > 0 && (
+              <ForceGraph2D
+                ref={fgRef}
+                width={dimensions.width}
+                height={dimensions.height}
+                graphData={canvasGraphData}
+                nodeLabel={() => ''}
+                nodeCanvasObject={drawNode}
+                onRenderFramePre={drawCanvasBackground}
+                nodeColor="color"
+                linkColor={getLinkColor}
+                linkWidth={(rawLink: any) => {
+                  const link = rawLink as GraphLink;
+                  if (link.isPlanPath) return 2.2;
+                  const s = typeof link.source === 'string' ? link.source : (link.source as unknown as GraphNode)?.id;
+                  const t = typeof link.target === 'string' ? link.target : (link.target as unknown as GraphNode)?.id;
+                  if (activeHighlightId && (s === activeHighlightId || t === activeHighlightId)) return 2;
+                  return 1;
+                }}
+                linkDirectionalArrowLength={activeDataset ? 4 : 0}
+                linkDirectionalArrowRelPos={0.9}
+                onNodeClick={handleCanvasNodeClick}
+                onNodeHover={(node: any) => setHoveredNode((node as GraphNode) || null)}
+                onBackgroundClick={() => {
+                  setSelectedPanelNode(null);
+                  setSelectedPanelNotes([]);
+                  setIsSearchOpen(false);
+                }}
+                onZoom={() => {
+                  if (Date.now() > programmaticUntilRef.current) {
+                    userZoomedRef.current = true;
+                  }
+                }}
+                onEngineStop={handleEngineStop}
+                nodeRelSize={4}
+                d3VelocityDecay={0.22}
+                d3AlphaDecay={0.04}
+                cooldownTicks={canvasGraph.isDeterministic ? 1 : 90}
+              />
+            )}
+          </>
+        )}
+
+        {/* Side Detail Panel (shared across ALL views and datasets) */}
+        {selectedPanelNode && (
+          <GraphDetailPanel
+            key={selectedPanelNode.id}
+            node={selectedPanelNode}
+            activeDataset={activeDataset}
+            userNotes={privateNotes}
+            publicNotes={publicNotes}
+            connectedNotes={selectedPanelNotes}
+            onClose={() => {
+              setSelectedPanelNode(null);
+              setSelectedPanelNotes([]);
             }}
-            linkDirectionalArrowLength={activeDataset ? 4 : 0}
-            linkDirectionalArrowRelPos={0.9}
-            onNodeClick={handleNodeClick}
-            onNodeHover={(node: any) => setHoveredNode((node as GraphNode) || null)}
-            onBackgroundClick={() => {
-              setSelectedNodeId(null);
-              setIsSearchOpen(false);
-            }}
-            onZoom={() => {
-              // Ignore zoom events triggered by our own programmatic fit/fly animations
-              if (Date.now() > programmaticUntilRef.current) {
-                userZoomedRef.current = true;
-              }
-            }}
-            onEngineStop={handleEngineStop}
-            nodeRelSize={4}
-            d3VelocityDecay={0.18}
-            d3AlphaDecay={0.025}
-            cooldownTicks={builtGraph.isDeterministic ? 1 : 120}
+            onOpenNote={onNodeClick}
+            onExploreConnections={!activeDataset ? handleExploreConnections : undefined}
+            onNavigateDataset={(dsId, nodeId) => handleSwitchDataset(dsId, nodeId)}
           />
         )}
       </div>

@@ -2,10 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { getCuratedDataset } from '../../lib/datasets';
 import { getReadingPlan } from '../../lib/readingPlan';
 import {
+  TIMELINE_ERA_SPANS,
   buildCanonLayoutGraph,
   buildCuratedDatasetGraph,
+  buildEgoGraph,
+  getCurrentPlanEraId,
   parseReignStartYearBC,
+  timelineYearToPercent,
 } from './graphLayouts';
+import type { Note } from '../../lib/types';
 
 describe('graphLayouts geometry and responsive framing', () => {
   it('parses BC start years from reign date strings', () => {
@@ -94,5 +99,74 @@ describe('graphLayouts geometry and responsive framing', () => {
         }
       }
     }
+  });
+
+  it('maps compressed redemptive-history years monotonically with visible span widths for both Patriarchs and Exile', () => {
+    const years = [-4000, -2100, -1800, -1446, -1050, -930, -722, -586, -539, -432, -5, 1, 30, 70, 100];
+    const pcts = years.map(timelineYearToPercent);
+    for (let i = 1; i < pcts.length; i++) {
+      expect(pcts[i]).toBeGreaterThan(pcts[i - 1]);
+    }
+    const patriarchsWidth =
+      timelineYearToPercent(TIMELINE_ERA_SPANS.patriarchs.endYear) -
+      timelineYearToPercent(TIMELINE_ERA_SPANS.patriarchs.startYear);
+    const exileWidth =
+      timelineYearToPercent(TIMELINE_ERA_SPANS.exile.endYear) -
+      timelineYearToPercent(TIMELINE_ERA_SPANS.exile.startYear);
+    expect(patriarchsWidth).toBeGreaterThanOrEqual(5);
+    expect(exileWidth).toBeGreaterThanOrEqual(5);
+  });
+
+  it('maps Reading Plan dates to the matching redemptive-history era for the You Are Here marker', () => {
+    const plan = getReadingPlan('two-year-volume-1');
+    expect(getCurrentPlanEraId(plan, '2027-01-01', '2027-01-01')).toEqual({ eraId: 'creation', day: 1 });
+    expect(getCurrentPlanEraId(plan, '2027-01-01', '2027-01-29')).toEqual({ eraId: 'patriarchs', day: 29 });
+    expect(getCurrentPlanEraId(plan, '2027-01-01', '2027-04-01')).toEqual({ eraId: 'exodus', day: 91 });
+  });
+
+  it('builds a deterministic pinned 1-hop ego graph with deliberate expansion to 2 hops', () => {
+    const notes: Note[] = [
+      {
+        docId: 'n1',
+        userId: 'u1',
+        title: 'Isaiah 53',
+        preacher: 'Pastor Bob',
+        sermonDate: new Date(2026, 0, 1),
+        verses: ['Isaiah 53:5'],
+        tags: ['cross'],
+        seriesTitle: 'Isaiah',
+        content: '',
+        isPublic: false,
+        heartCount: 0,
+        imageUrls: [],
+        updatedAt: new Date(2026, 0, 1),
+      },
+      {
+        docId: 'n2',
+        userId: 'u1',
+        title: 'Romans 5',
+        preacher: 'Pastor Bob',
+        sermonDate: new Date(2026, 0, 8),
+        verses: ['Romans 5:8'],
+        tags: ['grace'],
+        seriesTitle: 'Romans',
+        content: '',
+        isPublic: false,
+        heartCount: 0,
+        imageUrls: [],
+        updatedAt: new Date(2026, 0, 8),
+      },
+    ];
+
+    const hop1 = buildEgoGraph(notes, 'verse_Isaiah', 1, false);
+    expect(hop1.resolvedRootId).toBe('verse_Isaiah');
+    expect(hop1.graph.isDeterministic).toBe(true);
+    // Isaiah + Isaiah 53 note = 2 nodes at 1 hop
+    expect(hop1.graph.nodes.map((n) => n.id).sort()).toEqual(['note_n1', 'verse_Isaiah']);
+    expect(hop1.totalAvailableNeighbors).toBeGreaterThan(0);
+
+    // Expanding to 2 hops pulls in Pastor Bob, #cross, Isaiah series
+    const hop2 = buildEgoGraph(notes, 'verse_Isaiah', 2, false);
+    expect(hop2.graph.nodes.length).toBeGreaterThan(hop1.graph.nodes.length);
   });
 });

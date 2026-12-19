@@ -47,32 +47,32 @@ const sampleNotes: Note[] = [
   {
     docId: 'n1',
     userId: 'u1',
-    title: 'Faith & Works',
+    title: 'Suffering Servant',
     preacher: 'Pastor Bob',
-    sermonDate: new Date(2026, 2, 1),
-    verses: ['1 John 1:9', 'James 2:17'],
-    tags: ['Faith', 'Grace'],
-    seriesTitle: 'Foundations',
-    content: '<p>Faith without works is dead</p>',
+    sermonDate: new Date(2025, 4, 10),
+    verses: ['Isaiah 53:1-12'],
+    tags: ['gospel', 'isaiah'],
+    seriesTitle: 'Isaiah Study',
+    content: '<p>Pierced for our transgressions</p>',
     isPublic: true,
     heartCount: 0,
     imageUrls: [],
-    updatedAt: new Date(2026, 2, 1),
+    updatedAt: new Date(2025, 4, 10),
   },
   {
     docId: 'n2',
     userId: 'u1',
-    title: 'Living Hope',
-    preacher: 'Pastor Alice',
-    sermonDate: new Date(2026, 2, 8),
-    verses: ['1 Peter 1:3', 'Matthew 1:1'],
-    tags: ['Hope'],
-    seriesTitle: 'Foundations',
-    content: '<p>Born again to a living hope</p>',
+    title: 'Holy Holy Holy',
+    preacher: 'Pastor Bob',
+    sermonDate: new Date(2025, 3, 20),
+    verses: ['Isaiah 6:1-8'],
+    tags: ['holiness', 'isaiah'],
+    seriesTitle: 'Isaiah Study',
+    content: '<p>I saw the Lord sitting upon a throne</p>',
     isPublic: true,
     heartCount: 0,
     imageUrls: [],
-    updatedAt: new Date(2026, 2, 8),
+    updatedAt: new Date(2025, 3, 20),
   },
   {
     docId: 'n3',
@@ -81,7 +81,7 @@ const sampleNotes: Note[] = [
     preacher: '',
     sermonDate: new Date(2027, 0, 1),
     verses: ['Genesis 1', 'Matthew 1'],
-    tags: ['reading-plan', 'day-001'],
+    tags: ['reading-plan', 'day-001', 'genesis', 'matthew'],
     seriesTitle: 'Two-Year Reading Plan',
     content: '<p>In the beginning</p>',
     isPublic: false,
@@ -94,19 +94,17 @@ const sampleNotes: Note[] = [
   {
     docId: 'n4',
     userId: 'u1',
-    title: 'Day 2 — Genesis 2 · Matthew 2',
-    preacher: '',
-    sermonDate: new Date(2027, 0, 2),
-    verses: ['Genesis 2', 'Matthew 2'],
-    tags: ['reading-plan', 'day-002'],
-    seriesTitle: 'Two-Year Reading Plan',
-    content: '<p>Creation complete</p>',
-    isPublic: false,
+    title: 'Living Hope',
+    preacher: 'Pastor Alice',
+    sermonDate: new Date(2026, 2, 8),
+    verses: ['1 Peter 1:3', 'Matthew 1:1'],
+    tags: ['hope'],
+    seriesTitle: 'Foundations',
+    content: '<p>Born again to a living hope</p>',
+    isPublic: true,
     heartCount: 0,
     imageUrls: [],
-    updatedAt: new Date(2027, 0, 2),
-    planId: 'two-year-volume-1',
-    planDay: 2,
+    updatedAt: new Date(2026, 2, 8),
   },
 ];
 
@@ -122,7 +120,7 @@ const renderGraph = (props: React.ComponentProps<typeof GraphView> = {}) =>
     </ThemeProvider>,
   );
 
-describe('GraphView', () => {
+describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
   beforeEach(() => {
     fgCapture.props = null;
     fgCapture.zoomToFit.mockClear();
@@ -130,7 +128,7 @@ describe('GraphView', () => {
     fgCapture.zoom.mockClear();
     fetchBibleTextMock.mockResolvedValue('<p>In the beginning</p>');
     useNotesMock.mockReturnValue({ notes: sampleNotes, loading: false });
-    usePublicNotesMock.mockReturnValue({ publicNotes: sampleNotes.slice(0, 2), loading: false });
+    usePublicNotesMock.mockReturnValue({ publicNotes: sampleNotes.filter((n) => n.isPublic), loading: false });
     usePlanProgressMock.mockReturnValue({
       progress: null,
       startDate: '2027-01-01',
@@ -145,113 +143,126 @@ describe('GraphView', () => {
     expect(container.querySelector('.animate-spin')).toBeInTheDocument();
   });
 
-  it('builds graph nodes for private notes, respects publicMode, and toggles Plan Path overlay', async () => {
-    const user = userEvent.setup();
-    const { rerender } = renderGraph();
-    const data = fgCapture.props!.graphData as GraphData;
-
-    expect(data.nodes.filter((n) => n.group === 'note')).toHaveLength(4);
-    expect(data.nodes.filter((n) => n.group === 'preacher')).toHaveLength(2);
-
-    // Enable Plan Path overlay -> plan notes become plan-note with sequential day link
-    await user.click(screen.getByRole('button', { name: /Plan Path/i }));
-    const overlayData = fgCapture.props!.graphData as GraphData;
-    expect(overlayData.nodes.filter((n) => n.group === 'plan-note')).toHaveLength(2);
-    expect(overlayData.links.some((l) => l.isPlanPath)).toBe(true);
-
-    rerender(
-      <ThemeProvider defaultTheme="light">
-        <GraphView publicMode />
-      </ThemeProvider>,
-    );
-    const pubData = fgCapture.props!.graphData as GraphData;
-    expect(pubData.nodes.filter((n) => n.group === 'note')).toHaveLength(2);
-  });
-
-  it('switches to Canon layout with all 66 canonical books', async () => {
-    const user = userEvent.setup();
-    renderGraph();
-
-    await user.click(screen.getByRole('button', { name: /Canon/i }));
-    const canonData = fgCapture.props!.graphData as GraphData;
-    expect(canonData.nodes.filter((n) => n.group === 'verse')).toHaveLength(66);
-    expect(canonData.nodes.filter((n) => n.group === 'note').length).toBeGreaterThanOrEqual(4);
-  });
-
-  it('opens side Detail Panel on single click, opens Note, isolates via button, and clears on Esc', async () => {
+  it('opens My Notes to calm Canon grid by default (no force hairball), lists Isaiah notes in panel on click, and opens note', async () => {
     const user = userEvent.setup();
     const onNodeClick = vi.fn();
     renderGraph({ onNodeClick });
 
-    const data = fgCapture.props!.graphData as GraphData;
-    const noteNode = data.nodes.find((n) => n.internalId === 'n1')!;
-    const handleClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
+    expect(screen.getByTestId('notes-canon-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('force-graph-mock')).not.toBeInTheDocument();
+    // Individual note titles are NOT piled on the Canon canvas
+    expect(screen.queryByText('Suffering Servant')).not.toBeInTheDocument();
 
-    act(() => handleClick(noteNode));
+    // Tap Isaiah tile -> Detail Panel lists both Isaiah notes
+    await user.click(screen.getByTitle(/^Isaiah: 2 notes/i));
     expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
-    expect(screen.getByText('Faith & Works')).toBeInTheDocument();
+    expect(screen.getByText('Suffering Servant')).toBeInTheDocument();
+    expect(screen.getByText('Holy Holy Holy')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Open Note' }));
+    // Clicking note in panel calls onNodeClick
+    await user.click(screen.getByText('Suffering Servant'));
     expect(onNodeClick).toHaveBeenCalledWith('n1');
-
-    // Isolate Connections filters graph to connected notes (n1 + n2 share Foundations series)
-    await user.click(screen.getByRole('button', { name: 'Isolate Connections' }));
-    const isolated = fgCapture.props!.graphData as GraphData;
-    expect(isolated.nodes.filter((n) => n.group === 'note').map((n) => n.internalId)).toEqual(['n1', 'n2']);
-
-    // Esc clears selection and isolation
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('complementary', { name: /Node details/i })).not.toBeInTheDocument();
-    const restored = fgCapture.props!.graphData as GraphData;
-    expect(restored.nodes.filter((n) => n.group === 'note')).toHaveLength(4);
   });
 
-  it('switches to Curated Datasets (Genealogy, Timeline, Kings), shows linked notes, provenance, and cross-links', async () => {
+  it('switches to Series cluster cards with preacher filter and opens chronological notes in panel', async () => {
     const user = userEvent.setup();
     renderGraph();
 
-    // Switch to Kings of Israel & Judah
-    await user.click(screen.getByRole('button', { name: /Kings/i }));
+    await user.click(screen.getByRole('tab', { name: /Series/i }));
+    expect(screen.getByTestId('notes-series-view')).toBeInTheDocument();
+    expect(screen.getByText('Isaiah Study')).toBeInTheDocument();
+    expect(screen.getByText('Foundations')).toBeInTheDocument();
+
+    // Filter by Pastor Alice -> only Foundations remains
+    await user.click(screen.getByRole('button', { name: 'Pastor Alice' }));
+    expect(screen.queryByText('Isaiah Study')).not.toBeInTheDocument();
+    expect(screen.getByText('Foundations')).toBeInTheDocument();
+
+    // Click Foundations -> panel lists Living Hope
+    await user.click(screen.getByText('Foundations'));
+    expect(screen.getByText('Living Hope')).toBeInTheDocument();
+  });
+
+  it('switches to My Notes Timeline with year gridlines, series lanes, Plan Path overlay, and detail panel', async () => {
+    const user = userEvent.setup();
+    renderGraph();
+
+    await user.click(screen.getByRole('tab', { name: /Timeline/i }));
+    expect(screen.getByTestId('notes-timeline-view')).toBeInTheDocument();
+    expect(screen.getByText('Isaiah Study')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Plan Path/i }));
+    // Click a note dot -> opens detail panel
+    await user.click(screen.getByRole('button', { name: /Suffering Servant/i }));
+    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
+  });
+
+  it('opens Explore ego graph from Detail Panel ("Explore Connections") and expands hops deliberately', async () => {
+    const user = userEvent.setup();
+    renderGraph();
+
+    // Select Isaiah in Canon -> click Explore Connections
+    await user.click(screen.getByTitle(/^Isaiah: 2 notes/i));
+    await user.click(screen.getByRole('button', { name: /Explore Connections/i }));
+
+    expect(screen.getByTestId('force-graph-mock')).toBeInTheDocument();
+    const hop1 = fgCapture.props!.graphData as GraphData;
+    // Ego root (Isaiah) + its 2 direct Isaiah notes (1 hop = 3 nodes total, not the whole library!)
+    expect(hop1.nodes).toHaveLength(3);
+
+    // Click Expand (+1 hop) -> reveals Isaiah Study series, Pastor Bob, tags
+    await user.click(screen.getByRole('button', { name: /Expand \(\+1 hop\)/i }));
+    const hop2 = fgCapture.props!.graphData as GraphData;
+    expect(hop2.nodes.length).toBeGreaterThan(3);
+
+    // Esc clears any open panel cleanly
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('complementary', { name: /Node details/i })).not.toBeInTheDocument();
+  });
+
+  it('renders Part A Timeline of Redemptive History spine with date ticks, key events, You Are Here marker, and opens era panel', async () => {
+    const user = userEvent.setup();
+    renderGraph();
+
+    // Switch dataset pill to Timeline (curated dataset)
+    await user.click(screen.getByRole('button', { name: 'Timeline' }));
+    expect(screen.getByTestId('timeline-spine-view')).toBeInTheDocument();
+
+    // Date grid ticks and key events rendered
+    expect(screen.getAllByText('1000 BC').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Division/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/AD 70/i).length).toBeGreaterThan(0);
+
+    // Click Patriarchs era card -> Detail Panel opens with cross-link to Genealogy
+    await user.click(screen.getAllByRole('button', { name: /Patriarchs/i })[0]);
+    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Explore Genealogy of Jesus/i })).toBeInTheDocument();
+  });
+
+  it('renders Kings and Genealogy curated datasets with cross-links and matched notes', async () => {
+    const user = userEvent.setup();
+    renderGraph();
+
+    await user.click(screen.getByRole('button', { name: 'Kings' }));
     const kingsData = fgCapture.props!.graphData as GraphData;
     expect(kingsData.nodes).toHaveLength(43);
 
-    // Open About / Sources provenance popover
     await user.click(screen.getByRole('button', { name: /About/i }));
     expect(screen.getByText(/Sources & Provenance/i)).toBeInTheDocument();
 
-    // Click David in Kings -> Detail Panel shows cross-link to Genealogy of Jesus
     const davidNode = kingsData.nodes.find((n) => n.id === 'david-k')!;
     const handleClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
     act(() => handleClick(davidNode));
 
-    const jumpBtn = screen.getByRole('button', { name: /View David in Genealogy of Jesus/i });
-    await user.click(jumpBtn);
-
-    // Now on Genealogy of Jesus (47 nodes) with David selected!
+    await user.click(screen.getByRole('button', { name: /View David in Genealogy of Jesus/i }));
     const genData = fgCapture.props!.graphData as GraphData;
     expect(genData.nodes).toHaveLength(47);
-    expect(screen.getByRole('heading', { name: 'David' })).toBeInTheDocument();
 
-    // Click Abraham -> shows matched notes overlapping Genesis 12 or Matthew 1
     const abrahamNode = genData.nodes.find((n) => n.id === 'abraham')!;
     const latestClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
     act(() => latestClick(abrahamNode));
     expect(screen.getByText(/My Notes on These Verses/i)).toBeInTheDocument();
     expect(screen.getByText('Living Hope')).toBeInTheDocument();
-  });
-
-  it('searches nodes and fits camera on onEngineStop', async () => {
-    const user = userEvent.setup();
-    renderGraph();
-
-    const searchInput = screen.getByLabelText('Search graph nodes');
-    await user.type(searchInput, 'Faith');
-    await user.click(screen.getByRole('button', { name: /Faith & Works/i }));
-    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
-
-    const onEngineStop = fgCapture.props!.onEngineStop as () => void;
-    act(() => onEngineStop());
-    expect(fgCapture.zoomToFit).toHaveBeenCalled();
   });
 
   it('defaults Legend closed on mobile width (390px) and toggles cleanly', async () => {
