@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TipTapEditor } from './TipTapEditor'
 
@@ -80,5 +80,41 @@ describe('TipTapEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Loaded from Firestore')).toBeInTheDocument()
     })
+  })
+
+  it('docks formatting toolbar sticky above keyboard while focused on mobile (375px) and returns inline on blur', async () => {
+    const origWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
+    try {
+      const onFocusChange = vi.fn()
+      const { container } = render(
+        <TipTapEditor
+          content="<p>Mobile typing</p>"
+          onChange={vi.fn()}
+          onFocusChange={onFocusChange}
+        />,
+      )
+      await screen.findByText('Mobile typing')
+
+      const toolbar = screen.getByTestId('formatting-toolbar')
+      const proseMirror = container.querySelector('.ProseMirror') as HTMLElement
+
+      expect(toolbar).toHaveAttribute('data-sticky-mode', 'inline')
+
+      fireEvent.focus(proseMirror)
+      await waitFor(() => {
+        expect(toolbar).toHaveAttribute('data-sticky-mode', 'keyboard')
+      })
+      expect(toolbar.className).toContain('fixed')
+      expect(onFocusChange).toHaveBeenCalledWith(true)
+
+      fireEvent.blur(proseMirror)
+      await waitFor(() => {
+        expect(toolbar).toHaveAttribute('data-sticky-mode', 'inline')
+      })
+      expect(onFocusChange).toHaveBeenCalledWith(false)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
+    }
   })
 })

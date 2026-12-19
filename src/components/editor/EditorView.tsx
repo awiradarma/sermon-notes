@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
 import { fetchBibleText } from '../../lib/bibleApi';
@@ -22,7 +22,7 @@ import {
   CalendarCheck,
   Globe,
   Lock,
-  Clock,
+  Check,
 } from 'lucide-react';
 
 export interface PlanReflectionPrefill {
@@ -45,6 +45,12 @@ function formatTodayIso(): string {
 function formatSavedTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
+
+function hasVisibleBodyText(html: string): boolean {
+  return html.replace(/<[^>]+>/g, '').trim().length > 0;
+}
+
+const AUTOSAVE_DEBOUNCE_MS = 2500;
 
 export function EditorView({
   existingNoteId,
@@ -78,9 +84,21 @@ export function EditorView({
 
   // Generate deterministic ID on mount
   const [localNoteId] = useState(() => existingNoteId || generateNoteId());
+  const persistedNoteIdRef = useRef<string | undefined>(existingNoteId);
 
-  // Composer kind for brand-new notes:
-  // Sermon note is ALWAYS default (especially Sunday!), unless explicitly launched from Today's "Write today's reflection"
+  const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsPhoneViewport(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Composer kind for notes:
+  // Sermon note is default, unless explicitly launched from Today's "Write today's reflection"
   const [composerKind, setComposerKind] = useState<'sermon' | 'reflection'>(() =>
     !existingNoteId && planPrefill ? 'reflection' : 'sermon',
   );
@@ -114,12 +132,25 @@ export function EditorView({
 
   // UI state
   const [isSaving, setIsSaving] = useState(false);
+  const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [hasSavedOnce, setHasSavedOnce] = useState(Boolean(existingNoteId));
+  const [hasStartedTyping, setHasStartedTyping] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
+
+  // Default state on phones (<640px):
+  // - Collapsed when opening an existing note OR prefilled Reflection
+  // - Expanded only for brand-new Sermon notes until title/passage filled
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
+    const phone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
+    if (!phone) return false;
+    return Boolean(existingNoteId || planPrefill);
+  });
   const [isHeaderFocused, setIsHeaderFocused] = useState(false);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDirty = useRef(false);
   const isInitialLoad = useRef(true);
   const skipAutoSaveOnUnmount = useRef(false);
@@ -146,6 +177,49 @@ export function EditorView({
     isDirty.current = true;
   }, [title, preacher, sermonDate, seriesTitle, versesText, tags, content, isPublic, loading, fetchedVerses]);
 
+  const buildNotePayload = useCallback(
+    (state: {
+      title: string;
+      preacher: string;
+      sermonDate: string;
+      seriesTitle: string;
+      isPublic: boolean;
+      content: string;
+      verses: string[];
+      tags: string[];
+      fetchedVerses: string | null;
+      bibleVersion: string | null;
+      planId?: string;
+      planDay?: number;
+      authorName?: string;
+    }) => ({
+      title: state.title,
+      ...(state.authorName && state.authorName !== 'Church Member'
+        ? { authorName: state.authorName }
+        : {}),
+      preacher: state.preacher,
+      sermonDate: new Date(
+        Number(state.sermonDate.split('-')[0]),
+        Number(state.sermonDate.split('-')[1]) - 1,
+        Number(state.sermonDate.split('-')[2]),
+        12,
+        0,
+        0,
+      ),
+      seriesTitle: state.seriesTitle,
+      isPublic: state.isPublic,
+      content: state.content,
+      verses: state.verses,
+      scriptureContent: state.fetchedVerses || null,
+      bibleVersion: state.bibleVersion,
+      tags: state.tags,
+      imageUrls: [],
+      ...(state.planId ? { planId: state.planId } : {}),
+      ...(state.planDay != null ? { planDay: state.planDay } : {}),
+    }),
+    [],
+  );
+
   // Refs for auto-save (to avoid stale closures on unmount)
   const lastState = useRef({
     title,
@@ -161,6 +235,7 @@ export function EditorView({
     tags,
     localNoteId,
     fetchedVerses,
+    bibleVersion: currentBibleId || null,
     planId,
     planDay,
     authorName: resolvedAuthorName,
@@ -181,6 +256,7 @@ export function EditorView({
       tags,
       localNoteId,
       fetchedVerses,
+      bibleVersion: currentBibleId || null,
       planId,
       planDay,
       authorName: resolvedAuthorName,
@@ -196,9 +272,66 @@ export function EditorView({
     tags,
     localNoteId,
     fetchedVerses,
+    currentBibleId,
     planId,
     planDay,
     resolvedAuthorName,
+  ]);
+
+  // Debounced live autosave while editing (when note has a title and is dirty)
+  useEffect(() => {
+    if (loading || isSaving) return;
+    if (!isDirty.current || !title.trim()) return;
+
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+    }
+
+    autosaveTimerRef.current = setTimeout(async () => {
+      const snapshot = lastState.current;
+      if (!isDirty.current || !snapshot.title.trim()) return;
+      setIsAutoSaving(true);
+      try {
+        const payload = buildNotePayload(snapshot);
+        if (persistedNoteIdRef.current) {
+          await updateNote(persistedNoteIdRef.current, payload);
+        } else {
+          persistedNoteIdRef.current = snapshot.localNoteId;
+          await addNote(payload, snapshot.localNoteId);
+          onNoteCreated?.(snapshot.localNoteId);
+        }
+        isDirty.current = false;
+        setHasSavedOnce(true);
+        setLastSavedAt(new Date());
+      } catch (err) {
+        console.error('Autosave failed:', err);
+      } finally {
+        setIsAutoSaving(false);
+      }
+    }, AUTOSAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
+  }, [
+    title,
+    preacher,
+    sermonDate,
+    seriesTitle,
+    versesText,
+    tags,
+    content,
+    isPublic,
+    fetchedVerses,
+    loading,
+    isSaving,
+    addNote,
+    updateNote,
+    onNoteCreated,
+    buildNotePayload,
   ]);
 
   // Load known preachers/tags and displayName from user profile
@@ -221,6 +354,8 @@ export function EditorView({
     if (existingNoteId && notes.length > 0) {
       const note = notes.find((n) => n.docId === existingNoteId);
       if (note) {
+        persistedNoteIdRef.current = existingNoteId;
+        setHasSavedOnce(true);
         setTitle(note.title);
         setPreacher(note.preacher);
         setSermonDate(
@@ -237,6 +372,9 @@ export function EditorView({
         setPlanId(note.planId);
         setPlanDay(note.planDay);
         setLastSavedAt(note.updatedAt);
+        if (note.planId) {
+          setComposerKind('reflection');
+        }
 
         // Lock the initial loaded reference so we don't auto-fetch Old notes
         setScriptureRefLoaded(note.verses.join(', '));
@@ -253,7 +391,7 @@ export function EditorView({
     }
   }, [existingNoteId, notes]);
 
-  // Switch between Sermon Note and Daily Reflection for brand-new notes
+  // Switch between Sermon Note and Daily Reflection for new notes
   const activeReflectionPrefill = planPrefill || todayReflectionPrefill;
 
   const handleSelectComposerKind = (kind: 'sermon' | 'reflection') => {
@@ -274,6 +412,10 @@ export function EditorView({
       setPlanId(activeReflectionPrefill.planId);
       setPlanDay(activeReflectionPrefill.planDay);
       setIsPublic(defaultReflectionPublic);
+      // On phones, collapse metadata after Reflection is chosen (all details are prefilled)
+      if (isPhoneViewport) {
+        setIsHeaderCollapsed(true);
+      }
     } else if (kind === 'sermon') {
       setTitle('');
       setPreacher('');
@@ -351,36 +493,20 @@ export function EditorView({
   // Auto-save on unmount
   useEffect(() => {
     return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+      }
       if (skipAutoSaveOnUnmount.current) return;
       const state = lastState.current;
       if (!isDirty.current || !state.title.trim()) return;
 
-      const payload = {
-        title: state.title,
-        authorName: state.authorName,
-        preacher: state.preacher,
-        sermonDate: new Date(
-          Number(state.sermonDate.split('-')[0]),
-          Number(state.sermonDate.split('-')[1]) - 1,
-          Number(state.sermonDate.split('-')[2]),
-          12,
-          0,
-          0,
-        ),
-        seriesTitle: state.seriesTitle,
-        isPublic: state.isPublic,
-        content: state.content,
-        verses: state.verses,
-        scriptureContent: state.fetchedVerses || null,
+      const payload = buildNotePayload({
+        ...state,
         bibleVersion: localStorage.getItem('preferredBibleId') || null,
-        tags: state.tags,
-        imageUrls: [],
-        ...(state.planId ? { planId: state.planId } : {}),
-        ...(state.planDay != null ? { planDay: state.planDay } : {}),
-      };
+      });
 
-      if (existingNoteId) {
-        updateNote(existingNoteId, payload).catch(console.error);
+      if (persistedNoteIdRef.current) {
+        updateNote(persistedNoteIdRef.current, payload).catch(console.error);
       } else {
         addNote(payload, state.localNoteId)
           .then((ref) => {
@@ -389,15 +515,17 @@ export function EditorView({
           .catch(console.error);
       }
     };
-  }, [addNote, updateNote, existingNoteId, onNoteCreated]);
+  }, [addNote, updateNote, onNoteCreated, buildNotePayload]);
 
   const handleDelete = async () => {
-    if (!existingNoteId) return;
+    const targetId = existingNoteId || persistedNoteIdRef.current;
+    if (!targetId) return;
     setIsMenuOpen(false);
     if (window.confirm('Are you sure you want to delete this note?')) {
       skipAutoSaveOnUnmount.current = true;
       isDirty.current = false;
-      await removeNote(existingNoteId);
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      await removeNote(targetId);
       if (onSaved) onSaved();
     }
   };
@@ -406,6 +534,10 @@ export function EditorView({
     if (!title.trim()) {
       alert('Title is required');
       return;
+    }
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
     }
     setIsSaving(true);
     try {
@@ -419,20 +551,11 @@ export function EditorView({
         }
       }
 
-      const noteData = {
+      const noteData = buildNotePayload({
         title,
-        ...(effectiveAuthorName && effectiveAuthorName !== 'Church Member'
-          ? { authorName: effectiveAuthorName }
-          : {}),
+        authorName: effectiveAuthorName,
         preacher,
-        sermonDate: new Date(
-          Number(sermonDate.split('-')[0]),
-          Number(sermonDate.split('-')[1]) - 1,
-          Number(sermonDate.split('-')[2]),
-          12,
-          0,
-          0,
-        ),
+        sermonDate,
         seriesTitle,
         verses: versesText
           .split(',')
@@ -441,21 +564,22 @@ export function EditorView({
         tags,
         content,
         isPublic,
-        scriptureContent: fetchedVerses || null,
+        fetchedVerses,
         bibleVersion: currentBibleId || null,
-        imageUrls: [],
-        ...(planId ? { planId } : {}),
-        ...(planDay != null ? { planDay } : {}),
-      };
+        planId,
+        planDay,
+      });
 
-      const savedId = existingNoteId || localNoteId;
-      if (existingNoteId) {
-        await updateNote(existingNoteId, noteData);
+      const savedId = persistedNoteIdRef.current || localNoteId;
+      if (persistedNoteIdRef.current) {
+        await updateNote(persistedNoteIdRef.current, noteData);
       } else {
+        persistedNoteIdRef.current = localNoteId;
         if (onNoteCreated) onNoteCreated(localNoteId);
         await addNote(noteData, localNoteId);
       }
 
+      setHasSavedOnce(true);
       setLastSavedAt(new Date());
       isDirty.current = false;
       if (onSaved) onSaved(savedId);
@@ -472,339 +596,420 @@ export function EditorView({
     else if (onSaved) onSaved(existingNoteId);
   };
 
+  const handleContentChange = (html: string) => {
+    setContent(html);
+    if (!hasStartedTyping && hasVisibleBodyText(html)) {
+      setHasStartedTyping(true);
+    }
+  };
+
+  const handleEditorFocusChange = (focused: boolean) => {
+    if (!focused) return;
+    if (!hasStartedTyping && hasVisibleBodyText(content)) {
+      setHasStartedTyping(true);
+    }
+    // On phones, once title or passage is filled and user taps into writing body, collapse details automatically
+    if (isPhoneViewport && !isHeaderCollapsed && (title.trim() || versesText.trim())) {
+      setIsHeaderCollapsed(true);
+    }
+  };
+
+  const modeLabel = composerKind === 'reflection' ? 'Reflection' : 'Sermon note';
+  const showTypeSwitcher = !existingNoteId && Boolean(activeReflectionPrefill);
+  const useCompactTypeRow = hasSavedOnce || hasStartedTyping;
+  const isNewReflection = !existingNoteId && composerKind === 'reflection';
+
   return (
     <div
       className="flex flex-col flex-1 min-h-0 bg-background overflow-y-auto"
       onScroll={handleScroll}
       ref={scrollRef}
     >
-      {/* Compact Editor Top Action Bar: Back + Last-Saved Indicator + Overflow Menu (existing notes only) */}
-      <div className="shrink-0 w-full max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-xs sm:text-sm font-semibold text-foreground hover:bg-muted transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" /> Back
-        </button>
+      {/* Sticky Top Action Bar: ALWAYS visible — [←] [Sermon note ▾ / Hide details ▴] [Autosave] [Save] [⋮] */}
+      <div
+        data-testid="editor-sticky-bar"
+        className="sticky top-0 z-30 shrink-0 w-full border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm"
+      >
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-12 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Back"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
 
-        <div className="flex items-center gap-2">
-          <span
-            data-testid="last-saved-indicator"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground font-medium"
-          >
-            <Clock className="w-3.5 h-3.5" />
-            {isSaving
-              ? 'Saving...'
-              : lastSavedAt
-                ? `Saved ${formatSavedTime(lastSavedAt)}`
-                : 'Unsaved draft'}
-          </span>
-
-          {/* Overflow menu with Delete — ONLY on existing saved notes, never on new unsaved notes */}
-          {existingNoteId && (
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                aria-label="Note options"
-                aria-expanded={isMenuOpen}
-                onClick={() => setIsMenuOpen((v) => !v)}
-                className="p-2 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </button>
-
-              {isMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 mt-1.5 w-44 bg-card border border-border rounded-xl shadow-lg py-1 z-40"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleDelete}
-                    className="w-full flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" /> Delete note
-                  </button>
-                </div>
+            <button
+              type="button"
+              data-testid="details-toggle-btn"
+              onClick={() => setIsHeaderCollapsed((c) => !c)}
+              aria-expanded={!isHeaderCollapsed}
+              aria-label={isHeaderCollapsed ? `${modeLabel} — Show details` : 'Hide details'}
+              title={isHeaderCollapsed ? 'Show details' : 'Hide details'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted/70 hover:bg-muted text-xs font-semibold text-foreground transition-colors min-w-0 truncate"
+            >
+              {isHeaderCollapsed ? (
+                <>
+                  <span className="truncate">{modeLabel}</span>
+                  <span className="hidden sm:inline text-muted-foreground font-normal">
+                    · Show details
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                </>
+              ) : (
+                <>
+                  <span>Hide details</span>
+                  <ChevronUp className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                </>
               )}
-            </div>
-          )}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              data-testid="last-saved-indicator"
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
+            >
+              {isSaving || isAutoSaving ? (
+                <span>Saving…</span>
+              ) : lastSavedAt ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span className="sm:hidden">Saved</span>
+                  <span className="hidden sm:inline">Saved {formatSavedTime(lastSavedAt)}</span>
+                </>
+              ) : (
+                <span className="hidden xs:inline sm:inline">Draft</span>
+              )}
+            </span>
+
+            <button
+              type="button"
+              data-testid="sticky-save-btn"
+              onClick={handleSave}
+              disabled={isSaving}
+              aria-label="Save notes"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 bg-primary text-primary-foreground rounded-lg shadow-sm text-xs sm:text-sm font-semibold hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{isSaving ? 'Saving...' : 'Save'}</span>
+            </button>
+
+            {/* Overflow menu with Delete — ONLY on existing saved notes, never on new unsaved notes */}
+            {existingNoteId && (
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  aria-label="Note options"
+                  aria-expanded={isMenuOpen}
+                  onClick={() => setIsMenuOpen((v) => !v)}
+                  className="p-1.5 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+
+                {isMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-1.5 w-44 bg-card border border-border rounded-xl shadow-lg py-1 z-40"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleDelete}
+                      className="w-full flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" /> Delete note
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Two Big Choices for New Notes: Sermon Note (default) vs Daily Reflection */}
-      {!existingNoteId && activeReflectionPrefill && (
-        <div
-          data-testid="new-note-type-chooser"
-          className="shrink-0 w-full max-w-3xl mx-auto px-4 pt-3"
-        >
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleSelectComposerKind('sermon')}
-              aria-pressed={composerKind === 'sermon'}
-              className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-all ${
-                composerKind === 'sermon'
-                  ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
-                  : 'bg-card border-border hover:bg-muted/50'
-              }`}
-            >
-              <div className="w-9 h-9 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                <BookOpen className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-foreground leading-tight">Sermon note</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
-                  Date prefilled · preacher, series &amp; passage
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectComposerKind('reflection')}
-              aria-pressed={composerKind === 'reflection'}
-              className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-all ${
-                composerKind === 'reflection'
-                  ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
-                  : 'bg-card border-border hover:bg-muted/50'
-              }`}
-            >
-              <div className="w-9 h-9 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                <CalendarCheck className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-foreground leading-tight">Reflection</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
-                  Day {activeReflectionPrefill.planDay} ·{' '}
-                  {activeReflectionPrefill.verses.join(', ') || 'Today’s reading'}
-                </p>
-              </div>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Dynamic Header / Metadata */}
+      {/* Collapsible Details Panel (includes Type Toggle + Metadata so collapsing leaves ONLY the single slim sticky bar) */}
       <div
+        data-testid="editor-metadata-panel"
+        data-collapsed={String(isHeaderCollapsed)}
         onFocus={() => setIsHeaderFocused(true)}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node)) {
             setIsHeaderFocused(false);
           }
         }}
-        className={`transition-all duration-300 ease-in-out shrink-0 overflow-hidden ${
+        className={`transition-all duration-200 ease-in-out shrink-0 overflow-hidden ${
           isHeaderCollapsed
-            ? 'max-h-0 opacity-0 m-0 p-0'
-            : 'max-h-[560px] opacity-100 p-4 pb-0'
+            ? 'max-h-0 opacity-0 pointer-events-none'
+            : 'max-h-[520px] opacity-100'
         }`}
       >
-        <div className="space-y-4 max-w-3xl mx-auto bg-card p-5 sm:p-6 rounded-xl border border-border shadow-sm">
-          {/* Title Area */}
-          <input
-            type="text"
-            placeholder={
-              !existingNoteId && composerKind === 'reflection'
-                ? 'Reflection Title *'
-                : 'Sermon Title *'
-            }
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="w-full text-2xl font-bold bg-transparent border-none outline-none placeholder:text-muted-foreground focus:ring-0"
-          />
-
-          <div className="flex flex-wrap gap-3 text-sm mt-4">
-            {/* Hide Preacher / Series / Passage inputs when writing a new Reading Plan Reflection */}
-            {(existingNoteId || composerKind === 'sermon') && (
-              <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
-                <div className="p-2 bg-muted rounded-l-lg">
-                  <User className="w-4 h-4 text-muted-foreground" />
-                </div>
-                <input
-                  type="text"
-                  list="preachers-list"
-                  placeholder="Preacher"
-                  value={preacher}
-                  onChange={(e) => setPreacher(e.target.value)}
-                  className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
-                />
-                <datalist id="preachers-list">
-                  {knownPreachers.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
-              <div className="p-2 bg-muted rounded-l-lg">
-                <Calendar className="w-4 h-4 text-muted-foreground" />
-              </div>
-              <input
-                type="date"
-                value={sermonDate}
-                onChange={(e) => setSermonDate(e.target.value)}
-                className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm"
-              />
-            </div>
-
-            {(existingNoteId || composerKind === 'sermon') ? (
-              <>
-                <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
-                  <div className="p-2 bg-muted rounded-l-lg">
-                    <FolderOpen className="w-4 h-4 text-muted-foreground" />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Series"
-                    value={seriesTitle}
-                    onChange={(e) => setSeriesTitle(e.target.value)}
-                    className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 flex-1 min-w-[200px] border border-border">
-                  <div className="p-2 bg-muted rounded-l-lg">
-                    <BookIcon className="w-4 h-4 text-muted-foreground" />
-                  </div>
-                  <input
-                    type="text"
-                    list="bible-books-list"
-                    placeholder="Verses (e.g. John 3:16)"
-                    value={versesText}
-                    onChange={(e) => setVersesText(e.target.value)}
-                    className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-full"
-                  />
-                  <datalist id="bible-books-list">
-                    {BIBLE_BOOKS.map((b) => (
-                      <option key={b} value={b} />
-                    ))}
-                  </datalist>
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-1 space-y-2.5">
+          {/* Sermon / Reflection Type Switcher: big cards on fresh creation -> slim ~36px segmented row once typing starts or after first save */}
+          {showTypeSwitcher && activeReflectionPrefill && (
+            <div data-testid="new-note-type-chooser">
+              {useCompactTypeRow ? (
+                <div
+                  data-testid="compact-type-toggle"
+                  role="group"
+                  aria-label="Note type"
+                  className="grid grid-cols-2 h-9 p-0.5 rounded-lg bg-muted border border-border"
+                >
                   <button
                     type="button"
-                    className="p-1 hover:bg-muted-foreground/10 rounded transition-colors"
-                    title="Fetch Scripture"
-                    onClick={handleManualFetch}
+                    onClick={() => handleSelectComposerKind('sermon')}
+                    aria-pressed={composerKind === 'sermon'}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                      composerKind === 'sermon'
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    <RefreshCw className="w-4 h-4 text-muted-foreground hover:text-primary" />
+                    <BookOpen className="w-3.5 h-3.5 text-primary" /> Sermon note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectComposerKind('reflection')}
+                    aria-pressed={composerKind === 'reflection'}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                      composerKind === 'reflection'
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" /> Reflection
                   </button>
                 </div>
-              </>
-            ) : (
-              versesText && (
-                <div
-                  data-testid="reflection-readings-summary"
-                  className="inline-flex items-center gap-2 bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25 rounded-lg px-3 py-1.5 text-xs font-semibold"
-                >
-                  <BookIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{versesText}</span>
-                </div>
-              )
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap min-h-[1.5rem]">
-            <Hash className="w-4 h-4 text-muted-foreground mr-1" />
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-xs flex items-center gap-1 group"
-              >
-                #{tag}
-                <button
-                  type="button"
-                  onClick={() => setTags(tags.filter((t) => t !== tag))}
-                  className="opacity-50 hover:opacity-100 hidden group-hover:block"
-                >
-                  &times;
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              list="tags-list"
-              placeholder="Add tag..."
-              className="bg-transparent text-xs border-none outline-none min-w-[100px]"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  const val = e.currentTarget.value.trim().replace(/^#/, '');
-                  if (val && !tags.includes(val)) {
-                    setTags([...tags, val]);
-                    e.currentTarget.value = '';
-                  }
-                }
-              }}
-            />
-            <datalist id="tags-list">
-              {knownTags
-                .filter((t) => !tags.includes(t))
-                .map((t) => (
-                  <option key={t} value={t} />
-                ))}
-            </datalist>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t mt-4">
-            <label
-              title={
-                isPublic
-                  ? 'Public — visible in Community'
-                  : 'Private — only visible to you'
-              }
-              className="flex items-center gap-2 text-sm text-foreground cursor-pointer font-medium"
-            >
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={(e) => setIsPublic(e.target.checked)}
-                className="rounded border-border text-primary focus:ring-primary w-4 h-4"
-              />
-              {isPublic ? (
-                <Globe className="w-4 h-4 text-primary" />
               ) : (
-                <Lock className="w-4 h-4 text-muted-foreground" />
-              )}
-              <span>Publish to Community</span>
-            </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectComposerKind('sermon')}
+                    aria-pressed={composerKind === 'sermon'}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                      composerKind === 'sermon'
+                        ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
+                        : 'bg-card border-border hover:bg-muted/50'
+                    }`}
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
+                        Sermon note
+                      </p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        Preacher, series &amp; passage
+                      </p>
+                    </div>
+                  </button>
 
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="flex items-center gap-2 px-6 py-2 bg-primary text-primary-foreground rounded-lg shadow-md font-medium hover:scale-[1.03] active:scale-95 transition-transform"
-            >
-              <Save className="w-4 h-4" />
-              {isSaving ? 'Saving...' : 'Save Notes'}
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectComposerKind('reflection')}
+                    aria-pressed={composerKind === 'reflection'}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                      composerKind === 'reflection'
+                        ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
+                        : 'bg-card border-border hover:bg-muted/50'
+                    }`}
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                      <CalendarCheck className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
+                        Reflection
+                      </p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        Day {activeReflectionPrefill.planDay} ·{' '}
+                        {activeReflectionPrefill.verses.join(', ') || 'Today’s reading'}
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Metadata Card */}
+          <div className="space-y-2.5 bg-card p-3 sm:p-4 rounded-xl border border-border shadow-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+              {/* Hide Preacher / Series / Passage inputs when writing a new Reading Plan Reflection */}
+              {!isNewReflection && (
+                <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                  <div className="p-1.5 bg-muted rounded-l-lg">
+                    <User className="w-3.5 h-3.5 text-muted-foreground" />
+                  </div>
+                  <input
+                    type="text"
+                    list="preachers-list"
+                    placeholder="Preacher"
+                    value={preacher}
+                    onChange={(e) => setPreacher(e.target.value)}
+                    className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
+                  />
+                  <datalist id="preachers-list">
+                    {knownPreachers.map((p) => (
+                      <option key={p} value={p} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                <div className="p-1.5 bg-muted rounded-l-lg">
+                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+                </div>
+                <input
+                  type="date"
+                  value={sermonDate}
+                  onChange={(e) => setSermonDate(e.target.value)}
+                  className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
+                />
+              </div>
+
+              {!isNewReflection ? (
+                <>
+                  <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                    <div className="p-1.5 bg-muted rounded-l-lg">
+                      <FolderOpen className="w-3.5 h-3.5 text-muted-foreground" />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Series"
+                      value={seriesTitle}
+                      onChange={(e) => setSeriesTitle(e.target.value)}
+                      className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                    <div className="p-1.5 bg-muted rounded-l-lg">
+                      <BookIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                    </div>
+                    <input
+                      type="text"
+                      list="bible-books-list"
+                      placeholder="Verses (e.g. John 3:16)"
+                      value={versesText}
+                      onChange={(e) => setVersesText(e.target.value)}
+                      className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
+                    />
+                    <datalist id="bible-books-list">
+                      {BIBLE_BOOKS.map((b) => (
+                        <option key={b} value={b} />
+                      ))}
+                    </datalist>
+                    <button
+                      type="button"
+                      className="p-1 hover:bg-muted-foreground/10 rounded transition-colors shrink-0"
+                      title="Fetch Scripture"
+                      onClick={handleManualFetch}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-muted-foreground hover:text-primary" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                versesText && (
+                  <div
+                    data-testid="reflection-readings-summary"
+                    className="inline-flex items-center gap-2 bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <BookIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{versesText}</span>
+                  </div>
+                )
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/70">
+              <div className="flex items-center gap-1.5 flex-wrap min-h-[1.5rem] flex-1 min-w-[160px]">
+                <Hash className="w-3.5 h-3.5 text-muted-foreground" />
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[11px] flex items-center gap-1 group"
+                  >
+                    #{tag}
+                    <button
+                      type="button"
+                      onClick={() => setTags(tags.filter((t) => t !== tag))}
+                      className="opacity-60 hover:opacity-100"
+                    >
+                      &times;
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  list="tags-list"
+                  placeholder="Add tag..."
+                  className="bg-transparent text-xs border-none outline-none min-w-[80px] flex-1"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const val = e.currentTarget.value.trim().replace(/^#/, '');
+                      if (val && !tags.includes(val)) {
+                        setTags([...tags, val]);
+                        e.currentTarget.value = '';
+                      }
+                    }
+                  }}
+                />
+                <datalist id="tags-list">
+                  {knownTags
+                    .filter((t) => !tags.includes(t))
+                    .map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                </datalist>
+              </div>
+
+              <label
+                title={
+                  isPublic
+                    ? 'Public — visible in Community'
+                    : 'Private — only visible to you'
+                }
+                className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer font-medium shrink-0"
+              >
+                <input
+                  type="checkbox"
+                  checked={isPublic}
+                  onChange={(e) => setIsPublic(e.target.checked)}
+                  className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5"
+                />
+                {isPublic ? (
+                  <Globe className="w-3.5 h-3.5 text-primary" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                )}
+                <span>Publish to Community</span>
+              </label>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Editor Canvas */}
-      <div className="max-w-3xl w-full mx-auto flex-1 min-h-[60vh] relative z-10 pt-2 pb-20 px-2 lg:px-0">
-        <div className="flex justify-end mb-2 pr-2">
-          <button
-            type="button"
-            onClick={() => setIsHeaderCollapsed(!isHeaderCollapsed)}
-            className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted py-1.5 px-3 rounded-md transition-colors"
-          >
-            {isHeaderCollapsed ? (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" /> Show Sermon Details
-              </>
-            ) : (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" /> Hide Sermon Details
-              </>
-            )}
-          </button>
-        </div>
+      {/* Title + Writing Canvas — always visible on first screen (>=50% SE viewport) */}
+      <div className="max-w-3xl w-full mx-auto flex-1 min-h-[55vh] relative z-10 pt-2.5 pb-24 px-3 sm:px-4">
+        <input
+          type="text"
+          placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="w-full text-xl sm:text-2xl font-bold bg-transparent border-b border-border/70 pb-2 mb-2.5 outline-none placeholder:text-muted-foreground focus:border-primary transition-colors"
+        />
 
         {fetchedVerses && (
-          <div className="mb-6 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
+          <div className="mb-4 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
             <button
               type="button"
               onClick={() => setIsVersesCollapsed(!isVersesCollapsed)}
@@ -835,7 +1040,11 @@ export function EditorView({
           </div>
         )}
 
-        <TipTapEditor content={content} onChange={setContent} />
+        <TipTapEditor
+          content={content}
+          onChange={handleContentChange}
+          onFocusChange={handleEditorFocusChange}
+        />
       </div>
     </div>
   );

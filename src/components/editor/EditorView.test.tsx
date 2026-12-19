@@ -21,10 +21,20 @@ vi.mock('../../lib/hooks', async (importOriginal) => {
 });
 vi.mock('../../lib/bibleApi', () => ({ fetchBibleText: fetchBibleTextMock }));
 vi.mock('./TipTapEditor', () => ({
-  TipTapEditor: ({ content, onChange }: { content: string; onChange: (html: string) => void }) => (
+  TipTapEditor: ({
+    content,
+    onChange,
+    onFocusChange,
+  }: {
+    content: string;
+    onChange: (html: string) => void;
+    onFocusChange?: (focused: boolean) => void;
+  }) => (
     <textarea
       aria-label="Sermon Body"
       value={content}
+      onFocus={() => onFocusChange?.(true)}
+      onBlur={() => onFocusChange?.(false)}
       onChange={(e) => onChange(e.target.value)}
     />
   ),
@@ -48,6 +58,16 @@ const existingNote: Note = {
   heartCount: 2,
   imageUrls: [],
   updatedAt: new Date(2026, 2, 10, 14, 30, 0),
+};
+
+const todayPrefill = {
+  planId: 'two-year-volume-1',
+  planDay: 1,
+  title: 'Day 1 — Genesis 1 · Matthew 1',
+  sermonDate: '2027-01-01',
+  seriesTitle: 'Two-Year Reading Plan',
+  verses: ['Genesis 1', 'Matthew 1'],
+  tags: ['reading-plan', 'day-001', 'genesis', 'matthew'],
 };
 
 describe('EditorView', () => {
@@ -94,40 +114,30 @@ describe('EditorView', () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
 
     render(<EditorView />);
-    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent('Unsaved draft');
+    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent('Draft');
     expect(screen.queryByRole('button', { name: /Note options/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Save Notes/i }));
+    await user.click(screen.getByTestId('sticky-save-btn'));
 
     expect(alertSpy).toHaveBeenCalledWith('Title is required');
     expect(addNote).not.toHaveBeenCalled();
   });
 
-  it('presents two big choices: Sermon note shows Preacher/Series/Passage; Reflection hides them', async () => {
+  it('presents two choices (Sermon note shows Preacher/Series/Passage; Reflection hides them) and collapses cards to slim row once typing starts', async () => {
     const user = userEvent.setup();
-    const todayPrefill = {
-      planId: 'two-year-volume-1',
-      planDay: 1,
-      title: 'Day 1 — Genesis 1 · Matthew 1',
-      sermonDate: '2027-01-01',
-      seriesTitle: 'Two-Year Reading Plan',
-      verses: ['Genesis 1', 'Matthew 1'],
-      tags: ['reading-plan', 'day-001', 'genesis', 'matthew'],
-    };
-
     render(<EditorView todayReflectionPrefill={todayPrefill} />);
 
-    // Defaults to Sermon note with Preacher, Series, and Passage fields visible
     const sermonChoice = screen.getByRole('button', { name: /Sermon note/i });
     const reflectionChoice = screen.getByRole('button', { name: /Reflection/i });
     expect(sermonChoice).toHaveAttribute('aria-pressed', 'true');
     expect(reflectionChoice).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('compact-type-toggle')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Preacher')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Series')).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
 
-    // Switch to Reflection -> hides Preacher, Series, Passage inputs; shows prefilled readings pill & private default
+    // Switch to Reflection -> hides Preacher, Series, Passage inputs
     await user.click(reflectionChoice);
     expect(reflectionChoice).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByDisplayValue('Day 1 — Genesis 1 · Matthew 1')).toBeInTheDocument();
@@ -139,11 +149,78 @@ describe('EditorView', () => {
     );
     expect(screen.getByLabelText(/Publish to Community/i)).not.toBeChecked();
 
+    // Once typing starts in body, toggle cards collapse into the slim segmented row (~36px, h-9)
+    await user.type(screen.getByLabelText('Sermon Body'), 'Key insight from Genesis 1');
+    const compactToggle = screen.getByTestId('compact-type-toggle');
+    expect(compactToggle).toBeInTheDocument();
+    expect(compactToggle.className).toContain('h-9');
+
     // Switch back to Sermon note -> restores Preacher, Series, Passage fields
-    await user.click(sermonChoice);
+    await user.click(screen.getByRole('button', { name: /Sermon note/i }));
     expect(screen.getByPlaceholderText('Preacher')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Series')).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
+  });
+
+  it('on phones (SE 375px): collapses metadata by default for existing notes & reflections, keeps sticky Save reachable, and switches type in <=2 taps', async () => {
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    try {
+      const user = userEvent.setup();
+
+      // 1. Existing note on phone opens with metadata collapsed & sticky Save immediately visible
+      const { unmount } = render(<EditorView existingNoteId="existing-1" />);
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
+      expect(screen.getByLabelText('Sermon Body')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Grace Alone')).toBeInTheDocument();
+      unmount();
+
+      // 2. Brand-new Sermon note on phone opens expanded until title/passage filled + body focused
+      render(<EditorView todayReflectionPrefill={todayPrefill} />);
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'false');
+
+      // Fill title & focus writing body -> auto-collapses metadata (including type toggle) into one slim bar
+      await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Sunday Hope');
+      fireEvent.focus(screen.getByLabelText('Sermon Body'));
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Sermon note/i);
+      expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
+
+      // Switch type from collapsed state in 2 taps: tap 1 expands details, tap 2 switches to Reflection (and auto-collapses)
+      await user.click(screen.getByTestId('details-toggle-btn'));
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'false');
+      await user.click(screen.getByRole('button', { name: /Reflection/i }));
+      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Reflection/i);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+    }
+  });
+
+  it('auto-saves dirty titled drafts after debounce and updates indicator & compact toggle', async () => {
+    vi.useFakeTimers();
+    const onNoteCreated = vi.fn();
+
+    render(
+      <EditorView todayReflectionPrefill={todayPrefill} onNoteCreated={onNoteCreated} />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Sermon Title *'), {
+      target: { value: 'Debounced Draft' },
+    });
+
+    expect(addNote).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2600);
+    });
+
+    expect(addNote).toHaveBeenCalledTimes(1);
+    expect(onNoteCreated).toHaveBeenCalledWith('gen-1');
+    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(/Saved/i);
+    // After first save, toggle cards collapse to the slim segmented row
+    expect(screen.getByTestId('compact-type-toggle')).toBeInTheDocument();
   });
 
   it('creates a new note with authorName, auto-tags Bible books, adds/removes manual tags, and saves', async () => {
@@ -174,7 +251,7 @@ describe('EditorView', () => {
     await user.click(screen.getByLabelText(/Publish to Community/i));
     await user.type(screen.getByLabelText('Sermon Body'), '<p>Key takeaway</p>');
 
-    await user.click(screen.getByRole('button', { name: /Save Notes/i }));
+    await user.click(screen.getByTestId('sticky-save-btn'));
 
     await waitFor(() => expect(addNote).toHaveBeenCalledTimes(1));
     expect(onNoteCreated).toHaveBeenCalledWith('gen-1');
@@ -202,7 +279,7 @@ describe('EditorView', () => {
 
     render(<EditorView />);
     await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Failing Note');
-    await user.click(screen.getByRole('button', { name: /Save Notes/i }));
+    await user.click(screen.getByTestId('sticky-save-btn'));
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Failed to save'));
     expect(errSpy).toHaveBeenCalled();
@@ -235,7 +312,7 @@ describe('EditorView', () => {
     const titleInput = screen.getByDisplayValue('Grace Alone');
     await user.clear(titleInput);
     await user.type(titleInput, 'Grace Alone Updated');
-    await user.click(screen.getByRole('button', { name: /Save Notes/i }));
+    await user.click(screen.getByTestId('sticky-save-btn'));
 
     await waitFor(() => expect(updateNote).toHaveBeenCalledTimes(1));
     expect(addNote).not.toHaveBeenCalled();
@@ -294,20 +371,25 @@ describe('EditorView', () => {
     expect(screen.getByText(/Failed to load scripture/i)).toBeInTheDocument();
   });
 
-  it('toggles sermon header details manually and collapses on scroll when unfocused', () => {
+  it('uses "Hide details" / "Show details" labels and collapses metadata on scroll when unfocused', () => {
     const { container } = render(<EditorView />);
-    const toggleBtn = screen.getByRole('button', { name: /Hide Sermon Details/i });
+    const toggleBtn = screen.getByTestId('details-toggle-btn');
+
+    expect(toggleBtn).toHaveAttribute('aria-label', 'Hide details');
+    expect(toggleBtn).toHaveTextContent('Hide details');
 
     fireEvent.click(toggleBtn);
-    expect(screen.getByRole('button', { name: /Show Sermon Details/i })).toBeInTheDocument();
+    expect(toggleBtn).toHaveAttribute('aria-label', 'Sermon note — Show details');
+    expect(toggleBtn).toHaveTextContent(/Show details/i);
 
-    fireEvent.click(screen.getByRole('button', { name: /Show Sermon Details/i }));
-    expect(screen.getByRole('button', { name: /Hide Sermon Details/i })).toBeInTheDocument();
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveTextContent('Hide details');
 
+    // Scroll collapse
     const scroller = container.firstElementChild as HTMLDivElement;
     Object.defineProperty(scroller, 'scrollTop', { value: 150, configurable: true });
     fireEvent.scroll(scroller);
-    expect(screen.getByRole('button', { name: /Show Sermon Details/i })).toBeInTheDocument();
+    expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
   });
 
   it('places Delete exclusively inside the overflow menu on existing notes and triggers Back cleanly', async () => {
@@ -318,7 +400,6 @@ describe('EditorView', () => {
 
     render(<EditorView existingNoteId="existing-1" onSaved={onSaved} onCancel={onCancel} />);
 
-    // Delete is hidden until overflow menu is opened
     expect(screen.queryByRole('menuitem', { name: /Delete note/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Back/i }));
