@@ -16,7 +16,19 @@ service cloud.firestore {
         && data.isPublic is bool
         && data.content is string
         && data.verses is list
-        && data.tags is list;
+        && data.tags is list
+        && (!('planId' in data) || data.planId == null || (data.planId is string && data.planId.size() > 0))
+        && (!('planDay' in data) || data.planDay == null || (data.planDay is int && data.planDay >= 1));
+    }
+
+    function isValidPlanProgressShape(data) {
+      return data.userId is string
+        && data.planId is string
+        && data.planId.size() > 0
+        && data.startDate is string
+        && data.startDate.size() == 10
+        && data.completedDays is list
+        && data.completedDays.size() <= 731;
     }
 
     function isPublicHeartIncrement() {
@@ -41,6 +53,24 @@ service cloud.firestore {
           && isValidNoteShape(request.resource.data)
         )
         || isPublicHeartIncrement();
+
+      allow delete: if isOwner(resource.data.userId);
+    }
+
+    match /planProgress/{progressId} {
+      allow read: if isSignedIn()
+        && (resource == null
+            ? progressId.matches('^' + request.auth.uid + '_.+')
+            : resource.data.userId == request.auth.uid);
+
+      allow create: if isOwner(request.resource.data.userId)
+        && progressId == request.auth.uid + '_' + request.resource.data.planId
+        && isValidPlanProgressShape(request.resource.data);
+
+      allow update: if isOwner(resource.data.userId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.planId == resource.data.planId
+        && isValidPlanProgressShape(request.resource.data);
 
       allow delete: if isOwner(resource.data.userId);
     }

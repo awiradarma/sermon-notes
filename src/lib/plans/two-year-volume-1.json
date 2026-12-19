@@ -1,0 +1,6978 @@
+{
+  "planId": "two-year-volume-1",
+  "title": "Two-Year Bible Reading Plan — Volume 1",
+  "volume": 1,
+  "startDate": "2027-01-01",
+  "source": "Riverside Church Two-Year Bible Reading Plan (Odd Years / Volume 1, YouVersion Plan 2284, adapted from Robert Murray M'Cheyne; https://954church.com/wp-content/uploads/2021/02/Odd-Years_Web-1.pdf; Sep 1 PDF print typo \"1 Samuel 26\" corrected to \"1 Samuel 25\")",
+  "days": [
+    {
+      "day": 1,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Genesis 1"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Matthew 1"
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Genesis 2"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Matthew 2"
+        }
+      ]
+    },
+    {
+      "day": 3,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Genesis 3"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Matthew 3"
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Genesis 4"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Matthew 4"
+        }
+      ]
+    },
+    {
+      "day": 5,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Genesis 5"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Matthew 5"
+        }
+      ]
+    },
+    {
+      "day": 6,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Genesis 6"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Matthew 6"
+        }
+      ]
+    },
+    {
+      "day": 7,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Genesis 7"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Matthew 7"
+        }
+      ]
+    },
+    {
+      "day": 8,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Genesis 8"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Matthew 8"
+        }
+      ]
+    },
+    {
+      "day": 9,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 9,
+          "chapterEnd": 10,
+          "label": "Genesis 9-10"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Matthew 9"
+        }
+      ]
+    },
+    {
+      "day": 10,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Genesis 11"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Matthew 10"
+        }
+      ]
+    },
+    {
+      "day": 11,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Genesis 12"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Matthew 11"
+        }
+      ]
+    },
+    {
+      "day": 12,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Genesis 13"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Matthew 12"
+        }
+      ]
+    },
+    {
+      "day": 13,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Genesis 14"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Matthew 13"
+        }
+      ]
+    },
+    {
+      "day": 14,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Genesis 15"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Matthew 14"
+        }
+      ]
+    },
+    {
+      "day": 15,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Genesis 16"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Matthew 15"
+        }
+      ]
+    },
+    {
+      "day": 16,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Genesis 17"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Matthew 16"
+        }
+      ]
+    },
+    {
+      "day": 17,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Genesis 18"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Matthew 17"
+        }
+      ]
+    },
+    {
+      "day": 18,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Genesis 19"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Matthew 18"
+        }
+      ]
+    },
+    {
+      "day": 19,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Genesis 20"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Matthew 19"
+        }
+      ]
+    },
+    {
+      "day": 20,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Genesis 21"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Matthew 20"
+        }
+      ]
+    },
+    {
+      "day": 21,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Genesis 22"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Matthew 21"
+        }
+      ]
+    },
+    {
+      "day": 22,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Genesis 23"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Matthew 22"
+        }
+      ]
+    },
+    {
+      "day": 23,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Genesis 24"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Matthew 23"
+        }
+      ]
+    },
+    {
+      "day": 24,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Genesis 25"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Matthew 24"
+        }
+      ]
+    },
+    {
+      "day": 25,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Genesis 26"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Matthew 25"
+        }
+      ]
+    },
+    {
+      "day": 26,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Genesis 27"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Matthew 26"
+        }
+      ]
+    },
+    {
+      "day": 27,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "Genesis 28"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Matthew 27"
+        }
+      ]
+    },
+    {
+      "day": 28,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "Genesis 29"
+        },
+        {
+          "book": "Matthew",
+          "osis": "MAT",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "Matthew 28"
+        }
+      ]
+    },
+    {
+      "day": 29,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "Genesis 30"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Mark 1"
+        }
+      ]
+    },
+    {
+      "day": 30,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "Genesis 31"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Mark 2"
+        }
+      ]
+    },
+    {
+      "day": 31,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "Genesis 32"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Mark 3"
+        }
+      ]
+    },
+    {
+      "day": 32,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 33,
+          "chapterEnd": 33,
+          "label": "Genesis 33"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Mark 4"
+        }
+      ]
+    },
+    {
+      "day": 33,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 34,
+          "chapterEnd": 34,
+          "label": "Genesis 34"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Mark 5"
+        }
+      ]
+    },
+    {
+      "day": 34,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 35,
+          "chapterEnd": 36,
+          "label": "Genesis 35-36"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Mark 6"
+        }
+      ]
+    },
+    {
+      "day": 35,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 37,
+          "chapterEnd": 37,
+          "label": "Genesis 37"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Mark 7"
+        }
+      ]
+    },
+    {
+      "day": 36,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 38,
+          "chapterEnd": 38,
+          "label": "Genesis 38"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Mark 8"
+        }
+      ]
+    },
+    {
+      "day": 37,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 39,
+          "chapterEnd": 39,
+          "label": "Genesis 39"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Mark 9"
+        }
+      ]
+    },
+    {
+      "day": 38,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 40,
+          "chapterEnd": 40,
+          "label": "Genesis 40"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Mark 10"
+        }
+      ]
+    },
+    {
+      "day": 39,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 41,
+          "chapterEnd": 41,
+          "label": "Genesis 41"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Mark 11"
+        }
+      ]
+    },
+    {
+      "day": 40,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 42,
+          "chapterEnd": 42,
+          "label": "Genesis 42"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Mark 12"
+        }
+      ]
+    },
+    {
+      "day": 41,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 43,
+          "chapterEnd": 43,
+          "label": "Genesis 43"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Mark 13"
+        }
+      ]
+    },
+    {
+      "day": 42,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 44,
+          "chapterEnd": 44,
+          "label": "Genesis 44"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Mark 14"
+        }
+      ]
+    },
+    {
+      "day": 43,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 45,
+          "chapterEnd": 45,
+          "label": "Genesis 45"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Mark 15"
+        }
+      ]
+    },
+    {
+      "day": 44,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 46,
+          "chapterEnd": 46,
+          "label": "Genesis 46"
+        },
+        {
+          "book": "Mark",
+          "osis": "MRK",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Mark 16"
+        }
+      ]
+    },
+    {
+      "day": 45,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 47,
+          "chapterEnd": 47,
+          "label": "Genesis 47"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "verseStart": 1,
+          "verseEnd": 38,
+          "label": "Luke 1:1-38"
+        }
+      ]
+    },
+    {
+      "day": 46,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 48,
+          "chapterEnd": 48,
+          "label": "Genesis 48"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "verseStart": 39,
+          "verseEnd": 80,
+          "label": "Luke 1:39-80"
+        }
+      ]
+    },
+    {
+      "day": 47,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 49,
+          "chapterEnd": 49,
+          "label": "Genesis 49"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Luke 2"
+        }
+      ]
+    },
+    {
+      "day": 48,
+      "readings": [
+        {
+          "book": "Genesis",
+          "osis": "GEN",
+          "chapterStart": 50,
+          "chapterEnd": 50,
+          "label": "Genesis 50"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Luke 3"
+        }
+      ]
+    },
+    {
+      "day": 49,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Exodus 1"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Luke 4"
+        }
+      ]
+    },
+    {
+      "day": 50,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Exodus 2"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Luke 5"
+        }
+      ]
+    },
+    {
+      "day": 51,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Exodus 3"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Luke 6"
+        }
+      ]
+    },
+    {
+      "day": 52,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Exodus 4"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Luke 7"
+        }
+      ]
+    },
+    {
+      "day": 53,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Exodus 5"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Luke 8"
+        }
+      ]
+    },
+    {
+      "day": 54,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Exodus 6"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Luke 9"
+        }
+      ]
+    },
+    {
+      "day": 55,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Exodus 7"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Luke 10"
+        }
+      ]
+    },
+    {
+      "day": 56,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Exodus 8"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Luke 11"
+        }
+      ]
+    },
+    {
+      "day": 57,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Exodus 9"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Luke 12"
+        }
+      ]
+    },
+    {
+      "day": 58,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Exodus 10"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Luke 13"
+        }
+      ]
+    },
+    {
+      "day": 59,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 11,
+          "chapterEnd": 12,
+          "verseStart": 1,
+          "verseEnd": 20,
+          "label": "Exodus 11:1-12:20"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Luke 14"
+        }
+      ]
+    },
+    {
+      "day": 60,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "verseStart": 21,
+          "verseEnd": 51,
+          "label": "Exodus 12:21-51"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Luke 15"
+        }
+      ]
+    },
+    {
+      "day": 61,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Exodus 13"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Luke 16"
+        }
+      ]
+    },
+    {
+      "day": 62,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Exodus 14"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Luke 17"
+        }
+      ]
+    },
+    {
+      "day": 63,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Exodus 15"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Luke 18"
+        }
+      ]
+    },
+    {
+      "day": 64,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Exodus 16"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Luke 19"
+        }
+      ]
+    },
+    {
+      "day": 65,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Exodus 17"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Luke 20"
+        }
+      ]
+    },
+    {
+      "day": 66,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Exodus 18"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Luke 21"
+        }
+      ]
+    },
+    {
+      "day": 67,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Exodus 19"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Luke 22"
+        }
+      ]
+    },
+    {
+      "day": 68,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Exodus 20"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Luke 23"
+        }
+      ]
+    },
+    {
+      "day": 69,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Exodus 21"
+        },
+        {
+          "book": "Luke",
+          "osis": "LUK",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Luke 24"
+        }
+      ]
+    },
+    {
+      "day": 70,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Exodus 22"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "John 1"
+        }
+      ]
+    },
+    {
+      "day": 71,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Exodus 23"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "John 2"
+        }
+      ]
+    },
+    {
+      "day": 72,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Exodus 24"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "John 3"
+        }
+      ]
+    },
+    {
+      "day": 73,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Exodus 25"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "John 4"
+        }
+      ]
+    },
+    {
+      "day": 74,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Exodus 26"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "John 5"
+        }
+      ]
+    },
+    {
+      "day": 75,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Exodus 27"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "John 6"
+        }
+      ]
+    },
+    {
+      "day": 76,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "Exodus 28"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "John 7"
+        }
+      ]
+    },
+    {
+      "day": 77,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "Exodus 29"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "John 8"
+        }
+      ]
+    },
+    {
+      "day": 78,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "Exodus 30"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "John 9"
+        }
+      ]
+    },
+    {
+      "day": 79,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "Exodus 31"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "John 10"
+        }
+      ]
+    },
+    {
+      "day": 80,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "Exodus 32"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "John 11"
+        }
+      ]
+    },
+    {
+      "day": 81,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 33,
+          "chapterEnd": 33,
+          "label": "Exodus 33"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "John 12"
+        }
+      ]
+    },
+    {
+      "day": 82,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 34,
+          "chapterEnd": 34,
+          "label": "Exodus 34"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "John 13"
+        }
+      ]
+    },
+    {
+      "day": 83,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 35,
+          "chapterEnd": 35,
+          "label": "Exodus 35"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "John 14"
+        }
+      ]
+    },
+    {
+      "day": 84,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 36,
+          "chapterEnd": 36,
+          "label": "Exodus 36"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "John 15"
+        }
+      ]
+    },
+    {
+      "day": 85,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 37,
+          "chapterEnd": 37,
+          "label": "Exodus 37"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "John 16"
+        }
+      ]
+    },
+    {
+      "day": 86,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 38,
+          "chapterEnd": 38,
+          "label": "Exodus 38"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "John 17"
+        }
+      ]
+    },
+    {
+      "day": 87,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 39,
+          "chapterEnd": 39,
+          "label": "Exodus 39"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "John 18"
+        }
+      ]
+    },
+    {
+      "day": 88,
+      "readings": [
+        {
+          "book": "Exodus",
+          "osis": "EXO",
+          "chapterStart": 40,
+          "chapterEnd": 40,
+          "label": "Exodus 40"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "John 19"
+        }
+      ]
+    },
+    {
+      "day": 89,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Leviticus 1"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "John 20"
+        }
+      ]
+    },
+    {
+      "day": 90,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 2,
+          "chapterEnd": 3,
+          "label": "Leviticus 2-3"
+        },
+        {
+          "book": "John",
+          "osis": "JHN",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "John 21"
+        }
+      ]
+    },
+    {
+      "day": 91,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Leviticus 4"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 1,
+          "chapterEnd": 2,
+          "label": "Psalms 1-2"
+        }
+      ]
+    },
+    {
+      "day": 92,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Leviticus 5"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 3,
+          "chapterEnd": 4,
+          "label": "Psalms 3-4"
+        }
+      ]
+    },
+    {
+      "day": 93,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Leviticus 6"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 5,
+          "chapterEnd": 6,
+          "label": "Psalms 5-6"
+        }
+      ]
+    },
+    {
+      "day": 94,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Leviticus 7"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 7,
+          "chapterEnd": 8,
+          "label": "Psalms 7-8"
+        }
+      ]
+    },
+    {
+      "day": 95,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Leviticus 8"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Psalm 9"
+        }
+      ]
+    },
+    {
+      "day": 96,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Leviticus 9"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Psalm 10"
+        }
+      ]
+    },
+    {
+      "day": 97,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Leviticus 10"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 11,
+          "chapterEnd": 12,
+          "label": "Psalms 11-12"
+        }
+      ]
+    },
+    {
+      "day": 98,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 11,
+          "chapterEnd": 12,
+          "label": "Leviticus 11-12"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 13,
+          "chapterEnd": 14,
+          "label": "Psalms 13-14"
+        }
+      ]
+    },
+    {
+      "day": 99,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Leviticus 13"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 15,
+          "chapterEnd": 16,
+          "label": "Psalms 15-16"
+        }
+      ]
+    },
+    {
+      "day": 100,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Leviticus 14"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Psalm 17"
+        }
+      ]
+    },
+    {
+      "day": 101,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Leviticus 15"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Psalm 18"
+        }
+      ]
+    },
+    {
+      "day": 102,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Leviticus 16"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Psalm 19"
+        }
+      ]
+    },
+    {
+      "day": 103,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Leviticus 17"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 20,
+          "chapterEnd": 21,
+          "label": "Psalms 20-21"
+        }
+      ]
+    },
+    {
+      "day": 104,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Leviticus 18"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Psalm 22"
+        }
+      ]
+    },
+    {
+      "day": 105,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Leviticus 19"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 23,
+          "chapterEnd": 24,
+          "label": "Psalms 23-24"
+        }
+      ]
+    },
+    {
+      "day": 106,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Leviticus 20"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Psalm 25"
+        }
+      ]
+    },
+    {
+      "day": 107,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Leviticus 21"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 26,
+          "chapterEnd": 27,
+          "label": "Psalms 26-27"
+        }
+      ]
+    },
+    {
+      "day": 108,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Leviticus 22"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 28,
+          "chapterEnd": 29,
+          "label": "Psalms 28-29"
+        }
+      ]
+    },
+    {
+      "day": 109,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Leviticus 23"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "Psalm 30"
+        }
+      ]
+    },
+    {
+      "day": 110,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Leviticus 24"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "Psalm 31"
+        }
+      ]
+    },
+    {
+      "day": 111,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Leviticus 25"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "Psalm 32"
+        }
+      ]
+    },
+    {
+      "day": 112,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Leviticus 26"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 33,
+          "chapterEnd": 33,
+          "label": "Psalm 33"
+        }
+      ]
+    },
+    {
+      "day": 113,
+      "readings": [
+        {
+          "book": "Leviticus",
+          "osis": "LEV",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Leviticus 27"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 34,
+          "chapterEnd": 34,
+          "label": "Psalm 34"
+        }
+      ]
+    },
+    {
+      "day": 114,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Numbers 1"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 35,
+          "chapterEnd": 35,
+          "label": "Psalm 35"
+        }
+      ]
+    },
+    {
+      "day": 115,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Numbers 2"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 36,
+          "chapterEnd": 36,
+          "label": "Psalm 36"
+        }
+      ]
+    },
+    {
+      "day": 116,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Numbers 3"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 37,
+          "chapterEnd": 37,
+          "label": "Psalm 37"
+        }
+      ]
+    },
+    {
+      "day": 117,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Numbers 4"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 38,
+          "chapterEnd": 38,
+          "label": "Psalm 38"
+        }
+      ]
+    },
+    {
+      "day": 118,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Numbers 5"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 39,
+          "chapterEnd": 39,
+          "label": "Psalm 39"
+        }
+      ]
+    },
+    {
+      "day": 119,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Numbers 6"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 40,
+          "chapterEnd": 41,
+          "label": "Psalms 40-41"
+        }
+      ]
+    },
+    {
+      "day": 120,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Numbers 7"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 42,
+          "chapterEnd": 43,
+          "label": "Psalms 42-43"
+        }
+      ]
+    },
+    {
+      "day": 121,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Numbers 8"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 44,
+          "chapterEnd": 44,
+          "label": "Psalm 44"
+        }
+      ]
+    },
+    {
+      "day": 122,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Numbers 9"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 45,
+          "chapterEnd": 45,
+          "label": "Psalm 45"
+        }
+      ]
+    },
+    {
+      "day": 123,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Numbers 10"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 46,
+          "chapterEnd": 47,
+          "label": "Psalms 46-47"
+        }
+      ]
+    },
+    {
+      "day": 124,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Numbers 11"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 48,
+          "chapterEnd": 48,
+          "label": "Psalm 48"
+        }
+      ]
+    },
+    {
+      "day": 125,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 12,
+          "chapterEnd": 13,
+          "label": "Numbers 12-13"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 49,
+          "chapterEnd": 49,
+          "label": "Psalm 49"
+        }
+      ]
+    },
+    {
+      "day": 126,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Numbers 14"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 50,
+          "chapterEnd": 50,
+          "label": "Psalm 50"
+        }
+      ]
+    },
+    {
+      "day": 127,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Numbers 15"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 51,
+          "chapterEnd": 51,
+          "label": "Psalm 51"
+        }
+      ]
+    },
+    {
+      "day": 128,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Numbers 16"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 52,
+          "chapterEnd": 54,
+          "label": "Psalms 52-54"
+        }
+      ]
+    },
+    {
+      "day": 129,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 17,
+          "chapterEnd": 18,
+          "label": "Numbers 17-18"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 55,
+          "chapterEnd": 55,
+          "label": "Psalm 55"
+        }
+      ]
+    },
+    {
+      "day": 130,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Numbers 19"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 56,
+          "chapterEnd": 57,
+          "label": "Psalms 56-57"
+        }
+      ]
+    },
+    {
+      "day": 131,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Numbers 20"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 58,
+          "chapterEnd": 59,
+          "label": "Psalms 58-59"
+        }
+      ]
+    },
+    {
+      "day": 132,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Numbers 21"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 60,
+          "chapterEnd": 61,
+          "label": "Psalms 60-61"
+        }
+      ]
+    },
+    {
+      "day": 133,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Numbers 22"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 62,
+          "chapterEnd": 63,
+          "label": "Psalms 62-63"
+        }
+      ]
+    },
+    {
+      "day": 134,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Numbers 23"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 64,
+          "chapterEnd": 65,
+          "label": "Psalms 64-65"
+        }
+      ]
+    },
+    {
+      "day": 135,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Numbers 24"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 66,
+          "chapterEnd": 67,
+          "label": "Psalms 66-67"
+        }
+      ]
+    },
+    {
+      "day": 136,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Numbers 25"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 68,
+          "chapterEnd": 68,
+          "label": "Psalm 68"
+        }
+      ]
+    },
+    {
+      "day": 137,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Numbers 26"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 69,
+          "chapterEnd": 69,
+          "label": "Psalm 69"
+        }
+      ]
+    },
+    {
+      "day": 138,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Numbers 27"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 70,
+          "chapterEnd": 71,
+          "label": "Psalms 70-71"
+        }
+      ]
+    },
+    {
+      "day": 139,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "Numbers 28"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 72,
+          "chapterEnd": 72,
+          "label": "Psalm 72"
+        }
+      ]
+    },
+    {
+      "day": 140,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "Numbers 29"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 73,
+          "chapterEnd": 73,
+          "label": "Psalm 73"
+        }
+      ]
+    },
+    {
+      "day": 141,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "Numbers 30"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 74,
+          "chapterEnd": 74,
+          "label": "Psalm 74"
+        }
+      ]
+    },
+    {
+      "day": 142,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "Numbers 31"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 75,
+          "chapterEnd": 76,
+          "label": "Psalms 75-76"
+        }
+      ]
+    },
+    {
+      "day": 143,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "Numbers 32"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 77,
+          "chapterEnd": 77,
+          "label": "Psalm 77"
+        }
+      ]
+    },
+    {
+      "day": 144,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 33,
+          "chapterEnd": 33,
+          "label": "Numbers 33"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 78,
+          "chapterEnd": 78,
+          "verseStart": 1,
+          "verseEnd": 39,
+          "label": "Psalm 78:1-39"
+        }
+      ]
+    },
+    {
+      "day": 145,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 34,
+          "chapterEnd": 34,
+          "label": "Numbers 34"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 78,
+          "chapterEnd": 78,
+          "verseStart": 40,
+          "verseEnd": 72,
+          "label": "Psalm 78:40-72"
+        }
+      ]
+    },
+    {
+      "day": 146,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 35,
+          "chapterEnd": 35,
+          "label": "Numbers 35"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 79,
+          "chapterEnd": 79,
+          "label": "Psalm 79"
+        }
+      ]
+    },
+    {
+      "day": 147,
+      "readings": [
+        {
+          "book": "Numbers",
+          "osis": "NUM",
+          "chapterStart": 36,
+          "chapterEnd": 36,
+          "label": "Numbers 36"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 80,
+          "chapterEnd": 80,
+          "label": "Psalm 80"
+        }
+      ]
+    },
+    {
+      "day": 148,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Deuteronomy 1"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 81,
+          "chapterEnd": 82,
+          "label": "Psalms 81-82"
+        }
+      ]
+    },
+    {
+      "day": 149,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Deuteronomy 2"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 83,
+          "chapterEnd": 84,
+          "label": "Psalms 83-84"
+        }
+      ]
+    },
+    {
+      "day": 150,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Deuteronomy 3"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 85,
+          "chapterEnd": 85,
+          "label": "Psalm 85"
+        }
+      ]
+    },
+    {
+      "day": 151,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Deuteronomy 4"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 86,
+          "chapterEnd": 87,
+          "label": "Psalms 86-87"
+        }
+      ]
+    },
+    {
+      "day": 152,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Deuteronomy 5"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 88,
+          "chapterEnd": 88,
+          "label": "Psalm 88"
+        }
+      ]
+    },
+    {
+      "day": 153,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Deuteronomy 6"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 89,
+          "chapterEnd": 89,
+          "label": "Psalm 89"
+        }
+      ]
+    },
+    {
+      "day": 154,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Deuteronomy 7"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 90,
+          "chapterEnd": 90,
+          "label": "Psalm 90"
+        }
+      ]
+    },
+    {
+      "day": 155,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Deuteronomy 8"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 91,
+          "chapterEnd": 91,
+          "label": "Psalm 91"
+        }
+      ]
+    },
+    {
+      "day": 156,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Deuteronomy 9"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 92,
+          "chapterEnd": 93,
+          "label": "Psalms 92-93"
+        }
+      ]
+    },
+    {
+      "day": 157,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Deuteronomy 10"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 94,
+          "chapterEnd": 94,
+          "label": "Psalm 94"
+        }
+      ]
+    },
+    {
+      "day": 158,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Deuteronomy 11"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 95,
+          "chapterEnd": 96,
+          "label": "Psalms 95-96"
+        }
+      ]
+    },
+    {
+      "day": 159,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Deuteronomy 12"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 97,
+          "chapterEnd": 98,
+          "label": "Psalms 97-98"
+        }
+      ]
+    },
+    {
+      "day": 160,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 13,
+          "chapterEnd": 14,
+          "label": "Deuteronomy 13-14"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 99,
+          "chapterEnd": 101,
+          "label": "Psalms 99-101"
+        }
+      ]
+    },
+    {
+      "day": 161,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Deuteronomy 15"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 102,
+          "chapterEnd": 102,
+          "label": "Psalm 102"
+        }
+      ]
+    },
+    {
+      "day": 162,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Deuteronomy 16"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 103,
+          "chapterEnd": 103,
+          "label": "Psalm 103"
+        }
+      ]
+    },
+    {
+      "day": 163,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Deuteronomy 17"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 104,
+          "chapterEnd": 104,
+          "label": "Psalm 104"
+        }
+      ]
+    },
+    {
+      "day": 164,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Deuteronomy 18"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 105,
+          "chapterEnd": 105,
+          "label": "Psalm 105"
+        }
+      ]
+    },
+    {
+      "day": 165,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Deuteronomy 19"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 106,
+          "chapterEnd": 106,
+          "label": "Psalm 106"
+        }
+      ]
+    },
+    {
+      "day": 166,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Deuteronomy 20"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 107,
+          "chapterEnd": 107,
+          "label": "Psalm 107"
+        }
+      ]
+    },
+    {
+      "day": 167,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Deuteronomy 21"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 108,
+          "chapterEnd": 109,
+          "label": "Psalms 108-109"
+        }
+      ]
+    },
+    {
+      "day": 168,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Deuteronomy 22"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 110,
+          "chapterEnd": 111,
+          "label": "Psalms 110-111"
+        }
+      ]
+    },
+    {
+      "day": 169,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Deuteronomy 23"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 112,
+          "chapterEnd": 113,
+          "label": "Psalms 112-113"
+        }
+      ]
+    },
+    {
+      "day": 170,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Deuteronomy 24"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 114,
+          "chapterEnd": 115,
+          "label": "Psalms 114-115"
+        }
+      ]
+    },
+    {
+      "day": 171,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Deuteronomy 25"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 116,
+          "chapterEnd": 116,
+          "label": "Psalm 116"
+        }
+      ]
+    },
+    {
+      "day": 172,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Deuteronomy 26"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 117,
+          "chapterEnd": 118,
+          "label": "Psalms 117-118"
+        }
+      ]
+    },
+    {
+      "day": 173,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 27,
+          "chapterEnd": 28,
+          "verseStart": 1,
+          "verseEnd": 19,
+          "label": "Deuteronomy 27:1-28:19"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 1,
+          "verseEnd": 24,
+          "label": "Psalm 119:1-24"
+        }
+      ]
+    },
+    {
+      "day": 174,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "verseStart": 20,
+          "verseEnd": 68,
+          "label": "Deuteronomy 28:20-68"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 25,
+          "verseEnd": 48,
+          "label": "Psalm 119:25-48"
+        }
+      ]
+    },
+    {
+      "day": 175,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "Deuteronomy 29"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 49,
+          "verseEnd": 72,
+          "label": "Psalm 119:49-72"
+        }
+      ]
+    },
+    {
+      "day": 176,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "Deuteronomy 30"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 73,
+          "verseEnd": 96,
+          "label": "Psalm 119:73-96"
+        }
+      ]
+    },
+    {
+      "day": 177,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "Deuteronomy 31"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 97,
+          "verseEnd": 120,
+          "label": "Psalm 119:97-120"
+        }
+      ]
+    },
+    {
+      "day": 178,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "Deuteronomy 32"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 121,
+          "verseEnd": 144,
+          "label": "Psalm 119:121-144"
+        }
+      ]
+    },
+    {
+      "day": 179,
+      "readings": [
+        {
+          "book": "Deuteronomy",
+          "osis": "DEU",
+          "chapterStart": 33,
+          "chapterEnd": 34,
+          "label": "Deuteronomy 33-34"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 119,
+          "chapterEnd": 119,
+          "verseStart": 145,
+          "verseEnd": 176,
+          "label": "Psalm 119:145-176"
+        }
+      ]
+    },
+    {
+      "day": 180,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Joshua 1"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 120,
+          "chapterEnd": 122,
+          "label": "Psalms 120-122"
+        }
+      ]
+    },
+    {
+      "day": 181,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Joshua 2"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 123,
+          "chapterEnd": 125,
+          "label": "Psalms 123-125"
+        }
+      ]
+    },
+    {
+      "day": 182,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Joshua 3"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 126,
+          "chapterEnd": 128,
+          "label": "Psalms 126-128"
+        }
+      ]
+    },
+    {
+      "day": 183,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Joshua 4"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 129,
+          "chapterEnd": 131,
+          "label": "Psalms 129-131"
+        }
+      ]
+    },
+    {
+      "day": 184,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Joshua 5"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 132,
+          "chapterEnd": 134,
+          "label": "Psalms 132-134"
+        }
+      ]
+    },
+    {
+      "day": 185,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Joshua 6"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 135,
+          "chapterEnd": 136,
+          "label": "Psalms 135-136"
+        }
+      ]
+    },
+    {
+      "day": 186,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Joshua 7"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 137,
+          "chapterEnd": 138,
+          "label": "Psalms 137-138"
+        }
+      ]
+    },
+    {
+      "day": 187,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Joshua 8"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 139,
+          "chapterEnd": 139,
+          "label": "Psalm 139"
+        }
+      ]
+    },
+    {
+      "day": 188,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Joshua 9"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 140,
+          "chapterEnd": 141,
+          "label": "Psalms 140-141"
+        }
+      ]
+    },
+    {
+      "day": 189,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Joshua 10"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 142,
+          "chapterEnd": 143,
+          "label": "Psalms 142-143"
+        }
+      ]
+    },
+    {
+      "day": 190,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Joshua 11"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 144,
+          "chapterEnd": 144,
+          "label": "Psalm 144"
+        }
+      ]
+    },
+    {
+      "day": 191,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 12,
+          "chapterEnd": 13,
+          "label": "Joshua 12-13"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 145,
+          "chapterEnd": 145,
+          "label": "Psalm 145"
+        }
+      ]
+    },
+    {
+      "day": 192,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 14,
+          "chapterEnd": 15,
+          "label": "Joshua 14-15"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 146,
+          "chapterEnd": 147,
+          "label": "Psalms 146-147"
+        }
+      ]
+    },
+    {
+      "day": 193,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 16,
+          "chapterEnd": 17,
+          "label": "Joshua 16-17"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 148,
+          "chapterEnd": 148,
+          "label": "Psalm 148"
+        }
+      ]
+    },
+    {
+      "day": 194,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 18,
+          "chapterEnd": 19,
+          "label": "Joshua 18-19"
+        },
+        {
+          "book": "Psalms",
+          "osis": "PSA",
+          "chapterStart": 149,
+          "chapterEnd": 150,
+          "label": "Psalms 149-150"
+        }
+      ]
+    },
+    {
+      "day": 195,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 20,
+          "chapterEnd": 21,
+          "label": "Joshua 20-21"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Acts 1"
+        }
+      ]
+    },
+    {
+      "day": 196,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Joshua 22"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Acts 2"
+        }
+      ]
+    },
+    {
+      "day": 197,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Joshua 23"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Acts 3"
+        }
+      ]
+    },
+    {
+      "day": 198,
+      "readings": [
+        {
+          "book": "Joshua",
+          "osis": "JOS",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Joshua 24"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Acts 4"
+        }
+      ]
+    },
+    {
+      "day": 199,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Judges 1"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Acts 5"
+        }
+      ]
+    },
+    {
+      "day": 200,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Judges 2"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Acts 6"
+        }
+      ]
+    },
+    {
+      "day": 201,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Judges 3"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Acts 7"
+        }
+      ]
+    },
+    {
+      "day": 202,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Judges 4"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Acts 8"
+        }
+      ]
+    },
+    {
+      "day": 203,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Judges 5"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Acts 9"
+        }
+      ]
+    },
+    {
+      "day": 204,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Judges 6"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Acts 10"
+        }
+      ]
+    },
+    {
+      "day": 205,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Judges 7"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Acts 11"
+        }
+      ]
+    },
+    {
+      "day": 206,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Judges 8"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Acts 12"
+        }
+      ]
+    },
+    {
+      "day": 207,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Judges 9"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Acts 13"
+        }
+      ]
+    },
+    {
+      "day": 208,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Judges 10"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Acts 14"
+        }
+      ]
+    },
+    {
+      "day": 209,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Judges 11"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Acts 15"
+        }
+      ]
+    },
+    {
+      "day": 210,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Judges 12"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Acts 16"
+        }
+      ]
+    },
+    {
+      "day": 211,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Judges 13"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Acts 17"
+        }
+      ]
+    },
+    {
+      "day": 212,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Judges 14"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Acts 18"
+        }
+      ]
+    },
+    {
+      "day": 213,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Judges 15"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Acts 19"
+        }
+      ]
+    },
+    {
+      "day": 214,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Judges 16"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Acts 20"
+        }
+      ]
+    },
+    {
+      "day": 215,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Judges 17"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Acts 21"
+        }
+      ]
+    },
+    {
+      "day": 216,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Judges 18"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Acts 22"
+        }
+      ]
+    },
+    {
+      "day": 217,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Judges 19"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "Acts 23"
+        }
+      ]
+    },
+    {
+      "day": 218,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Judges 20"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "Acts 24"
+        }
+      ]
+    },
+    {
+      "day": 219,
+      "readings": [
+        {
+          "book": "Judges",
+          "osis": "JDG",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Judges 21"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "Acts 25"
+        }
+      ]
+    },
+    {
+      "day": 220,
+      "readings": [
+        {
+          "book": "Ruth",
+          "osis": "RUT",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Ruth 1"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "Acts 26"
+        }
+      ]
+    },
+    {
+      "day": 221,
+      "readings": [
+        {
+          "book": "Ruth",
+          "osis": "RUT",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Ruth 2"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "Acts 27"
+        }
+      ]
+    },
+    {
+      "day": 222,
+      "readings": [
+        {
+          "book": "Ruth",
+          "osis": "RUT",
+          "chapterStart": 3,
+          "chapterEnd": 4,
+          "label": "Ruth 3-4"
+        },
+        {
+          "book": "Acts",
+          "osis": "ACT",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "Acts 28"
+        }
+      ]
+    },
+    {
+      "day": 223,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Samuel 1"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Romans 1"
+        }
+      ]
+    },
+    {
+      "day": 224,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Samuel 2"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Romans 2"
+        }
+      ]
+    },
+    {
+      "day": 225,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Samuel 3"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Romans 3"
+        }
+      ]
+    },
+    {
+      "day": 226,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 Samuel 4"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Romans 4"
+        }
+      ]
+    },
+    {
+      "day": 227,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 5,
+          "chapterEnd": 6,
+          "label": "1 Samuel 5-6"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Romans 5"
+        }
+      ]
+    },
+    {
+      "day": 228,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 7,
+          "chapterEnd": 8,
+          "label": "1 Samuel 7-8"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Romans 6"
+        }
+      ]
+    },
+    {
+      "day": 229,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "1 Samuel 9"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Romans 7"
+        }
+      ]
+    },
+    {
+      "day": 230,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "1 Samuel 10"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Romans 8"
+        }
+      ]
+    },
+    {
+      "day": 231,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "1 Samuel 11"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Romans 9"
+        }
+      ]
+    },
+    {
+      "day": 232,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "1 Samuel 12"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Romans 10"
+        }
+      ]
+    },
+    {
+      "day": 233,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "1 Samuel 13"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Romans 11"
+        }
+      ]
+    },
+    {
+      "day": 234,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "1 Samuel 14"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Romans 12"
+        }
+      ]
+    },
+    {
+      "day": 235,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "1 Samuel 15"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Romans 13"
+        }
+      ]
+    },
+    {
+      "day": 236,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "1 Samuel 16"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Romans 14"
+        }
+      ]
+    },
+    {
+      "day": 237,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "1 Samuel 17"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Romans 15"
+        }
+      ]
+    },
+    {
+      "day": 238,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "1 Samuel 18"
+        },
+        {
+          "book": "Romans",
+          "osis": "ROM",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Romans 16"
+        }
+      ]
+    },
+    {
+      "day": 239,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "1 Samuel 19"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Corinthians 1"
+        }
+      ]
+    },
+    {
+      "day": 240,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "1 Samuel 20"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Corinthians 2"
+        }
+      ]
+    },
+    {
+      "day": 241,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 21,
+          "chapterEnd": 22,
+          "label": "1 Samuel 21-22"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Corinthians 3"
+        }
+      ]
+    },
+    {
+      "day": 242,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "1 Samuel 23"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 Corinthians 4"
+        }
+      ]
+    },
+    {
+      "day": 243,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "1 Samuel 24"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "1 Corinthians 5"
+        }
+      ]
+    },
+    {
+      "day": 244,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "1 Samuel 25"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "1 Corinthians 6"
+        }
+      ]
+    },
+    {
+      "day": 245,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "1 Samuel 26"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "1 Corinthians 7"
+        }
+      ]
+    },
+    {
+      "day": 246,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 27,
+          "chapterEnd": 27,
+          "label": "1 Samuel 27"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "1 Corinthians 8"
+        }
+      ]
+    },
+    {
+      "day": 247,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "1 Samuel 28"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "1 Corinthians 9"
+        }
+      ]
+    },
+    {
+      "day": 248,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 29,
+          "chapterEnd": 30,
+          "label": "1 Samuel 29-30"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "1 Corinthians 10"
+        }
+      ]
+    },
+    {
+      "day": 249,
+      "readings": [
+        {
+          "book": "1 Samuel",
+          "osis": "1SA",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "1 Samuel 31"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "1 Corinthians 11"
+        }
+      ]
+    },
+    {
+      "day": 250,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Samuel 1"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "1 Corinthians 12"
+        }
+      ]
+    },
+    {
+      "day": 251,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Samuel 2"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "1 Corinthians 13"
+        }
+      ]
+    },
+    {
+      "day": 252,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Samuel 3"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "1 Corinthians 14"
+        }
+      ]
+    },
+    {
+      "day": 253,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 4,
+          "chapterEnd": 5,
+          "label": "2 Samuel 4-5"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "1 Corinthians 15"
+        }
+      ]
+    },
+    {
+      "day": 254,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "2 Samuel 6"
+        },
+        {
+          "book": "1 Corinthians",
+          "osis": "1CO",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "1 Corinthians 16"
+        }
+      ]
+    },
+    {
+      "day": 255,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "2 Samuel 7"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Corinthians 1"
+        }
+      ]
+    },
+    {
+      "day": 256,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 8,
+          "chapterEnd": 9,
+          "label": "2 Samuel 8-9"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Corinthians 2"
+        }
+      ]
+    },
+    {
+      "day": 257,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "2 Samuel 10"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Corinthians 3"
+        }
+      ]
+    },
+    {
+      "day": 258,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "2 Samuel 11"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "2 Corinthians 4"
+        }
+      ]
+    },
+    {
+      "day": 259,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "2 Samuel 12"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "2 Corinthians 5"
+        }
+      ]
+    },
+    {
+      "day": 260,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "2 Samuel 13"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "2 Corinthians 6"
+        }
+      ]
+    },
+    {
+      "day": 261,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "2 Samuel 14"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "2 Corinthians 7"
+        }
+      ]
+    },
+    {
+      "day": 262,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "2 Samuel 15"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "2 Corinthians 8"
+        }
+      ]
+    },
+    {
+      "day": 263,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "2 Samuel 16"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "2 Corinthians 9"
+        }
+      ]
+    },
+    {
+      "day": 264,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "2 Samuel 17"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "2 Corinthians 10"
+        }
+      ]
+    },
+    {
+      "day": 265,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "2 Samuel 18"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "2 Corinthians 11"
+        }
+      ]
+    },
+    {
+      "day": 266,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "2 Samuel 19"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "2 Corinthians 12"
+        }
+      ]
+    },
+    {
+      "day": 267,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "2 Samuel 20"
+        },
+        {
+          "book": "2 Corinthians",
+          "osis": "2CO",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "2 Corinthians 13"
+        }
+      ]
+    },
+    {
+      "day": 268,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "2 Samuel 21"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Galatians 1"
+        }
+      ]
+    },
+    {
+      "day": 269,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "2 Samuel 22"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Galatians 2"
+        }
+      ]
+    },
+    {
+      "day": 270,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "2 Samuel 23"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Galatians 3"
+        }
+      ]
+    },
+    {
+      "day": 271,
+      "readings": [
+        {
+          "book": "2 Samuel",
+          "osis": "2SA",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "2 Samuel 24"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Galatians 4"
+        }
+      ]
+    },
+    {
+      "day": 272,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Kings 1"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Galatians 5"
+        }
+      ]
+    },
+    {
+      "day": 273,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Kings 2"
+        },
+        {
+          "book": "Galatians",
+          "osis": "GAL",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Galatians 6"
+        }
+      ]
+    },
+    {
+      "day": 274,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Kings 3"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Ephesians 1"
+        }
+      ]
+    },
+    {
+      "day": 275,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 4,
+          "chapterEnd": 5,
+          "label": "1 Kings 4-5"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Ephesians 2"
+        }
+      ]
+    },
+    {
+      "day": 276,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "1 Kings 6"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Ephesians 3"
+        }
+      ]
+    },
+    {
+      "day": 277,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "1 Kings 7"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Ephesians 4"
+        }
+      ]
+    },
+    {
+      "day": 278,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "1 Kings 8"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Ephesians 5"
+        }
+      ]
+    },
+    {
+      "day": 279,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "1 Kings 9"
+        },
+        {
+          "book": "Ephesians",
+          "osis": "EPH",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Ephesians 6"
+        }
+      ]
+    },
+    {
+      "day": 280,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "1 Kings 10"
+        },
+        {
+          "book": "Philippians",
+          "osis": "PHP",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Philippians 1"
+        }
+      ]
+    },
+    {
+      "day": 281,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "1 Kings 11"
+        },
+        {
+          "book": "Philippians",
+          "osis": "PHP",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Philippians 2"
+        }
+      ]
+    },
+    {
+      "day": 282,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "1 Kings 12"
+        },
+        {
+          "book": "Philippians",
+          "osis": "PHP",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Philippians 3"
+        }
+      ]
+    },
+    {
+      "day": 283,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "1 Kings 13"
+        },
+        {
+          "book": "Philippians",
+          "osis": "PHP",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Philippians 4"
+        }
+      ]
+    },
+    {
+      "day": 284,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "1 Kings 14"
+        },
+        {
+          "book": "Colossians",
+          "osis": "COL",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Colossians 1"
+        }
+      ]
+    },
+    {
+      "day": 285,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "1 Kings 15"
+        },
+        {
+          "book": "Colossians",
+          "osis": "COL",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Colossians 2"
+        }
+      ]
+    },
+    {
+      "day": 286,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "1 Kings 16"
+        },
+        {
+          "book": "Colossians",
+          "osis": "COL",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Colossians 3"
+        }
+      ]
+    },
+    {
+      "day": 287,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "1 Kings 17"
+        },
+        {
+          "book": "Colossians",
+          "osis": "COL",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Colossians 4"
+        }
+      ]
+    },
+    {
+      "day": 288,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "1 Kings 18"
+        },
+        {
+          "book": "1 Thessalonians",
+          "osis": "1TH",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Thessalonians 1"
+        }
+      ]
+    },
+    {
+      "day": 289,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "1 Kings 19"
+        },
+        {
+          "book": "1 Thessalonians",
+          "osis": "1TH",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Thessalonians 2"
+        }
+      ]
+    },
+    {
+      "day": 290,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "1 Kings 20"
+        },
+        {
+          "book": "1 Thessalonians",
+          "osis": "1TH",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Thessalonians 3"
+        }
+      ]
+    },
+    {
+      "day": 291,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "1 Kings 21"
+        },
+        {
+          "book": "1 Thessalonians",
+          "osis": "1TH",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 Thessalonians 4"
+        }
+      ]
+    },
+    {
+      "day": 292,
+      "readings": [
+        {
+          "book": "1 Kings",
+          "osis": "1KI",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "1 Kings 22"
+        },
+        {
+          "book": "1 Thessalonians",
+          "osis": "1TH",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "1 Thessalonians 5"
+        }
+      ]
+    },
+    {
+      "day": 293,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Kings 1"
+        },
+        {
+          "book": "2 Thessalonians",
+          "osis": "2TH",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Thessalonians 1"
+        }
+      ]
+    },
+    {
+      "day": 294,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Kings 2"
+        },
+        {
+          "book": "2 Thessalonians",
+          "osis": "2TH",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Thessalonians 2"
+        }
+      ]
+    },
+    {
+      "day": 295,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Kings 3"
+        },
+        {
+          "book": "2 Thessalonians",
+          "osis": "2TH",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Thessalonians 3"
+        }
+      ]
+    },
+    {
+      "day": 296,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "2 Kings 4"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Timothy 1"
+        }
+      ]
+    },
+    {
+      "day": 297,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "2 Kings 5"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Timothy 2"
+        }
+      ]
+    },
+    {
+      "day": 298,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "2 Kings 6"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Timothy 3"
+        }
+      ]
+    },
+    {
+      "day": 299,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "2 Kings 7"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 Timothy 4"
+        }
+      ]
+    },
+    {
+      "day": 300,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "2 Kings 8"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "1 Timothy 5"
+        }
+      ]
+    },
+    {
+      "day": 301,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "2 Kings 9"
+        },
+        {
+          "book": "1 Timothy",
+          "osis": "1TI",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "1 Timothy 6"
+        }
+      ]
+    },
+    {
+      "day": 302,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 10,
+          "chapterEnd": 11,
+          "label": "2 Kings 10-11"
+        },
+        {
+          "book": "2 Timothy",
+          "osis": "2TI",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Timothy 1"
+        }
+      ]
+    },
+    {
+      "day": 303,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "2 Kings 12"
+        },
+        {
+          "book": "2 Timothy",
+          "osis": "2TI",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Timothy 2"
+        }
+      ]
+    },
+    {
+      "day": 304,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "2 Kings 13"
+        },
+        {
+          "book": "2 Timothy",
+          "osis": "2TI",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Timothy 3"
+        }
+      ]
+    },
+    {
+      "day": 305,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "2 Kings 14"
+        },
+        {
+          "book": "2 Timothy",
+          "osis": "2TI",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "2 Timothy 4"
+        }
+      ]
+    },
+    {
+      "day": 306,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "2 Kings 15"
+        },
+        {
+          "book": "Titus",
+          "osis": "TIT",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Titus 1"
+        }
+      ]
+    },
+    {
+      "day": 307,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "2 Kings 16"
+        },
+        {
+          "book": "Titus",
+          "osis": "TIT",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Titus 2"
+        }
+      ]
+    },
+    {
+      "day": 308,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "2 Kings 17"
+        },
+        {
+          "book": "Titus",
+          "osis": "TIT",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Titus 3"
+        }
+      ]
+    },
+    {
+      "day": 309,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "2 Kings 18"
+        },
+        {
+          "book": "Philemon",
+          "osis": "PHM",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Philemon"
+        }
+      ]
+    },
+    {
+      "day": 310,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "2 Kings 19"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Hebrews 1"
+        }
+      ]
+    },
+    {
+      "day": 311,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "2 Kings 20"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Hebrews 2"
+        }
+      ]
+    },
+    {
+      "day": 312,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "2 Kings 21"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Hebrews 3"
+        }
+      ]
+    },
+    {
+      "day": 313,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "2 Kings 22"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Hebrews 4"
+        }
+      ]
+    },
+    {
+      "day": 314,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "2 Kings 23"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Hebrews 5"
+        }
+      ]
+    },
+    {
+      "day": 315,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "2 Kings 24"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Hebrews 6"
+        }
+      ]
+    },
+    {
+      "day": 316,
+      "readings": [
+        {
+          "book": "2 Kings",
+          "osis": "2KI",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "2 Kings 25"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Hebrews 7"
+        }
+      ]
+    },
+    {
+      "day": 317,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 1,
+          "chapterEnd": 2,
+          "label": "1 Chronicles 1-2"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Hebrews 8"
+        }
+      ]
+    },
+    {
+      "day": 318,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 3,
+          "chapterEnd": 4,
+          "label": "1 Chronicles 3-4"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Hebrews 9"
+        }
+      ]
+    },
+    {
+      "day": 319,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 5,
+          "chapterEnd": 6,
+          "label": "1 Chronicles 5-6"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Hebrews 10"
+        }
+      ]
+    },
+    {
+      "day": 320,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 7,
+          "chapterEnd": 8,
+          "label": "1 Chronicles 7-8"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Hebrews 11"
+        }
+      ]
+    },
+    {
+      "day": 321,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 9,
+          "chapterEnd": 10,
+          "label": "1 Chronicles 9-10"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Hebrews 12"
+        }
+      ]
+    },
+    {
+      "day": 322,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 11,
+          "chapterEnd": 12,
+          "label": "1 Chronicles 11-12"
+        },
+        {
+          "book": "Hebrews",
+          "osis": "HEB",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Hebrews 13"
+        }
+      ]
+    },
+    {
+      "day": 323,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 13,
+          "chapterEnd": 14,
+          "label": "1 Chronicles 13-14"
+        },
+        {
+          "book": "James",
+          "osis": "JAS",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "James 1"
+        }
+      ]
+    },
+    {
+      "day": 324,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "1 Chronicles 15"
+        },
+        {
+          "book": "James",
+          "osis": "JAS",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "James 2"
+        }
+      ]
+    },
+    {
+      "day": 325,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "1 Chronicles 16"
+        },
+        {
+          "book": "James",
+          "osis": "JAS",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "James 3"
+        }
+      ]
+    },
+    {
+      "day": 326,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "1 Chronicles 17"
+        },
+        {
+          "book": "James",
+          "osis": "JAS",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "James 4"
+        }
+      ]
+    },
+    {
+      "day": 327,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "1 Chronicles 18"
+        },
+        {
+          "book": "James",
+          "osis": "JAS",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "James 5"
+        }
+      ]
+    },
+    {
+      "day": 328,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 19,
+          "chapterEnd": 20,
+          "label": "1 Chronicles 19-20"
+        },
+        {
+          "book": "1 Peter",
+          "osis": "1PE",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 Peter 1"
+        }
+      ]
+    },
+    {
+      "day": 329,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "1 Chronicles 21"
+        },
+        {
+          "book": "1 Peter",
+          "osis": "1PE",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 Peter 2"
+        }
+      ]
+    },
+    {
+      "day": 330,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "1 Chronicles 22"
+        },
+        {
+          "book": "1 Peter",
+          "osis": "1PE",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 Peter 3"
+        }
+      ]
+    },
+    {
+      "day": 331,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 23,
+          "chapterEnd": 23,
+          "label": "1 Chronicles 23"
+        },
+        {
+          "book": "1 Peter",
+          "osis": "1PE",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 Peter 4"
+        }
+      ]
+    },
+    {
+      "day": 332,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 24,
+          "chapterEnd": 25,
+          "label": "1 Chronicles 24-25"
+        },
+        {
+          "book": "1 Peter",
+          "osis": "1PE",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "1 Peter 5"
+        }
+      ]
+    },
+    {
+      "day": 333,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 26,
+          "chapterEnd": 27,
+          "label": "1 Chronicles 26-27"
+        },
+        {
+          "book": "2 Peter",
+          "osis": "2PE",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Peter 1"
+        }
+      ]
+    },
+    {
+      "day": 334,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 28,
+          "chapterEnd": 28,
+          "label": "1 Chronicles 28"
+        },
+        {
+          "book": "2 Peter",
+          "osis": "2PE",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Peter 2"
+        }
+      ]
+    },
+    {
+      "day": 335,
+      "readings": [
+        {
+          "book": "1 Chronicles",
+          "osis": "1CH",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "1 Chronicles 29"
+        },
+        {
+          "book": "2 Peter",
+          "osis": "2PE",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "2 Peter 3"
+        }
+      ]
+    },
+    {
+      "day": 336,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 Chronicles 1"
+        },
+        {
+          "book": "1 John",
+          "osis": "1JN",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "1 John 1"
+        }
+      ]
+    },
+    {
+      "day": 337,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "2 Chronicles 2"
+        },
+        {
+          "book": "1 John",
+          "osis": "1JN",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "1 John 2"
+        }
+      ]
+    },
+    {
+      "day": 338,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 3,
+          "chapterEnd": 4,
+          "label": "2 Chronicles 3-4"
+        },
+        {
+          "book": "1 John",
+          "osis": "1JN",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "1 John 3"
+        }
+      ]
+    },
+    {
+      "day": 339,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 5,
+          "chapterEnd": 6,
+          "verseStart": 1,
+          "verseEnd": 11,
+          "label": "2 Chronicles 5:1-6:11"
+        },
+        {
+          "book": "1 John",
+          "osis": "1JN",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "1 John 4"
+        }
+      ]
+    },
+    {
+      "day": 340,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "verseStart": 12,
+          "verseEnd": 42,
+          "label": "2 Chronicles 6:12-42"
+        },
+        {
+          "book": "1 John",
+          "osis": "1JN",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "1 John 5"
+        }
+      ]
+    },
+    {
+      "day": 341,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "2 Chronicles 7"
+        },
+        {
+          "book": "2 John",
+          "osis": "2JN",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "2 John"
+        }
+      ]
+    },
+    {
+      "day": 342,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "2 Chronicles 8"
+        },
+        {
+          "book": "3 John",
+          "osis": "3JN",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "3 John"
+        }
+      ]
+    },
+    {
+      "day": 343,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "2 Chronicles 9"
+        },
+        {
+          "book": "Jude",
+          "osis": "JUD",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Jude"
+        }
+      ]
+    },
+    {
+      "day": 344,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "2 Chronicles 10"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 1,
+          "chapterEnd": 1,
+          "label": "Revelation 1"
+        }
+      ]
+    },
+    {
+      "day": 345,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 11,
+          "chapterEnd": 12,
+          "label": "2 Chronicles 11-12"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 2,
+          "chapterEnd": 2,
+          "label": "Revelation 2"
+        }
+      ]
+    },
+    {
+      "day": 346,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "2 Chronicles 13"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 3,
+          "chapterEnd": 3,
+          "label": "Revelation 3"
+        }
+      ]
+    },
+    {
+      "day": 347,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 14,
+          "chapterEnd": 15,
+          "label": "2 Chronicles 14-15"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 4,
+          "chapterEnd": 4,
+          "label": "Revelation 4"
+        }
+      ]
+    },
+    {
+      "day": 348,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "2 Chronicles 16"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 5,
+          "chapterEnd": 5,
+          "label": "Revelation 5"
+        }
+      ]
+    },
+    {
+      "day": 349,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "2 Chronicles 17"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 6,
+          "chapterEnd": 6,
+          "label": "Revelation 6"
+        }
+      ]
+    },
+    {
+      "day": 350,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "2 Chronicles 18"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 7,
+          "chapterEnd": 7,
+          "label": "Revelation 7"
+        }
+      ]
+    },
+    {
+      "day": 351,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 19,
+          "chapterEnd": 20,
+          "label": "2 Chronicles 19-20"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 8,
+          "chapterEnd": 8,
+          "label": "Revelation 8"
+        }
+      ]
+    },
+    {
+      "day": 352,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "2 Chronicles 21"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 9,
+          "chapterEnd": 9,
+          "label": "Revelation 9"
+        }
+      ]
+    },
+    {
+      "day": 353,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 22,
+          "chapterEnd": 23,
+          "label": "2 Chronicles 22-23"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 10,
+          "chapterEnd": 10,
+          "label": "Revelation 10"
+        }
+      ]
+    },
+    {
+      "day": 354,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 24,
+          "chapterEnd": 24,
+          "label": "2 Chronicles 24"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 11,
+          "chapterEnd": 11,
+          "label": "Revelation 11"
+        }
+      ]
+    },
+    {
+      "day": 355,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 25,
+          "chapterEnd": 25,
+          "label": "2 Chronicles 25"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 12,
+          "chapterEnd": 12,
+          "label": "Revelation 12"
+        }
+      ]
+    },
+    {
+      "day": 356,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 26,
+          "chapterEnd": 26,
+          "label": "2 Chronicles 26"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 13,
+          "chapterEnd": 13,
+          "label": "Revelation 13"
+        }
+      ]
+    },
+    {
+      "day": 357,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 27,
+          "chapterEnd": 28,
+          "label": "2 Chronicles 27-28"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 14,
+          "chapterEnd": 14,
+          "label": "Revelation 14"
+        }
+      ]
+    },
+    {
+      "day": 358,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 29,
+          "chapterEnd": 29,
+          "label": "2 Chronicles 29"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 15,
+          "chapterEnd": 15,
+          "label": "Revelation 15"
+        }
+      ]
+    },
+    {
+      "day": 359,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 30,
+          "chapterEnd": 30,
+          "label": "2 Chronicles 30"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 16,
+          "chapterEnd": 16,
+          "label": "Revelation 16"
+        }
+      ]
+    },
+    {
+      "day": 360,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 31,
+          "chapterEnd": 31,
+          "label": "2 Chronicles 31"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 17,
+          "chapterEnd": 17,
+          "label": "Revelation 17"
+        }
+      ]
+    },
+    {
+      "day": 361,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 32,
+          "chapterEnd": 32,
+          "label": "2 Chronicles 32"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 18,
+          "chapterEnd": 18,
+          "label": "Revelation 18"
+        }
+      ]
+    },
+    {
+      "day": 362,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 33,
+          "chapterEnd": 33,
+          "label": "2 Chronicles 33"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 19,
+          "chapterEnd": 19,
+          "label": "Revelation 19"
+        }
+      ]
+    },
+    {
+      "day": 363,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 34,
+          "chapterEnd": 34,
+          "label": "2 Chronicles 34"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 20,
+          "chapterEnd": 20,
+          "label": "Revelation 20"
+        }
+      ]
+    },
+    {
+      "day": 364,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 35,
+          "chapterEnd": 35,
+          "label": "2 Chronicles 35"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 21,
+          "chapterEnd": 21,
+          "label": "Revelation 21"
+        }
+      ]
+    },
+    {
+      "day": 365,
+      "readings": [
+        {
+          "book": "2 Chronicles",
+          "osis": "2CH",
+          "chapterStart": 36,
+          "chapterEnd": 36,
+          "label": "2 Chronicles 36"
+        },
+        {
+          "book": "Revelation",
+          "osis": "REV",
+          "chapterStart": 22,
+          "chapterEnd": 22,
+          "label": "Revelation 22"
+        }
+      ]
+    }
+  ]
+}

@@ -16,13 +16,39 @@ export default defineConfig({
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+        globIgnores: ['plan-days/**'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => /^\/api\/plan-days\/(index|\d{4}-\d{2}-\d{2})$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'plan-days-enrichment',
+              networkTimeoutSeconds: 5,
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/plan-days/'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'plan-days-static',
+              networkTimeoutSeconds: 5,
+            },
+          },
+        ],
       },
       manifest: {
         name: 'SanctuaryNotes',
         short_name: 'Sanctuary',
-        description: 'Offline-first progressive web app for taking sermon notes',
+        description: 'Offline-first progressive web app for sermon notes and the Two-Year Bible Reading Plan',
         theme_color: '#ffffff',
         background_color: '#ffffff',
         display: 'standalone',

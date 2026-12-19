@@ -157,4 +157,94 @@ describe('firestore.rules', () => {
       await assertFails(setDoc(doc(aliceDb, 'admin', 'secret'), { ok: true }))
     })
   })
+
+  describe('plan notes optional fields', () => {
+    it('allows creating and liking a public plan reflection note with planId and planDay', async () => {
+      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const bobDb = testEnv.authenticatedContext('bob').firestore()
+
+      await assertSucceeds(
+        setDoc(
+          doc(aliceDb, 'notes', 'plan-day-1'),
+          validNote('alice', {
+            preacher: '',
+            seriesTitle: 'Two-Year Reading Plan',
+            isPublic: true,
+            planId: 'two-year-volume-1',
+            planDay: 1,
+          }),
+        ),
+      )
+
+      await assertSucceeds(
+        updateDoc(doc(bobDb, 'notes', 'plan-day-1'), { heartCount: increment(1) }),
+      )
+    })
+
+    it('rejects invalid planId or planDay types', async () => {
+      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      await assertFails(
+        setDoc(doc(aliceDb, 'notes', 'bad-plan-id'), validNote('alice', { planId: '' })),
+      )
+      await assertFails(
+        setDoc(doc(aliceDb, 'notes', 'bad-plan-day'), validNote('alice', { planDay: 0 })),
+      )
+      await assertFails(
+        setDoc(doc(aliceDb, 'notes', 'bad-plan-day-str'), validNote('alice', { planDay: '1' })),
+      )
+    })
+  })
+
+  describe('planProgress owner-only access', () => {
+    const validProgress = (userId: string, overrides: Record<string, unknown> = {}) => ({
+      userId,
+      planId: 'two-year-volume-1',
+      startDate: '2027-01-01',
+      completedDays: [1, 2, 3],
+      updatedAt: new Date('2027-01-03T12:00:00Z'),
+      ...overrides,
+    })
+
+    it('allows owner CRUD on their own planProgress doc (including reading before creation)', async () => {
+      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const ref = doc(aliceDb, 'planProgress', 'alice_two-year-volume-1')
+
+      // Listening/reading own non-existent progress doc succeeds
+      await assertSucceeds(getDoc(ref))
+      await assertSucceeds(setDoc(ref, validProgress('alice')))
+      await assertSucceeds(getDoc(ref))
+      await assertSucceeds(updateDoc(ref, { completedDays: [1, 2, 3, 4], startDate: '2027-01-02' }))
+      await assertSucceeds(deleteDoc(ref))
+    })
+
+    it('denies non-owners and unauthenticated users from reading or modifying planProgress', async () => {
+      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const bobDb = testEnv.authenticatedContext('bob').firestore()
+      const anonDb = testEnv.unauthenticatedContext().firestore()
+      const docId = 'alice_two-year-volume-1'
+
+      await assertSucceeds(setDoc(doc(aliceDb, 'planProgress', docId), validProgress('alice')))
+
+      await assertFails(getDoc(doc(anonDb, 'planProgress', docId)))
+      await assertFails(getDoc(doc(bobDb, 'planProgress', docId)))
+      await assertFails(updateDoc(doc(bobDb, 'planProgress', docId), { completedDays: [1] }))
+      await assertFails(deleteDoc(doc(bobDb, 'planProgress', docId)))
+      await assertFails(setDoc(doc(bobDb, 'planProgress', 'alice_other'), validProgress('alice', { planId: 'other' })))
+    })
+
+    it('validates planProgress shape and caps completedDays size at 731', async () => {
+      const aliceDb = testEnv.authenticatedContext('alice').firestore()
+      const tooMany = Array.from({ length: 732 }, (_, i) => i + 1)
+
+      await assertFails(
+        setDoc(doc(aliceDb, 'planProgress', 'alice_two-year-volume-1'), validProgress('alice', { completedDays: tooMany })),
+      )
+      await assertFails(
+        setDoc(doc(aliceDb, 'planProgress', 'alice_two-year-volume-1'), validProgress('alice', { startDate: 'bad' })),
+      )
+      await assertFails(
+        setDoc(doc(aliceDb, 'planProgress', 'wrong-id'), validProgress('alice')),
+      )
+    })
+  })
 })

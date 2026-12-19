@@ -1,0 +1,789 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  CalendarCheck,
+  CalendarDays,
+  CheckCircle2,
+  Circle,
+  ChevronLeft,
+  ChevronRight,
+  BookOpen,
+  ExternalLink,
+  Headphones,
+  MessageSquare,
+  Copy,
+  Check,
+  PenSquare,
+  Globe,
+  Lock,
+  Flame,
+  Coffee,
+  Loader2,
+  BookMarked,
+  LogIn,
+} from 'lucide-react';
+import { useAuth } from '../auth/AuthProvider';
+import { useNotes, usePlanProgress } from '../../lib/hooks';
+import { fetchBiblePassage } from '../../lib/bibleApi';
+import { sanitizeHtml } from '../../lib/sanitize';
+import {
+  DEFAULT_PLAN_ID,
+  PLAN_SERIES_TITLE,
+  PLAN_TAG,
+  computePlanStats,
+  findPlanDayNote,
+  formatDayTag,
+  formatLocalIsoDate,
+  formatReadableDate,
+  formatShortDate,
+  getDateForDay,
+  getDayForDate,
+  getReadingPlan,
+  isRestDay,
+  parseLocalIsoDate,
+  toBibleComUrl,
+  type PlanDay,
+  type PlanReading,
+} from '../../lib/readingPlan';
+import {
+  fetchDayEnrichment,
+  fetchPlanDaysManifest,
+  formatDuration,
+  type DayEnrichment,
+} from '../../lib/enrichment';
+import type { PlanReflectionPrefill } from '../editor/EditorView';
+
+interface PlanViewProps {
+  planId?: string;
+  initialDateIso?: string | null;
+  initialDay?: number | null;
+  onDateChange?: (dateIso: string, day: number) => void;
+  onWriteReflection: (prefill: PlanReflectionPrefill) => void;
+  onEditNote: (noteId: string) => void;
+  onRequestSignIn: () => void;
+}
+
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function PlanView({
+  planId = DEFAULT_PLAN_ID,
+  initialDateIso,
+  initialDay,
+  onDateChange,
+  onWriteReflection,
+  onEditNote,
+  onRequestSignIn,
+}: PlanViewProps) {
+  const { user } = useAuth();
+  const plan = useMemo(() => getReadingPlan(planId), [planId]);
+  const { startDate, completedDays, loading: progressLoading, toggleDayComplete } =
+    usePlanProgress(plan.planId);
+  const { notes } = useNotes();
+
+  const todayIso = useMemo(() => formatLocalIsoDate(), []);
+  const todayInfo = useMemo(
+    () => getDayForDate(plan, todayIso, startDate),
+    [plan, todayIso, startDate],
+  );
+
+  // Resolve initial day from deep link (date or day number) or default to today's scheduled day
+  const resolveRequestedDay = () => {
+    if (initialDay && initialDay >= 1 && initialDay <= plan.days.length) {
+      return initialDay;
+    }
+    if (initialDateIso) {
+      return getDayForDate(plan, initialDateIso, startDate).day;
+    }
+    return todayInfo.day;
+  };
+
+  const [selectedDay, setSelectedDay] = useState<number>(resolveRequestedDay);
+  const [subView, setSubView] = useState<'today' | 'overview'>('today');
+
+  // Re-sync selectedDay if deep-link props change externally
+  useEffect(() => {
+    if (initialDay && initialDay >= 1 && initialDay <= plan.days.length) {
+      setSelectedDay(initialDay);
+    } else if (initialDateIso) {
+      setSelectedDay(getDayForDate(plan, initialDateIso, startDate).day);
+    }
+  }, [initialDateIso, initialDay, plan, startDate]);
+
+  const selectedDateIso = useMemo(
+    () => getDateForDay(selectedDay, startDate),
+    [selectedDay, startDate],
+  );
+  const dayEntry: PlanDay = plan.days[selectedDay - 1] || plan.days[0];
+  const restDay = isRestDay(dayEntry);
+
+  const stats = useMemo(
+    () => computePlanStats(plan, completedDays, startDate, todayIso),
+    [plan, completedDays, startDate, todayIso],
+  );
+
+  const completedSet = useMemo(() => new Set(completedDays), [completedDays]);
+  const isCompleted = completedSet.has(selectedDay);
+
+  const existingReflection = useMemo(
+    () => (user ? findPlanDayNote(notes, plan.planId, selectedDay) : undefined),
+    [user, notes, plan.planId, selectedDay],
+  );
+
+  // Inline Bible passage expansion state
+  const [expandedReadings, setExpandedReadings] = useState<Record<string, boolean>>({});
+  const [passageHtml, setPassageHtml] = useState<Record<string, string | null>>({});
+  const [loadingReadings, setLoadingReadings] = useState<Record<string, boolean>>({});
+
+  // Daily enrichment + manifest state
+  const [enrichment, setEnrichment] = useState<DayEnrichment | null>(null);
+  const [manifestDates, setManifestDates] = useState<Set<string>>(new Set());
+  const [copiedGroupMe, setCopiedGroupMe] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
+  // Reset inline reading collapse when switching days
+  useEffect(() => {
+    setExpandedReadings({});
+    setCopiedGroupMe(false);
+  }, [selectedDay]);
+
+  // Notify parent for URL sync
+  useEffect(() => {
+    onDateChange?.(selectedDateIso, selectedDay);
+  }, [selectedDateIso, selectedDay, onDateChange]);
+
+  // Fetch enrichment JSON for selected calendar date (missing = hidden gracefully)
+  useEffect(() => {
+    let active = true;
+    setEnrichment(null);
+    fetchDayEnrichment(selectedDateIso).then((data) => {
+      if (active) setEnrichment(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedDateIso]);
+
+  // Fetch manifest once for overview podcast indicators
+  useEffect(() => {
+    let active = true;
+    fetchPlanDaysManifest().then((manifest) => {
+      if (active && manifest?.days) {
+        setManifestDates(new Set(manifest.days.map((d) => d.date)));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleReading = async (reading: PlanReading) => {
+    const key = `${selectedDay}:${reading.label}`;
+    const willOpen = !expandedReadings[key];
+    setExpandedReadings((prev) => ({ ...prev, [key]: willOpen }));
+
+    if (willOpen && passageHtml[key] === undefined) {
+      setLoadingReadings((prev) => ({ ...prev, [key]: true }));
+      const html = await fetchBiblePassage(reading);
+      setPassageHtml((prev) => ({ ...prev, [key]: html }));
+      setLoadingReadings((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  const handleToggleComplete = async () => {
+    if (!user) {
+      onRequestSignIn();
+      return;
+    }
+    setToggling(true);
+    try {
+      await toggleDayComplete(selectedDay);
+    } catch (err) {
+      console.error('Failed to update reading progress:', err);
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  const handleStartReflection = () => {
+    if (!user) {
+      onRequestSignIn();
+      return;
+    }
+    const readingsLabels = dayEntry.readings.map((r) => r.label);
+    const titleSuffix =
+      readingsLabels.length > 0
+        ? readingsLabels.join(' · ')
+        : dayEntry.label || 'Catch-up / Rest';
+    const bookTags = Array.from(
+      new Set(dayEntry.readings.map((r) => r.book.toLowerCase().replace(/\s+/g, ''))),
+    );
+    onWriteReflection({
+      planId: plan.planId,
+      planDay: selectedDay,
+      title: `Day ${selectedDay} — ${titleSuffix}`,
+      sermonDate: selectedDateIso,
+      seriesTitle: PLAN_SERIES_TITLE,
+      verses: readingsLabels,
+      tags: [PLAN_TAG, formatDayTag(selectedDay), ...bookTags],
+    });
+  };
+
+  const handleCopyGroupMe = async () => {
+    const readingsText =
+      dayEntry.readings.length > 0
+        ? dayEntry.readings.map((r) => r.label).join(' · ')
+        : dayEntry.label || 'Catch-up / Rest';
+    const shareUrl = `https://notes.foundonthe.net/plan/${selectedDateIso}`;
+    const questions = enrichment?.discussionQuestions || [];
+    const lines = [
+      `Day ${selectedDay} (${formatShortDate(selectedDateIso)}) — ${readingsText}`,
+      '',
+      ...questions.map((q, i) => `${i + 1}. ${q}`),
+      '',
+      shareUrl,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedGroupMe(true);
+      setTimeout(() => setCopiedGroupMe(false), 2500);
+    } catch (err) {
+      console.error('Clipboard copy failed:', err);
+    }
+  };
+
+  // Pre-compute map of day -> Note for overview indicators
+  const notesByDay = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const n of notes) {
+      if (n.planId === plan.planId && n.planDay) {
+        map.set(n.planDay, n.docId!);
+      } else if (n.tags?.includes(PLAN_TAG)) {
+        const dayTag = n.tags.find((t) => /^day-\d{3}$/.test(t));
+        if (dayTag) {
+          map.set(Number(dayTag.slice(4)), n.docId!);
+        }
+      }
+    }
+    return map;
+  }, [notes, plan.planId]);
+
+  // Group all plan days by calendar month for Overview view
+  const monthGroups = useMemo(() => {
+    const groups: Array<{
+      monthKey: string;
+      monthLabel: string;
+      items: Array<{ dayEntry: PlanDay; dateIso: string }>;
+    }> = [];
+    const indexByKey = new Map<string, number>();
+
+    for (const entry of plan.days) {
+      const dateIso = getDateForDay(entry.day, startDate);
+      const dt = parseLocalIsoDate(dateIso);
+      const monthKey = dateIso.slice(0, 7);
+      const monthLabel = dt
+        ? dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        : monthKey;
+
+      let idx = indexByKey.get(monthKey);
+      if (idx === undefined) {
+        idx = groups.length;
+        indexByKey.set(monthKey, idx);
+        groups.push({ monthKey, monthLabel, items: [] });
+      }
+      groups[idx].items.push({ dayEntry: entry, dateIso });
+    }
+    return groups;
+  }, [plan.days, startDate]);
+
+  const jumpToDay = (day: number) => {
+    const clamped = Math.max(1, Math.min(plan.days.length, day));
+    setSelectedDay(clamped);
+    setSubView('today');
+  };
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto bg-background p-4 md:p-8 pb-24">
+      {/* Top Plan Header & Sub-View Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary mb-1">
+            <CalendarCheck className="w-4 h-4" />
+            <span>{plan.title}</span>
+          </div>
+          <h2 className="text-2xl md:text-3xl font-extrabold text-foreground tracking-tight">
+            Day {selectedDay} · {formatReadableDate(selectedDateIso)}
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Day {selectedDay} of {stats.totalDays}
+            </span>
+            {user && !progressLoading && (
+              <>
+                <span>·</span>
+                <span>
+                  {stats.completedCount}/{stats.totalDays} ({stats.percentComplete}%)
+                </span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                  <Flame className="w-3.5 h-3.5 text-orange-500" />
+                  Streak {stats.currentStreak}
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 bg-muted p-1 rounded-xl self-start sm:self-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setSubView('today')}
+            className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 ${
+              subView === 'today'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" /> Daily
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubView('overview')}
+            className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 ${
+              subView === 'overview'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <CalendarDays className="w-4 h-4" /> Overview
+          </button>
+        </div>
+      </div>
+
+      {/* Signed-out callout */}
+      {!user && (
+        <div className="mb-6 bg-primary/5 border border-primary/20 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-foreground">
+              Follow along with the Two-Year Bible Reading Plan
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Sign in to check off daily readings, track your streak, and write private or community reflections.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRequestSignIn}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shrink-0"
+          >
+            <LogIn className="w-4 h-4" /> Sign In
+          </button>
+        </div>
+      )}
+
+      {/* Catch-up banner (gentle, restrained) */}
+      {user && !progressLoading && stats.daysBehind > 0 && stats.nextUnreadDay !== null && (
+        <div className="mb-6 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-foreground">
+            You&apos;re <strong>{stats.daysBehind} {stats.daysBehind === 1 ? 'day' : 'days'}</strong> behind — next unread is{' '}
+            <strong>Day {stats.nextUnreadDay}</strong>.
+          </p>
+          <button
+            type="button"
+            onClick={() => jumpToDay(stats.nextUnreadDay!)}
+            className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition-colors self-start sm:self-center shrink-0"
+          >
+            Jump to Day {stats.nextUnreadDay}
+          </button>
+        </div>
+      )}
+
+      {subView === 'today' ? (
+        <div className="space-y-6">
+          {/* Day Navigation Bar + Mark Complete */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-3 shadow-sm">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => jumpToDay(selectedDay - 1)}
+                disabled={selectedDay <= 1}
+                aria-label="Previous day"
+                className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToDay(selectedDay + 1)}
+                disabled={selectedDay >= plan.days.length}
+                aria-label="Next day"
+                className="p-2 rounded-lg border border-border hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              {selectedDay !== todayInfo.day && (
+                <button
+                  type="button"
+                  onClick={() => jumpToDay(todayInfo.day)}
+                  className="px-3 py-1.5 rounded-lg bg-secondary text-secondary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+                >
+                  Jump to Today (Day {todayInfo.day})
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleComplete}
+              disabled={toggling}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+                isCompleted
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm'
+              }`}
+            >
+              {isCompleted ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4" /> Completed
+                </>
+              ) : (
+                <>
+                  <Circle className="w-4 h-4" /> Mark Complete
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Readings or Rest Day */}
+          <section className="space-y-3" aria-label="Daily readings">
+            {restDay ? (
+              <div className="bg-card border border-border rounded-2xl p-6 text-center shadow-sm">
+                <Coffee className="w-8 h-8 text-primary mx-auto mb-2" />
+                <h3 className="text-lg font-bold text-foreground">
+                  {dayEntry.label || 'Catch-up / Rest Day'}
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
+                  No new chapters scheduled today. Use this day to catch up on any missed readings or meditate on a favorite passage.
+                </p>
+              </div>
+            ) : (
+              dayEntry.readings.map((reading) => {
+                const key = `${selectedDay}:${reading.label}`;
+                const isOpen = !!expandedReadings[key];
+                const isLoading = !!loadingReadings[key];
+                const html = passageHtml[key];
+
+                return (
+                  <div
+                    key={key}
+                    className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden"
+                  >
+                    <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                          <BookMarked className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-bold text-foreground">{reading.label}</h3>
+                          <p className="text-xs text-muted-foreground">{reading.book}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleReading(reading)}
+                          className="px-3.5 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-sm font-semibold transition-colors"
+                        >
+                          {isOpen ? 'Hide Text' : 'Read'}
+                        </button>
+                        <a
+                          href={toBibleComUrl(reading)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        >
+                          Bible.com <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {isOpen && (
+                      <div className="border-t border-border bg-background/60 p-5">
+                        {isLoading ? (
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+                            <Loader2 className="w-4 h-4 animate-spin" /> Loading passage...
+                          </div>
+                        ) : html ? (
+                          <div
+                            className="prose dark:prose-invert prose-sm max-w-none leading-relaxed"
+                            dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
+                          />
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            Could not load passage text right now. You can read{' '}
+                            <a
+                              href={toBibleComUrl(reading)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary underline"
+                            >
+                              {reading.label} on Bible.com
+                            </a>
+                            .
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </section>
+
+          {/* Daily Podcast Card (shown only when enrichment has podcast) */}
+          {enrichment?.podcast && (
+            <section className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                    <Headphones className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Daily Devotion Podcast
+                    </p>
+                    <h3 className="font-bold text-foreground">{enrichment.podcast.title}</h3>
+                  </div>
+                </div>
+                {enrichment.podcast.durationSecs ? (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-muted text-muted-foreground shrink-0">
+                    {formatDuration(enrichment.podcast.durationSecs)}
+                  </span>
+                ) : null}
+              </div>
+
+              <audio
+                controls
+                preload="metadata"
+                src={enrichment.podcast.audioUrl}
+                className="w-full"
+              >
+                Your browser does not support the audio player.
+              </audio>
+
+              {enrichment.podcast.fallbackUrl && (
+                <div className="flex justify-end">
+                  <a
+                    href={enrichment.podcast.fallbackUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors"
+                  >
+                    Open audio directly <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Go Deeper (Ligonier / external study links) */}
+          {enrichment?.sources && enrichment.sources.length > 0 && (
+            <section className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+              <h3 className="font-bold text-foreground flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-primary" /> Go Deeper
+              </h3>
+              <ul className="divide-y divide-border">
+                {enrichment.sources.map((src) => (
+                  <li key={src.url} className="py-2.5 first:pt-0 last:pb-0">
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 group"
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                          {src.title}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{src.publisher}</p>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Discussion Questions + Copy for GroupMe */}
+          {enrichment?.discussionQuestions && enrichment.discussionQuestions.length > 0 && (
+            <section className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-foreground flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-primary" /> Discussion Questions
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleCopyGroupMe}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                >
+                  {copiedGroupMe ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" /> Copy for GroupMe
+                    </>
+                  )}
+                </button>
+              </div>
+              <ol className="list-decimal list-inside space-y-2 text-sm text-foreground/90">
+                {enrichment.discussionQuestions.map((q, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {q}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {/* My Reflection (1:1 per day) */}
+          <section className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-foreground flex items-center gap-2">
+                <PenSquare className="w-4 h-4 text-primary" /> My Reflection
+              </h3>
+              {existingReflection && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                  {existingReflection.isPublic ? (
+                    <>
+                      <Globe className="w-3.5 h-3.5 text-primary" /> Published
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" /> Private
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+
+            {existingReflection ? (
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-foreground">{existingReflection.title}</p>
+                <p className="text-sm text-muted-foreground line-clamp-3">
+                  {stripHtml(existingReflection.content) || 'No written notes yet.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onEditNote(existingReflection.docId!)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
+                >
+                  <PenSquare className="w-4 h-4" /> Edit Reflection
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                  Capture a personal takeaway from Day {selectedDay}. Private by default — publish to Community anytime.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleStartReflection}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shrink-0"
+                >
+                  <PenSquare className="w-4 h-4" /> Write today&apos;s reflection
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        /* Overview / Calendar View grouped by month */
+        <div className="space-y-6">
+          {monthGroups.map((group) => {
+            const monthDone = group.items.filter((i) => completedSet.has(i.dayEntry.day)).length;
+            return (
+              <section
+                key={group.monthKey}
+                className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm"
+              >
+                <div className="flex items-center justify-between mb-3 pb-2 border-b border-border">
+                  <h3 className="text-lg font-bold text-foreground">{group.monthLabel}</h3>
+                  {user && (
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      {monthDone} / {group.items.length} done
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {group.items.map(({ dayEntry: entry, dateIso }) => {
+                    const done = completedSet.has(entry.day);
+                    const hasNote = notesByDay.has(entry.day);
+                    const hasPodcast = manifestDates.has(dateIso);
+                    const isCurrent = entry.day === selectedDay;
+                    const isToday = dateIso === todayIso;
+
+                    return (
+                      <button
+                        key={entry.day}
+                        type="button"
+                        onClick={() => jumpToDay(entry.day)}
+                        className={`text-left p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
+                          isCurrent
+                            ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                            : done
+                              ? 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500/50'
+                              : 'border-border hover:border-primary/40 hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                            <span>Day {entry.day}</span>
+                            <span>·</span>
+                            <span>{formatShortDate(dateIso)}</span>
+                            {isToday && (
+                              <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-bold">
+                                Today
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-medium text-foreground truncate mt-0.5">
+                            {isRestDay(entry)
+                              ? entry.label || 'Catch-up / Rest'
+                              : entry.readings.map((r) => r.label).join(' · ')}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                          {hasPodcast && (
+                            <span title="Podcast available" className="text-purple-500">
+                              <Headphones className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                          {hasNote && (
+                            <span title="Has reflection" className="text-primary">
+                              <PenSquare className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                          {done ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-muted-foreground/40" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

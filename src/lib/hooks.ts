@@ -3,10 +3,11 @@ import { db } from './firebase';
 import { 
   collection, doc, setDoc, getDoc, updateDoc, deleteDoc, 
   query, where, orderBy, onSnapshot, serverTimestamp, 
-  Timestamp, increment
+  Timestamp, increment, arrayUnion, arrayRemove
 } from 'firebase/firestore';
 import { useAuth } from '../components/auth/AuthProvider';
-import type { Note, UserProfile } from './types';
+import type { Note, PlanProgress, UserProfile } from './types';
+import { DEFAULT_PLAN_ID, getReadingPlan } from './readingPlan';
 
 // Convert Firestore timestamps to Dates
 export const mapNote = (docSnap: any): Note => {
@@ -181,3 +182,129 @@ export const fetchUserProfile = async (userId: string): Promise<UserProfile | nu
   const snap = await getDoc(doc(db, 'userProfiles', userId));
   return snap.exists() ? (snap.data() as UserProfile) : null;
 };
+
+export function usePlanProgress(planId: string = DEFAULT_PLAN_ID) {
+  const { user } = useAuth();
+  const plan = getReadingPlan(planId);
+  const [progress, setProgress] = useState<PlanProgress | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) {
+      setProgress(null);
+      setLoading(false);
+      return;
+    }
+
+    const docId = `${user.uid}_${planId}`;
+    const ref = doc(db, 'planProgress', docId);
+
+    const unsubscribe = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          const toSafeDate = (field: any) => {
+            if (!field) return new Date();
+            if (typeof field.toDate === 'function') return field.toDate();
+            if (field.seconds) return new Date(field.seconds * 1000);
+            return new Date(field);
+          };
+          const days: number[] = Array.isArray(data.completedDays)
+            ? [...data.completedDays].sort((a, b) => a - b)
+            : [];
+          setProgress({
+            docId: snap.id,
+            userId: data.userId,
+            planId: data.planId,
+            startDate: data.startDate || plan.startDate,
+            completedDays: days,
+            lastCompletedAt: data.lastCompletedAt ? toSafeDate(data.lastCompletedAt) : null,
+            updatedAt: toSafeDate(data.updatedAt),
+          });
+        } else {
+          setProgress(null);
+        }
+        setLoading(false);
+      },
+      (err) => {
+        console.error('Error fetching planProgress:', err);
+        setLoading(false);
+      },
+    );
+
+    return unsubscribe;
+  }, [user, planId, plan.startDate]);
+
+  const toggleDayComplete = useCallback(
+    async (day: number) => {
+      if (!user) throw new Error('Must be logged in');
+      const docId = `${user.uid}_${planId}`;
+      const ref = doc(db, 'planProgress', docId);
+      const isCompleted = progress?.completedDays.includes(day) ?? false;
+
+      if (!progress) {
+        await setDoc(ref, {
+          userId: user.uid,
+          planId,
+          startDate: plan.startDate,
+          completedDays: [day],
+          lastCompletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+
+      if (isCompleted) {
+        await updateDoc(ref, {
+          completedDays: arrayRemove(day),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          completedDays: arrayUnion(day),
+          lastCompletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    },
+    [user, planId, plan.startDate, progress],
+  );
+
+  const updateStartDate = useCallback(
+    async (startDate: string) => {
+      if (!user) throw new Error('Must be logged in');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        throw new Error('Invalid start date format');
+      }
+      const docId = `${user.uid}_${planId}`;
+      const ref = doc(db, 'planProgress', docId);
+
+      if (!progress) {
+        await setDoc(ref, {
+          userId: user.uid,
+          planId,
+          startDate,
+          completedDays: [],
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+
+      await updateDoc(ref, {
+        startDate,
+        updatedAt: serverTimestamp(),
+      });
+    },
+    [user, planId, progress],
+  );
+
+  return {
+    progress,
+    startDate: progress?.startDate || plan.startDate,
+    completedDays: progress?.completedDays || [],
+    loading,
+    toggleDayComplete,
+    updateStartDate,
+  };
+}

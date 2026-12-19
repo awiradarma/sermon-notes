@@ -156,4 +156,35 @@ describe('CommunityFeed', () => {
     expect(container.querySelector('iframe')).toBeNull()
     expect(container.innerHTML).not.toContain('onerror')
   })
+
+  it('filters to Reading Plan reflections via the Reading Plan filter chip', async () => {
+    const user = userEvent.setup()
+    usePublicNotesMock.mockReturnValue({
+      publicNotes: [
+        makeNote({ docId: 'sermon-1', title: 'Regular Sunday Sermon' }),
+        makeNote({
+          docId: 'plan-1',
+          title: 'Day 1 — Genesis 1 · Matthew 1',
+          preacher: '',
+          seriesTitle: 'Two-Year Reading Plan',
+          tags: ['reading-plan', 'day-001'],
+          planId: 'two-year-volume-1',
+          planDay: 1,
+        }),
+      ],
+      loading: false,
+      likeNote,
+    })
+
+    render(<CommunityFeed />)
+    expect(screen.getByText('Regular Sunday Sermon')).toBeInTheDocument()
+    expect(screen.getByText('Day 1 — Genesis 1 · Matthew 1')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Reading Plan/i }))
+    expect(screen.queryByText('Regular Sunday Sermon')).not.toBeInTheDocument()
+    expect(screen.getByText('Day 1 — Genesis 1 · Matthew 1')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /All Notes/i }))
+    expect(screen.getByText('Regular Sunday Sermon')).toBeInTheDocument()
+  })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fetchBibleText } from './bibleApi'
+import { fetchBibleText, fetchBiblePassage, clearBiblePassageCache } from './bibleApi'
 
 const okResponse = (body: unknown) =>
   ({ ok: true, statusText: 'OK', json: async () => body }) as Response
@@ -102,5 +102,63 @@ describe('fetchBibleText', () => {
       },
     } as unknown as Response)
     expect(await fetchBibleText('John 3:16')).toBeNull()
+  })
+})
+
+describe('fetchBiblePassage', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    clearBiblePassageCache()
+    localStorage.clear()
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('VITE_BIBLE_API_KEY', 'test-key')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('fetches via /passages/{osis} and caches subsequent calls', async () => {
+    fetchMock.mockResolvedValue(okResponse({ data: { content: '<p>In the beginning...</p>' } }))
+    const reading = {
+      book: 'Genesis',
+      osis: 'GEN',
+      chapterStart: 1,
+      chapterEnd: 1,
+      label: 'Genesis 1',
+    }
+    const first = await fetchBiblePassage(reading)
+    const second = await fetchBiblePassage(reading)
+
+    expect(first).toBe('<p>In the beginning...</p>')
+    expect(second).toBe('<p>In the beginning...</p>')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toContain('/bibles/9879dbb7cfe39e4d-01/passages/GEN.1?')
+  })
+
+  it('falls back to /search when /passages fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, statusText: 'Not Found' } as Response)
+      .mockResolvedValueOnce(okResponse({ data: { passages: [{ content: '<p>Fallback</p>' }] } }))
+
+    const result = await fetchBiblePassage({
+      book: 'Luke',
+      osis: 'LUK',
+      chapterStart: 1,
+      chapterEnd: 1,
+      verseStart: 1,
+      verseEnd: 38,
+      label: 'Luke 1:1-38',
+    })
+
+    expect(result).toBe('<p>Fallback</p>')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toContain('/passages/LUK.1.1-LUK.1.38?')
+    expect(fetchMock.mock.calls[1][0]).toContain('/search?query=Luke%201%3A1-38')
   })
 })

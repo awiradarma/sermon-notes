@@ -7,7 +7,27 @@ import { BIBLE_BOOKS } from '../../lib/bibleBooks';
 import { sanitizeHtml } from '../../lib/sanitize';
 import { Save, Calendar, User, Book as BookIcon, Hash, FolderOpen, ChevronUp, ChevronDown, Trash2, RefreshCw } from 'lucide-react';
 
-export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existingNoteId?: string, onSaved?: () => void, onNoteCreated?: (id: string) => void }) {
+export interface PlanReflectionPrefill {
+  planId: string;
+  planDay: number;
+  title: string;
+  sermonDate: string; // YYYY-MM-DD
+  seriesTitle: string;
+  verses: string[];
+  tags: string[];
+}
+
+export function EditorView({
+  existingNoteId,
+  planPrefill,
+  onSaved,
+  onNoteCreated,
+}: {
+  existingNoteId?: string;
+  planPrefill?: PlanReflectionPrefill;
+  onSaved?: () => void;
+  onNoteCreated?: (id: string) => void;
+}) {
   const { user } = useAuth();
   const { addNote, updateNote, removeNote, notes, generateNoteId } = useNotes();
   const [loading, setLoading] = useState(!!existingNoteId);
@@ -17,22 +37,28 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
   // Generate deterministic ID on mount
   const [localNoteId] = useState(() => existingNoteId || generateNoteId());
   
+  const prefillVersesString = !existingNoteId && planPrefill ? planPrefill.verses.join(', ') : '';
+
   // Note state
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(!existingNoteId && planPrefill ? planPrefill.title : '');
   const [preacher, setPreacher] = useState('');
   const [sermonDate, setSermonDate] = useState<string>(() => {
+    if (!existingNoteId && planPrefill?.sermonDate) return planPrefill.sermonDate;
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   });
-  const [seriesTitle, setSeriesTitle] = useState('');
-  const [versesText, setVersesText] = useState('');
-  const [tags, setTags] = useState<string[]>([]);
+  const [seriesTitle, setSeriesTitle] = useState(!existingNoteId && planPrefill ? planPrefill.seriesTitle : '');
+  const [versesText, setVersesText] = useState(prefillVersesString);
+  const [tags, setTags] = useState<string[]>(!existingNoteId && planPrefill ? planPrefill.tags : []);
   const [content, setContent] = useState('');
   const [isPublic, setIsPublic] = useState(false);
+  const [planId, setPlanId] = useState<string | undefined>(!existingNoteId ? planPrefill?.planId : undefined);
+  const [planDay, setPlanDay] = useState<number | undefined>(!existingNoteId ? planPrefill?.planDay : undefined);
   
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
-  const [scriptureRefLoaded, setScriptureRefLoaded] = useState('');
-  const [isVersesCollapsed, setIsVersesCollapsed] = useState(false);
+  // Lock prefilled verses so plan reflections do NOT auto-fetch/save scriptureContent (stays on-demand)
+  const [scriptureRefLoaded, setScriptureRefLoaded] = useState(prefillVersesString);
+  const [isVersesCollapsed, setIsVersesCollapsed] = useState(Boolean(!existingNoteId && planPrefill));
   const [currentBibleId, setCurrentBibleId] = useState<string>(() => localStorage.getItem('preferredBibleId') || '9879dbb7cfe39e4d-01');
 
   // Track changes for auto-save
@@ -54,11 +80,11 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
   const isInitialLoad = useRef(true);
   
   // Refs for auto-save (to avoid stale closures on unmount)
-  const lastState = useRef({ title, preacher, sermonDate, seriesTitle, isPublic, content, verses: versesText.split(',').map(v => v.trim()).filter(Boolean), tags, localNoteId, fetchedVerses });
+  const lastState = useRef({ title, preacher, sermonDate, seriesTitle, isPublic, content, verses: versesText.split(',').map(v => v.trim()).filter(Boolean), tags, localNoteId, fetchedVerses, planId, planDay });
   
   useEffect(() => {
-    lastState.current = { title, preacher, sermonDate, seriesTitle, isPublic, content, verses: versesText.split(',').map(v => v.trim()).filter(Boolean), tags, localNoteId, fetchedVerses };
-  }, [title, preacher, sermonDate, seriesTitle, isPublic, content, versesText, tags, localNoteId, fetchedVerses]);
+    lastState.current = { title, preacher, sermonDate, seriesTitle, isPublic, content, verses: versesText.split(',').map(v => v.trim()).filter(Boolean), tags, localNoteId, fetchedVerses, planId, planDay };
+  }, [title, preacher, sermonDate, seriesTitle, isPublic, content, versesText, tags, localNoteId, fetchedVerses, planId, planDay]);
 
   // Load existing note or user profile
   useEffect(() => {
@@ -84,6 +110,8 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
         setTags(note.tags);
         setContent(note.content);
         setIsPublic(note.isPublic);
+        setPlanId(note.planId);
+        setPlanDay(note.planDay);
         
         // Lock the initial loaded reference so we don't auto-fetch Old notes
         setScriptureRefLoaded(note.verses.join(', '));
@@ -174,7 +202,9 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
         scriptureContent: state.fetchedVerses || null,
         bibleVersion: localStorage.getItem('preferredBibleId') || null,
         tags: state.tags,
-        imageUrls: [] // Required by schema
+        imageUrls: [], // Required by schema
+        ...(state.planId ? { planId: state.planId } : {}),
+        ...(state.planDay != null ? { planDay: state.planDay } : {}),
       };
 
       // Update existing notes without overwriting heartCount; create new notes with local deterministic ID
@@ -214,7 +244,9 @@ export function EditorView({ existingNoteId, onSaved, onNoteCreated }: { existin
         isPublic,
         scriptureContent: fetchedVerses || null,
         bibleVersion: currentBibleId || null,
-        imageUrls: [] 
+        imageUrls: [],
+        ...(planId ? { planId } : {}),
+        ...(planDay != null ? { planDay } : {}),
       };
 
       if (existingNoteId) {

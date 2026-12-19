@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react"
-import { BookOpen, Home, Settings, PenSquare, Users, Network, LineChart } from "lucide-react"
+import { BookOpen, CalendarCheck, Home, Settings, PenSquare, Users, Network, LineChart } from "lucide-react"
 import { useTheme } from "../theme-provider"
 import { SyncIndicator } from "../common/SyncIndicator"
 
 export function AppShell({ 
   children,
-  activeTab = "home",
+  activeTab = "plan",
   setActiveTab = () => {} 
 }: { 
   children: React.ReactNode, 
@@ -78,6 +78,12 @@ export function AppShell({
         {/* Desktop Navigation */}
         <nav className="hidden md:flex flex-1 items-center gap-1">
           <button 
+            onClick={() => setActiveTab('plan')}
+            className={`px-3 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${activeTab === 'plan' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+          >
+            <CalendarCheck className="w-4 h-4" /> Plan
+          </button>
+          <button 
             onClick={() => setActiveTab('home')}
             className={`px-3 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${activeTab === 'home' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
           >
@@ -101,12 +107,6 @@ export function AppShell({
           >
             <LineChart className="w-4 h-4" /> Insights
           </button>
-          <button 
-            onClick={() => setActiveTab('settings')}
-            className={`px-3 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${activeTab === 'settings' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-          >
-            <Settings className="w-4 h-4" /> Settings
-          </button>
           
           <div className="flex-1" />
           
@@ -120,8 +120,16 @@ export function AppShell({
 
         <div className="flex-1 md:hidden" />
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <SyncIndicator />
+          <button
+            onClick={() => setActiveTab('settings')}
+            className={`p-2 rounded-full transition-colors shrink-0 ${activeTab === 'settings' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
           <button 
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             className="p-2 rounded-full hover:bg-accent hover:text-accent-foreground transition-colors shrink-0"
@@ -137,9 +145,17 @@ export function AppShell({
         {children}
       </main>
 
-      {/* Bottom Bar for Mobile */}
+      {/* Bottom Bar for Mobile (Settings lives in top header to avoid crowding) */}
       <nav className={`md:hidden fixed bottom-0 w-full border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 z-50 transition-transform duration-300 ${isKeyboardVisible ? 'translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
         <div className="flex justify-around items-center h-16 pb-safe">
+          <button 
+            onClick={() => setActiveTab('plan')}
+            className={`flex flex-col items-center gap-1 p-2 flex-1 ${activeTab === 'plan' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            <CalendarCheck className="w-5 h-5" />
+            <span className="text-[10px] font-medium">Plan</span>
+          </button>
+
           <button 
             onClick={() => setActiveTab('home')}
             className={`flex flex-col items-center gap-1 p-2 flex-1 ${activeTab === 'home' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
@@ -147,6 +163,16 @@ export function AppShell({
             <Home className="w-5 h-5" />
             <span className="text-[10px] font-medium">Library</span>
           </button>
+
+          <div className="flex-1 flex justify-center">
+            <button 
+              onClick={() => setActiveTab('write')}
+              aria-label="New Note"
+              className={`flex flex-col flex-none items-center justify-center p-3 rounded-full bg-primary text-primary-foreground -mt-6 shadow-lg shadow-primary/30 hover:bg-primary/90 hover:scale-105 transition-transform active:scale-95`}
+            >
+              <PenSquare className="w-6 h-6" />
+            </button>
+          </div>
 
           <button 
             onClick={() => setActiveTab('community')}
@@ -173,27 +199,8 @@ export function AppShell({
             <Network className="w-5 h-5" />
             <span className="text-[10px] font-medium">Graph</span>
           </button>
-          
-          <div className="flex-1 flex justify-center">
-            <button 
-              onClick={() => setActiveTab('write')}
-              className={`flex flex-col flex-none items-center justify-center p-3 rounded-full bg-primary text-primary-foreground -mt-6 shadow-lg shadow-primary/30 hover:bg-primary/90 hover:scale-105 transition-transform active:scale-95`}
-            >
-              <PenSquare className="w-6 h-6" />
-            </button>
-          </div>
-          
-          <button 
-            onClick={() => setActiveTab('settings')}
-            className={`flex flex-col items-center gap-1 p-2 flex-1 ${activeTab === 'settings' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            <Settings className="w-5 h-5" />
-            <span className="text-[10px] font-medium">Settings</span>
-          </button>
         </div>
       </nav>
-      
-      {/* Desktop Sidebar (Optional, visually padding bottom on mobile) */}
     </div>
   )
 }

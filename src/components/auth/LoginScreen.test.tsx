@@ -6,6 +6,7 @@ const authMocks = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
+  sendPasswordResetEmail: vi.fn(),
   GoogleAuthProvider: vi.fn(function GoogleAuthProviderStub() {}),
 }))
 
@@ -19,6 +20,7 @@ describe('LoginScreen', () => {
     authMocks.signInWithEmailAndPassword.mockResolvedValue({})
     authMocks.createUserWithEmailAndPassword.mockResolvedValue({})
     authMocks.signInWithPopup.mockResolvedValue({})
+    authMocks.sendPasswordResetEmail.mockResolvedValue(undefined)
   })
 
   it('signs in with email and password by default', async () => {
@@ -80,5 +82,25 @@ describe('LoginScreen', () => {
     authMocks.signInWithPopup.mockRejectedValueOnce(new Error('Popup closed'))
     await user.click(screen.getByRole('button', { name: /Google/i }))
     expect(await screen.findByText('Popup closed')).toBeInTheDocument()
+  })
+
+  it('sends a password reset email via Forgot password flow', async () => {
+    const user = userEvent.setup()
+    render(<LoginScreen />)
+
+    await user.click(screen.getByRole('button', { name: /Forgot password\?/i }))
+    expect(screen.getByText('Reset your password')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Email'), 'member@church.org')
+    await user.click(screen.getByRole('button', { name: 'Send Reset Email' }))
+
+    expect(authMocks.sendPasswordResetEmail).toHaveBeenCalledWith(
+      { __auth: true },
+      'member@church.org',
+    )
+    expect(await screen.findByText(/Password reset email sent/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Back to Sign In/i }))
+    expect(screen.getByText('Welcome back')).toBeInTheDocument()
   })
 })

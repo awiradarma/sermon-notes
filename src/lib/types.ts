@@ -14,6 +14,18 @@ export interface Note {
   heartCount: number;
   imageUrls: string[];
   updatedAt: Date;
+  planId?: string;
+  planDay?: number;
+}
+
+export interface PlanProgress {
+  docId?: string;
+  userId: string;
+  planId: string;
+  startDate: string; // ISO YYYY-MM-DD
+  completedDays: number[];
+  lastCompletedAt?: Date | null;
+  updatedAt: Date;
 }
 
 export interface UserProfile {

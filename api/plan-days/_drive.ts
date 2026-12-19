@@ -1,0 +1,176 @@
+export const DEFAULT_DAILY_DEVOTION_FOLDER_ID = '15gUIp1rkDvgX-cc-9PeShYkaN6bBKIon';
+
+export const DRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
+export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const AUDIO_FILENAME_RE = /^\d{4}-\d{2}-\d{2}-day-\d{3}\.mp3$/;
+
+export interface DriveConfig {
+  apiKey: string;
+  folderId: string;
+}
+
+export interface DriveFileMeta {
+  id: string;
+  name: string;
+  parents?: string[];
+  mimeType?: string;
+  size?: string;
+  trashed?: boolean;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const FILE_LOOKUP_CACHE_MS = 60_000;
+const lookupCache = new Map<string, CacheEntry<DriveFileMeta | null>>();
+
+export function clearDriveCache() {
+  lookupCache.clear();
+}
+
+export function getDriveConfig(): DriveConfig | null {
+  const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
+  if (!apiKey) return null;
+  const folderId =
+    process.env.DAILY_DEVOTION_FOLDER_ID?.trim() || DEFAULT_DAILY_DEVOTION_FOLDER_ID;
+  return { apiKey, folderId };
+}
+
+export function jsonResponse(
+  body: unknown,
+  status = 200,
+  cacheControl = 'no-store',
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': cacheControl,
+    },
+  });
+}
+
+/**
+ * Finds an exact filename directly inside the configured DailyDevotion folder.
+ */
+export async function findFileInFolder(
+  fileName: string,
+  config: DriveConfig,
+): Promise<DriveFileMeta | null> {
+  const cacheKey = `${config.folderId}:${fileName}`;
+  const cached = lookupCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  // Only allow safe static filenames (already validated by callers)
+  const safeName = fileName.replace(/'/g, '');
+  const q = `'${config.folderId}' in parents and name = '${safeName}' and trashed = false`;
+  const params = new URLSearchParams({
+    q,
+    fields: 'files(id,name,mimeType,size,parents)',
+    pageSize: '1',
+    key: config.apiKey,
+  });
+
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`);
+  if (!res.ok) {
+    throw new Error(`Drive list failed (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: DriveFileMeta[] };
+  const file = data.files?.[0] ?? null;
+
+  lookupCache.set(cacheKey, {
+    value: file,
+    expiresAt: Date.now() + FILE_LOOKUP_CACHE_MS,
+  });
+
+  return file;
+}
+
+/**
+ * Fetches and parses JSON content for a validated Drive file ID.
+ */
+export async function fetchDriveJson<T = unknown>(
+  fileId: string,
+  config: DriveConfig,
+): Promise<T> {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(config.apiKey)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Drive media fetch failed (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+/**
+ * Validates that a Drive file ID is:
+ *  1. Well-formed Drive ID
+ *  2. Not trashed
+ *  3. Directly inside the DailyDevotion folder (parent check)
+ *  4. Named YYYY-MM-DD-day-NNN.mp3
+ *
+ * Prevents open-proxy abuse of arbitrary public Drive file IDs.
+ */
+export async function validateAudioFileInFolder(
+  fileId: string,
+  config: DriveConfig,
+): Promise<{ valid: true; meta: DriveFileMeta } | { valid: false; status: number; reason: string }> {
+  if (!DRIVE_FILE_ID_RE.test(fileId)) {
+    return { valid: false, status: 400, reason: 'Invalid file ID format' };
+  }
+
+  const params = new URLSearchParams({
+    fields: 'id,name,parents,mimeType,size,trashed',
+    key: config.apiKey,
+  });
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`;
+  const res = await fetch(url);
+
+  if (res.status === 404) {
+    return { valid: false, status: 404, reason: 'Audio file not found' };
+  }
+  if (!res.ok) {
+    return { valid: false, status: 502, reason: `Drive metadata error (${res.status})` };
+  }
+
+  const meta = (await res.json()) as DriveFileMeta;
+  if (meta.trashed) {
+    return { valid: false, status: 404, reason: 'Audio file is trashed' };
+  }
+  if (!Array.isArray(meta.parents) || !meta.parents.includes(config.folderId)) {
+    return { valid: false, status: 403, reason: 'File is not inside the DailyDevotion folder' };
+  }
+  if (typeof meta.name !== 'string' || !AUDIO_FILENAME_RE.test(meta.name)) {
+    return { valid: false, status: 403, reason: 'File name does not match daily episode pattern' };
+  }
+
+  return { valid: true, meta };
+}
+
+export function extractAudioFileId(podcast?: {
+  audioFileId?: string;
+  audioUrl?: string;
+}): string | null {
+  if (podcast?.audioFileId && DRIVE_FILE_ID_RE.test(podcast.audioFileId)) {
+    return podcast.audioFileId;
+  }
+  if (podcast?.audioUrl) {
+    try {
+      const parsed = new URL(podcast.audioUrl);
+      const idParam = parsed.searchParams.get('id');
+      if (idParam && DRIVE_FILE_ID_RE.test(idParam)) {
+        return idParam;
+      }
+      const pathMatch = parsed.pathname.match(/\/file\/d\/([A-Za-z0-9_-]{10,128})/);
+      if (pathMatch) {
+        return pathMatch[1];
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}

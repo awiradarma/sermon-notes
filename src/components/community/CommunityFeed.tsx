@@ -2,9 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { usePublicNotes } from '../../lib/hooks';
 import { fetchBibleText } from '../../lib/bibleApi';
 import type { Note } from '../../lib/types';
-import { Calendar, User, Heart, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { Calendar, User, Heart, X, ChevronDown, ChevronUp, CalendarCheck } from 'lucide-react';
 import { getGroupTheme } from '../../lib/theme';
 import { sanitizeHtml } from '../../lib/sanitize';
+import { PLAN_SERIES_TITLE, PLAN_TAG } from '../../lib/readingPlan';
 
 export function CommunityFeed() {
   const { publicNotes, loading, likeNote } = usePublicNotes();
@@ -12,6 +13,7 @@ export function CommunityFeed() {
   const [viewingNote, setViewingNote] = useState<Note | null>(null);
 
   const [filter, setFilter] = useState('');
+  const [onlyReadingPlan, setOnlyReadingPlan] = useState(false);
   const [groupBy, setGroupBy] = useState<'month' | 'series' | 'preacher'>('month');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
@@ -37,14 +39,22 @@ export function CommunityFeed() {
 
   const filteredNotes = useMemo(() => {
     return publicNotes.filter(n => {
+      if (onlyReadingPlan) {
+        const isPlanNote =
+          Boolean(n.planId) ||
+          n.seriesTitle === PLAN_SERIES_TITLE ||
+          (n.tags || []).some(t => t.toLowerCase() === PLAN_TAG);
+        if (!isPlanNote) return false;
+      }
       if (!filter) return true;
       const term = filter.toLowerCase();
       return n.title.toLowerCase().includes(term) || 
              (n.preacher && n.preacher.toLowerCase().includes(term)) || 
              (n.tags || []).some(t => t.toLowerCase().includes(term)) ||
+             (n.verses || []).some(v => v.toLowerCase().includes(term)) ||
              (n.seriesTitle && n.seriesTitle.toLowerCase().includes(term));
     });
-  }, [publicNotes, filter]);
+  }, [publicNotes, filter, onlyReadingPlan]);
 
   const groupedNotes = useMemo(() => {
     const map = new Map<string, Note[]>();
@@ -145,30 +155,56 @@ export function CommunityFeed() {
 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-y-auto bg-background p-4 md:p-8 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row gap-4 justify-between items-center mb-6 bg-card p-4 rounded-xl border border-border shadow-sm">
-        <div className="flex flex-col w-full">
-          <h2 className="text-3xl font-bold text-foreground tracking-tight">Community Feed</h2>
-          <p className="text-sm text-muted-foreground">{filteredNotes.length} public sermons</p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
-          <input 
-            type="text" 
-            placeholder="Search notes, tags..." 
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className="w-full sm:w-auto sm:flex-1 rounded-lg border border-input bg-background/50 px-4 py-2 text-sm max-w-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all shadow-inner"
-          />
-          <div className="flex gap-2 w-full sm:w-auto">
-            <select 
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value as any)}
-              className="flex-1 sm:flex-none rounded-lg border border-input bg-background/50 px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
-            >
-              <option value="month">By Month</option>
-              <option value="series">By Series</option>
-              <option value="preacher">By Preacher</option>
-            </select>
+      <div className="flex flex-col gap-3 mb-6 bg-card p-4 rounded-xl border border-border shadow-sm">
+        <div className="flex flex-col md:flex-row gap-4 justify-between items-center">
+          <div className="flex flex-col w-full">
+            <h2 className="text-3xl font-bold text-foreground tracking-tight">Community Feed</h2>
+            <p className="text-sm text-muted-foreground">{filteredNotes.length} public sermons</p>
           </div>
+          <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+            <input 
+              type="text" 
+              placeholder="Search notes, tags..." 
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="w-full sm:w-auto sm:flex-1 rounded-lg border border-input bg-background/50 px-4 py-2 text-sm max-w-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all shadow-inner"
+            />
+            <div className="flex gap-2 w-full sm:w-auto">
+              <select 
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value as any)}
+                className="flex-1 sm:flex-none rounded-lg border border-input bg-background/50 px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
+              >
+                <option value="month">By Month</option>
+                <option value="series">By Series</option>
+                <option value="preacher">By Preacher</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+          <button
+            type="button"
+            onClick={() => setOnlyReadingPlan(false)}
+            className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${
+              !onlyReadingPlan
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background text-muted-foreground border-border hover:bg-muted'
+            }`}
+          >
+            All Notes
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyReadingPlan(true)}
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${
+              onlyReadingPlan
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background text-muted-foreground border-border hover:bg-muted'
+            }`}
+          >
+            <CalendarCheck className="w-3.5 h-3.5" /> Reading Plan
+          </button>
         </div>
       </div>
 
