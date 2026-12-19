@@ -97,7 +97,9 @@ describe('SettingsView email verification check ("I\'ve verified")', () => {
     const user = userEvent.setup();
     render(<SettingsView preferredBibleId="ESV" onSaveBiblePrefs={vi.fn()} />);
 
-    expect(screen.getByTestId('email-verification-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('email-verification-banner')).toHaveTextContent(
+      "Check your spam/junk folder if you don't see it.",
+    );
     await user.click(screen.getByRole('button', { name: /I've verified/i }));
 
     await waitFor(() => {

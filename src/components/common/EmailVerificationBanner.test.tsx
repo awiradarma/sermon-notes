@@ -54,7 +54,7 @@ describe('EmailVerificationBanner (30-day per-account snooze)', () => {
     const { unmount } = render(<EmailVerificationBanner />);
 
     expect(screen.getByTestId('soft-email-verification-banner')).toHaveTextContent(
-      'Verify your email so you can recover your account if you forget your password.',
+      "Verify your email so you can recover your account if you forget your password. Check your spam/junk folder if you don't see it.",
     );
 
     await user.click(screen.getByRole('button', { name: 'Resend' }));

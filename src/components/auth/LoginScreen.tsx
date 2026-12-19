@@ -130,6 +130,9 @@ export function LoginScreen() {
           );
           try {
             await sendEmailVerification(cred.user);
+            setInfoMessage(
+              "Account created! We sent a verification email. Check your spam/junk folder if you don't see it.",
+            );
           } catch {
             // Verification email can also be resent later from Settings/Editor
           }
@@ -364,10 +367,14 @@ export function LoginScreen() {
               type="button"
               disabled={submitting}
               onClick={handleGoogleAuth}
-              className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 border border-input bg-background hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2 w-full hover:scale-[1.02] shadow-sm"
+              className={`inline-flex items-center justify-center rounded-md text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 min-h-10 px-4 py-2 w-full hover:scale-[1.02] shadow-sm ${
+                isLogin
+                  ? 'border border-input bg-background hover:bg-accent hover:text-accent-foreground'
+                  : 'border border-primary/40 bg-primary/5 text-foreground hover:bg-primary/10'
+              }`}
             >
-              <svg className="mr-2 h-4 w-4" aria-hidden="true" focusable="false" data-prefix="fab" data-icon="google" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 512"><path fill="currentColor" d="M488 261.8C488 403.3 391.1 504 248 504 110.8 504 0 393.2 0 256S110.8 8 248 8c66.8 0 123 24.5 166.3 64.9l-67.5 64.9C258.5 52.6 94.3 116.6 94.3 256c0 86.5 69.1 156.6 153.7 156.6 98.2 0 135-70.4 140.8-106.9H248v-85.3h236.1c2.3 12.7 3.9 24.9 3.9 41.4z"></path></svg>
-              Google
+              <svg className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" focusable="false" data-prefix="fab" data-icon="google" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 512"><path fill="currentColor" d="M488 261.8C488 403.3 391.1 504 248 504 110.8 504 0 393.2 0 256S110.8 8 248 8c66.8 0 123 24.5 166.3 64.9l-67.5 64.9C258.5 52.6 94.3 116.6 94.3 256c0 86.5 69.1 156.6 153.7 156.6 98.2 0 135-70.4 140.8-106.9H248v-85.3h236.1c2.3 12.7 3.9 24.9 3.9 41.4z"></path></svg>
+              <span>{isLogin ? 'Google' : 'Continue with Google (recommended for Gmail)'}</span>
             </button>
 
             <div className="text-center text-sm">

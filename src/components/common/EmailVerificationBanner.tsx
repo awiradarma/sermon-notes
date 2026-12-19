@@ -96,7 +96,8 @@ export function EmailVerificationBanner() {
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <Mail className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <p className="leading-snug">
-            Verify your email so you can recover your account if you forget your password.
+            Verify your email so you can recover your account if you forget your password. Check
+            your spam/junk folder if you don&apos;t see it.
           </p>
         </div>
 

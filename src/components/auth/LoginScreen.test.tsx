@@ -70,6 +70,9 @@ describe('LoginScreen (invite gate + generic errors)', () => {
 
     await user.click(screen.getByRole('button', { name: /Don't have an account/i }));
     expect(screen.getByText('Create an account')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Continue with Google \(recommended for Gmail\)/i }),
+    ).toBeInTheDocument();
 
     // Wrong invite code rejected server-side -> account never created
     fetchMock.mockResolvedValueOnce(
@@ -100,6 +103,9 @@ describe('LoginScreen (invite gate + generic errors)', () => {
         'newpass123',
       );
       expect(authMocks.sendEmailVerification).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByText(/Check your spam\/junk folder if you don't see it\./i),
+      ).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /Already have an account/i }));

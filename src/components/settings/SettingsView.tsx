@@ -241,6 +241,7 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
               >
                 <p>
                   Verify your email so you can recover your account if you forget your password.
+                  Check your spam/junk folder if you don&apos;t see it.
                 </p>
                 {verificationCheckMsg && (
                   <p
