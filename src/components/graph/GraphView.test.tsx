@@ -253,4 +253,21 @@ describe('GraphView', () => {
     act(() => onEngineStop());
     expect(fgCapture.zoomToFit).toHaveBeenCalled();
   });
+
+  it('defaults Legend closed on mobile width (390px) and toggles cleanly', async () => {
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const user = userEvent.setup();
+      renderGraph();
+
+      expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Legend/i }));
+      expect(screen.getByText('Graph Explorer')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Close legend/i }));
+      expect(screen.queryByText('Graph Explorer')).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+    }
+  });
 });

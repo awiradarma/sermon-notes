@@ -93,7 +93,7 @@ export function GraphDetailPanel({
   return (
     <aside
       aria-label="Node details"
-      className="absolute bottom-0 left-0 right-0 md:top-16 md:bottom-4 md:left-auto md:right-4 z-30 md:w-96 max-h-[65vh] md:max-h-[calc(100%-5rem)] bg-card/95 backdrop-blur border border-border rounded-t-2xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-right-4 duration-200"
+      className="absolute bottom-0 left-0 right-0 md:top-3 md:bottom-3 md:left-auto md:right-3 z-30 md:w-96 max-h-[65%] md:max-h-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-sm border border-border rounded-t-2xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-right-4 duration-200"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 p-4 border-b border-border bg-muted/30">

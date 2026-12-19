@@ -17,6 +17,13 @@ export type GraphNodeGroup =
   | 'verse'
   | 'curated';
 
+export type LabelPlacement = 'below' | 'above' | 'above-angled' | 'below-angled';
+
+export interface GraphViewport {
+  width: number;
+  height: number;
+}
+
 export interface GraphNode {
   id: string;
   name: string;
@@ -30,6 +37,7 @@ export interface GraphNode {
   subtitle?: string;
   ringColor?: string;
   coveragePercent?: number;
+  labelPlacement?: LabelPlacement;
   fx?: number;
   fy?: number;
   x?: number;
@@ -45,10 +53,30 @@ export interface GraphLink {
   weight?: number;
 }
 
+export interface GraphBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface GraphCanvasGuide {
+  kind: 'label' | 'vline' | 'hline';
+  text?: string;
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  align?: CanvasTextAlign;
+}
+
 export interface BuiltGraph {
   nodes: GraphNode[];
   links: GraphLink[];
   neighbors: Map<string, Set<string>>;
+  isDeterministic: boolean;
+  bounds?: GraphBounds;
+  guides: GraphCanvasGuide[];
 }
 
 export function extractBookName(verseStr: string): string {
@@ -65,7 +93,54 @@ export function isPlanReflectionNote(note: Note): boolean {
   );
 }
 
-function finalizeDegreesAndNeighbors(nodes: GraphNode[], links: GraphLink[]): BuiltGraph {
+/**
+ * Extracts the reign start year BC from strings like "c. 1050-1010 BC", "841 BC",
+ * "885 BC (7 days)", or "930-913 BC". Returns a positive BC year (higher = earlier).
+ */
+export function parseReignStartYearBC(dates?: string): number | null {
+  if (!dates) return null;
+  const m = dates.match(/(\d{3,4})/);
+  return m ? Number(m[1]) : null;
+}
+
+function computePinnedBounds(
+  nodes: GraphNode[],
+  padLeft = 70,
+  padRight = 70,
+  padTop = 45,
+  padBottom = 55,
+): GraphBounds | undefined {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const n of nodes) {
+    const x = n.fx ?? n.x;
+    const y = n.fy ?? n.y;
+    if (x == null || y == null) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  if (!Number.isFinite(minX)) return undefined;
+  return {
+    minX: minX - padLeft,
+    maxX: maxX + padRight,
+    minY: minY - padTop,
+    maxY: maxY + padBottom,
+  };
+}
+
+function finalizeDegreesAndNeighbors(
+  nodes: GraphNode[],
+  links: GraphLink[],
+  isDeterministic: boolean,
+  guides: GraphCanvasGuide[] = [],
+  bounds?: GraphBounds,
+): BuiltGraph {
   const degreeMap = new Map<string, number>();
   const neighbors = new Map<string, Set<string>>();
 
@@ -86,14 +161,13 @@ function finalizeDegreesAndNeighbors(nodes: GraphNode[], links: GraphLink[]): Bu
   for (const n of nodes) {
     const deg = degreeMap.get(n.id) || 0;
     n.degree = deg;
-    // Scale node size gently with degree while keeping base hierarchy clear
-    if (n.val < 10) {
-      const base = n.group === 'note' || n.group === 'plan-note' ? 4 : n.group === 'curated' ? 5 : 2.5;
+    if (n.val < 10 && n.group !== 'curated') {
+      const base = n.group === 'note' || n.group === 'plan-note' ? 4 : 2.5;
       n.val = Math.min(12, base + Math.sqrt(deg) * 1.35);
     }
   }
 
-  return { nodes, links, neighbors };
+  return { nodes, links, neighbors, isDeterministic, bounds, guides };
 }
 
 export interface NotesGraphOptions {
@@ -272,7 +346,6 @@ export function buildNotesForceGraph(opts: NotesGraphOptions): BuiltGraph {
     }
   }
 
-  // Sequential Day -> Day path for Plan overlay
   if (planOverlay && planNotes.length > 1) {
     planNotes.sort((a, b) => a.day - b.day);
     for (let i = 0; i < planNotes.length - 1; i++) {
@@ -286,26 +359,27 @@ export function buildNotesForceGraph(opts: NotesGraphOptions): BuiltGraph {
     }
   }
 
-  return finalizeDegreesAndNeighbors(nodes, links);
+  return finalizeDegreesAndNeighbors(nodes, links, false);
 }
 
 function canonBookColor(percent: number): string {
-  if (percent >= 100) return '#10b981'; // emerald
-  if (percent >= 50) return '#3b82f6';  // blue
-  if (percent > 0) return '#eab308';    // amber
-  return '#94a3b8';                     // slate muted
+  if (percent >= 100) return '#10b981';
+  if (percent >= 50) return '#3b82f6';
+  if (percent > 0) return '#eab308';
+  return '#94a3b8';
 }
 
 /**
- * Canon Layout: positions all 66 Bible books in canonical order across two
- * sweeping arcs (OT upper arc, NT lower arc), colored by reading-plan + note
- * coverage, with user notes orbiting their primary referenced book.
+ * Canon Layout: positions all 66 Bible books in canonical order, adapting
+ * column count and spacing to the actual canvas width so mobile portrait (~390px)
+ * never clips and wide desktop (~1680px) fills the full canvas cleanly.
  */
 export function buildCanonLayoutGraph(
   notes: Note[],
   plan: ReadingPlan,
   completedDays: number[],
   planOverlay: boolean,
+  viewport: GraphViewport = { width: 1200, height: 700 },
 ): BuiltGraph {
   const coverage = computeCanonCoverage(notes, plan, completedDays);
   const coverageByName = new Map(coverage.books.map((b) => [b.book.toLowerCase(), b]));
@@ -317,12 +391,27 @@ export function buildCanonLayoutGraph(
   const otBooks = BIBLE_BOOK_META.filter((b) => b.testament === 'OT'); // 39
   const ntBooks = BIBLE_BOOK_META.filter((b) => b.testament === 'NT'); // 27
 
-  // Place OT books in 3 clean canonical rows (13 per row) above center
+  const isMobile = viewport.width < 640;
+  const otCols = isMobile ? 6 : 13;
+  const ntCols = isMobile ? 6 : 14;
+  const otRows = Math.ceil(otBooks.length / otCols);
+  const ntRows = Math.ceil(ntBooks.length / ntCols);
+
+  const usableWidth = Math.max(300, viewport.width - (isMobile ? 64 : 140));
+  const colGap = Math.max(54, Math.min(118, usableWidth / Math.max(otCols, ntCols)));
+  const rowGap = isMobile ? 58 : Math.max(72, Math.min(96, (viewport.height - 160) / (otRows + ntRows + 1)));
+  const sectionGap = isMobile ? 64 : 76;
+
+  const totalHeight = (otRows - 1) * rowGap + sectionGap + (ntRows - 1) * rowGap;
+  const otTopY = -totalHeight / 2;
+  const ntTopY = otTopY + (otRows - 1) * rowGap + sectionGap;
+
   otBooks.forEach((book, idx) => {
-    const col = idx % 13;
-    const row = Math.floor(idx / 13);
-    const x = (col - 6) * 90;
-    const y = -220 + row * 85;
+    const col = idx % otCols;
+    const row = Math.floor(idx / otCols);
+    const itemsInThisRow = row === otRows - 1 ? otBooks.length - row * otCols : otCols;
+    const x = (col - (itemsInThisRow - 1) / 2) * colGap;
+    const y = otTopY + row * rowGap;
     const cov = coverageByName.get(book.name.toLowerCase());
     const pct = cov?.percent ?? 0;
 
@@ -338,15 +427,17 @@ export function buildCanonLayoutGraph(
       degree: 0,
       fx: x,
       fy: y,
+      x,
+      y,
     });
   });
 
-  // Place NT books in 2 clean canonical rows below center
   ntBooks.forEach((book, idx) => {
-    const col = idx % 14;
-    const row = Math.floor(idx / 14);
-    const x = (col - 6.5) * 85;
-    const y = 95 + row * 90;
+    const col = idx % ntCols;
+    const row = Math.floor(idx / ntCols);
+    const itemsInThisRow = row === ntRows - 1 ? ntBooks.length - row * ntCols : ntCols;
+    const x = (col - (itemsInThisRow - 1) / 2) * colGap;
+    const y = ntTopY + row * rowGap;
     const cov = coverageByName.get(book.name.toLowerCase());
     const pct = cov?.percent ?? 0;
 
@@ -362,8 +453,15 @@ export function buildCanonLayoutGraph(
       degree: 0,
       fx: x,
       fy: y,
+      x,
+      y,
     });
   });
+
+  const guides: GraphCanvasGuide[] = [
+    { kind: 'label', text: 'OLD TESTAMENT (39 BOOKS)', x: 0, y: otTopY - 36, align: 'center' },
+    { kind: 'label', text: 'NEW TESTAMENT (27 BOOKS)', x: 0, y: ntTopY - 34, align: 'center' },
+  ];
 
   // Orbit notes around their first referenced book
   const orbitCount = new Map<string, number>();
@@ -381,10 +479,12 @@ export function buildCanonLayoutGraph(
     const idx = orbitCount.get(primaryKey) || 0;
     orbitCount.set(primaryKey, idx + 1);
 
-    const angle = (idx * 2.39996) % (Math.PI * 2); // golden angle
-    const radius = 26 + Math.floor(idx / 6) * 14;
+    const angle = (idx * 2.39996) % (Math.PI * 2);
+    const radius = 22 + Math.floor(idx / 6) * 12;
     const isPlan = isPlanReflectionNote(note);
     const nodeId = `note_${note.docId}`;
+    const nx = anchor.x + Math.cos(angle) * radius;
+    const ny = anchor.y + Math.sin(angle) * radius;
 
     nodes.push({
       id: nodeId,
@@ -395,8 +495,10 @@ export function buildCanonLayoutGraph(
       note,
       val: 3.5,
       degree: 0,
-      fx: anchor.x + Math.cos(angle) * radius,
-      fy: anchor.y + Math.sin(angle) * radius,
+      fx: nx,
+      fy: ny,
+      x: nx,
+      y: ny,
     });
 
     for (const b of matchedBooks) {
@@ -426,7 +528,8 @@ export function buildCanonLayoutGraph(
     }
   }
 
-  return finalizeDegreesAndNeighbors(nodes, links);
+  const bounds = computePinnedBounds(nodes, 48, 48, 56, 44);
+  return finalizeDegreesAndNeighbors(nodes, links, true, guides, bounds);
 }
 
 const VERDICT_COLORS: Record<string, string> = {
@@ -436,14 +539,140 @@ const VERDICT_COLORS: Record<string, string> = {
 };
 
 /**
+ * Date-scaled two-lane layout for Kings of Israel & Judah:
+ * - x positioned chronologically by reign start date BC (1050 BC -> 586 BC),
+ *   relaxed with a clean per-lane minimum spacing so same-year kings stay
+ *   side-by-side in order without overlapping.
+ * - y as two clean straight horizontal lanes (Israel top, Judah bottom,
+ *   United Kingdom center-left feeding the Solomon 930 BC branch point) — NO zigzag.
+ * - Angled labels radiating outward from each lane so all 43 kings are legible
+ *   simultaneously on desktop without panning.
+ */
+function layoutKingsTwoLane(
+  dataset: CuratedDataset,
+  viewport: GraphViewport,
+): { nodes: GraphNode[]; guides: GraphCanvasGuide[]; bounds: GraphBounds | undefined } {
+  const MIN_YEAR_BC = 586;
+  const MAX_YEAR_BC = 1050;
+  const YEAR_SPAN = MAX_YEAR_BC - MIN_YEAR_BC; // 464 years
+
+  const worldWidth = Math.max(1560, viewport.width * 0.96);
+  const leftX = -worldWidth / 2;
+  const yearToX = (yearBC: number) => leftX + ((MAX_YEAR_BC - yearBC) / YEAR_SPAN) * worldWidth;
+
+  const laneY = {
+    israel: -110,
+    united: 0,
+    judah: 110,
+  };
+
+  // Group and sort each lane chronologically (earliest BC year first)
+  const lanes: Record<'united' | 'israel' | 'judah', CuratedNode[]> = {
+    united: [],
+    israel: [],
+    judah: [],
+  };
+  for (const cn of dataset.nodes) {
+    const k = cn.kingdom || 'united';
+    lanes[k].push(cn);
+  }
+  for (const key of ['united', 'israel', 'judah'] as const) {
+    lanes[key].sort((a, b) => {
+      const ya = parseReignStartYearBC(a.dates) ?? 900;
+      const yb = parseReignStartYearBC(b.dates) ?? 900;
+      if (ya !== yb) return yb - ya; // higher BC = earlier
+      return (a.level ?? 0) - (b.level ?? 0);
+    });
+  }
+
+  // Enforce clean minimum horizontal separation per lane (preserves chronological order, avoids pile-ups)
+  const minGap = Math.max(46, worldWidth / 33);
+  const positioned = new Map<string, { x: number; y: number; labelPlacement: LabelPlacement }>();
+
+  // United Kingdom lane (center-left; concurrent Ish-bosheth sits slightly above David at 1010 BC)
+  let prevUnitedX = -Infinity;
+  for (const cn of lanes.united) {
+    const rawX = yearToX(parseReignStartYearBC(cn.dates) ?? 1000);
+    if (cn.id === 'ish-bosheth') {
+      const davidX = yearToX(1010);
+      positioned.set(cn.id, { x: davidX, y: -52, labelPlacement: 'above' });
+    } else {
+      const x = Math.max(rawX, prevUnitedX + minGap * 1.4);
+      prevUnitedX = x;
+      positioned.set(cn.id, { x, y: laneY.united, labelPlacement: 'below' });
+    }
+  }
+
+  const solomonX = positioned.get('solomon-k')?.x ?? yearToX(970);
+  const splitStartX = Math.max(yearToX(930), solomonX + minGap * 1.3);
+
+  // Israel (top straight lane) & Judah (bottom straight lane)
+  for (const laneKey of ['israel', 'judah'] as const) {
+    let prevX = splitStartX - minGap;
+    const y = laneY[laneKey];
+    const placement: LabelPlacement = laneKey === 'israel' ? 'above-angled' : 'below-angled';
+    for (const cn of lanes[laneKey]) {
+      const rawX = yearToX(parseReignStartYearBC(cn.dates) ?? 800);
+      const x = Math.max(rawX, prevX + minGap);
+      prevX = x;
+      positioned.set(cn.id, { x, y, labelPlacement: placement });
+    }
+  }
+
+  const nodes: GraphNode[] = dataset.nodes.map((cn) => {
+    const pos = positioned.get(cn.id) || { x: 0, y: 0, labelPlacement: 'below' as LabelPlacement };
+    const color = (cn.verdict && VERDICT_COLORS[cn.verdict]) || '#a855f7';
+    return {
+      id: cn.id,
+      name: cn.name,
+      subtitle: cn.dates || cn.era,
+      group: 'curated',
+      color,
+      curatedNode: cn,
+      val: cn.id === 'david-k' || cn.id === 'solomon-k' ? 6.5 : 5,
+      degree: 0,
+      labelPlacement: pos.labelPlacement,
+      fx: pos.x,
+      fy: pos.y,
+      x: pos.x,
+      y: pos.y,
+    };
+  });
+
+  // Century gridlines & lane axis labels
+  const minNodeX = Math.min(...nodes.map((n) => n.fx ?? 0));
+  const maxNodeX = Math.max(...nodes.map((n) => n.fx ?? 0));
+  const guides: GraphCanvasGuide[] = [
+    { kind: 'hline', x: splitStartX - 24, y: laneY.israel, x2: maxNodeX + 40, y2: laneY.israel },
+    { kind: 'hline', x: minNodeX - 24, y: laneY.united, x2: solomonX + 20, y2: laneY.united },
+    { kind: 'hline', x: splitStartX - 24, y: laneY.judah, x2: maxNodeX + 40, y2: laneY.judah },
+    { kind: 'label', text: 'ISRAEL (NORTH · 930–722 BC)', x: splitStartX, y: laneY.israel - 108, align: 'left' },
+    { kind: 'label', text: 'UNITED KINGDOM', x: minNodeX, y: -92, align: 'left' },
+    { kind: 'label', text: 'JUDAH (SOUTH · DAVIDIC LINE · 930–586 BC)', x: splitStartX, y: laneY.judah + 115, align: 'left' },
+  ];
+
+  for (const yr of [1000, 900, 800, 700, 600]) {
+    const gx = yearToX(yr);
+    if (gx >= minNodeX - 30 && gx <= maxNodeX + 30) {
+      guides.push({ kind: 'vline', x: gx, y: laneY.israel - 18, x2: gx, y2: laneY.judah + 18 });
+      guides.push({ kind: 'label', text: `${yr} BC`, x: gx, y: 0, align: 'center' });
+    }
+  }
+
+  // Extra top/bottom/right padding so angled labels on all 43 kings stay 100% unclipped
+  const bounds = computePinnedBounds(nodes, 65, 115, 130, 145);
+  return { nodes, guides, bounds };
+}
+
+/**
  * Builds positioned nodes/edges for any curated dataset (`hierarchy`, `timeline`,
- * `two-lane-timeline`, or `force`).
+ * `two-lane-timeline`, or `force`), scaled cleanly to the live canvas viewport.
  */
 export function buildCuratedDatasetGraph(
   dataset: CuratedDataset,
   freeForce = false,
+  viewport: GraphViewport = { width: 1200, height: 700 },
 ): BuiltGraph {
-  const nodes: GraphNode[] = [];
   const links: GraphLink[] = dataset.edges.map((e) => ({
     source: e.source,
     target: e.target,
@@ -451,7 +680,11 @@ export function buildCuratedDatasetGraph(
     type: e.type,
   }));
 
-  // Group nodes by level for deterministic structured layouts
+  if (!freeForce && dataset.layout === 'two-lane-timeline') {
+    const { nodes, guides, bounds } = layoutKingsTwoLane(dataset, viewport);
+    return finalizeDegreesAndNeighbors(nodes, links, true, guides, bounds);
+  }
+
   const byLevel = new Map<number, CuratedNode[]>();
   dataset.nodes.forEach((n, idx) => {
     const lvl = n.level ?? idx;
@@ -460,14 +693,15 @@ export function buildCuratedDatasetGraph(
     byLevel.set(lvl, list);
   });
 
-  // Track lane indices for two-lane-timeline
-  const laneOrder = { united: 0, judah: 0, israel: 0 };
+  const isMobile = viewport.width < 640;
+  const maxLvl = Math.max(1, ...Array.from(byLevel.keys()));
 
-  for (const cn of dataset.nodes) {
+  const nodes: GraphNode[] = dataset.nodes.map((cn, idx) => {
     const baseType = dataset.nodeTypes[cn.type];
     let color = baseType?.color || '#3b82f6';
     let ringColor: string | undefined;
     let val = 5.5;
+    let labelPlacement: LabelPlacement = 'below';
 
     if (cn.verdict && VERDICT_COLORS[cn.verdict]) {
       color = VERDICT_COLORS[cn.verdict];
@@ -490,32 +724,31 @@ export function buildCuratedDatasetGraph(
         const lvl = cn.level ?? 0;
         const siblings = byLevel.get(lvl) || [cn];
         const idxInRow = siblings.indexOf(cn);
-        const spacing = 125;
-        fx = (idxInRow - (siblings.length - 1) / 2) * spacing;
-        fy = lvl * 56;
+        // Wide desktop: gentle horizontal flow (left->right in 2-3 columns? No, classic top-down tree scaled smoothly)
+        const xSpacing = isMobile ? 115 : 140;
+        const ySpacing = 54;
+        fx = (idxInRow - (siblings.length - 1) / 2) * xSpacing;
+        fy = (lvl - maxLvl / 2) * ySpacing;
       } else if (dataset.layout === 'timeline') {
-        const lvl = cn.level ?? 0;
-        fx = (lvl - (dataset.nodes.length - 1) / 2) * 140;
-        fy = lvl % 2 === 0 ? -55 : 55;
-      } else if (dataset.layout === 'two-lane-timeline') {
-        const kingdom = cn.kingdom || 'united';
-        if (kingdom === 'united') {
-          const i = laneOrder.united++;
-          fx = -950 + i * 110;
-          fy = cn.id === 'ish-bosheth' ? -55 : 0;
-        } else if (kingdom === 'israel') {
-          const i = laneOrder.israel++;
-          fx = -500 + i * 95;
-          fy = i % 2 === 0 ? -135 : -195;
+        const lvl = cn.level ?? idx;
+        if (isMobile) {
+          // 2-column vertical serpentine fits portrait iPhone cleanly
+          const col = lvl % 2;
+          fx = col === 0 ? -85 : 85;
+          fy = (lvl - (dataset.nodes.length - 1) / 2) * 58;
+          labelPlacement = 'below';
         } else {
-          const i = laneOrder.judah++;
-          fx = -500 + i * 95;
-          fy = i % 2 === 0 ? 135 : 195;
+          // Wide horizontal timeline fills full desktop canvas
+          const spanX = Math.max(1250, viewport.width * 0.88);
+          const step = spanX / Math.max(1, dataset.nodes.length - 1);
+          fx = -spanX / 2 + lvl * step;
+          fy = lvl % 2 === 0 ? -52 : 52;
+          labelPlacement = lvl % 2 === 0 ? 'above' : 'below';
         }
       }
     }
 
-    nodes.push({
+    return {
       id: cn.id,
       name: cn.name,
       subtitle: cn.dates || cn.era,
@@ -525,10 +758,22 @@ export function buildCuratedDatasetGraph(
       curatedNode: cn,
       val,
       degree: 0,
+      labelPlacement,
       ...(fx !== undefined ? { fx, x: fx } : {}),
       ...(fy !== undefined ? { fy, y: fy } : {}),
-    });
-  }
+    };
+  });
 
-  return finalizeDegreesAndNeighbors(nodes, links);
+  const isDeterministic = !freeForce && dataset.layout !== 'force';
+  const bounds = isDeterministic
+    ? computePinnedBounds(
+        nodes,
+        dataset.layout === 'timeline' ? 95 : 85,
+        dataset.layout === 'timeline' ? 95 : 85,
+        dataset.layout === 'timeline' ? 75 : 55,
+        dataset.layout === 'timeline' ? 75 : 65,
+      )
+    : undefined;
+
+  return finalizeDegreesAndNeighbors(nodes, links, isDeterministic, [], bounds);
 }
