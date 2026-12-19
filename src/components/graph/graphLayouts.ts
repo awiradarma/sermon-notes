@@ -1,5 +1,5 @@
 import type { Note } from '../../lib/types';
-import { BIBLE_BOOK_META } from '../../lib/bibleBooks';
+import { BIBLE_BOOK_META, getBookMeta } from '../../lib/bibleBooks';
 import {
   PLAN_SERIES_TITLE,
   PLAN_TAG,
@@ -41,7 +41,7 @@ export type GraphNodeGroup =
   | 'verse'
   | 'curated';
 
-export type LabelPlacement = 'below' | 'above' | 'above-angled' | 'below-angled';
+export type LabelPlacement = 'below' | 'above' | 'right' | 'above-angled' | 'below-angled';
 
 export interface GraphViewport {
   width: number;
@@ -107,7 +107,9 @@ export interface BuiltGraph {
 export function extractBookName(verseStr: string): string {
   if (!verseStr || typeof verseStr !== 'string') return '';
   const match = verseStr.match(/^(\d\s+)?[a-zA-Z\s]+/);
-  return match ? match[0].trim() : verseStr.trim();
+  const raw = match ? match[0].trim() : verseStr.trim();
+  // Normalize aliases like "Psalm" -> "Psalms", "Song of Songs" -> "Song of Solomon"
+  return getBookMeta(raw)?.name ?? raw;
 }
 
 export function isPlanReflectionNote(note: Note): boolean {
@@ -131,11 +133,34 @@ export function parseReignStartYearBC(dates?: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * Parses start and end BC years from reign strings such as:
+ *  - "c. 1050-1010 BC" -> { startBC: 1050, endBC: 1010, duration: 40 }
+ *  - "885 BC (7 days)" -> { startBC: 885, endBC: 885, duration: 0 }
+ *  - "841 BC"          -> { startBC: 841, endBC: 841, duration: 0 }
+ */
+export function parseReignSpanBC(
+  dates?: string,
+): { startBC: number; endBC: number; duration: number } | null {
+  if (!dates) return null;
+  const rangeMatch = dates.match(/(\d{3,4})\s*[-–]\s*(\d{3,4})/);
+  if (rangeMatch) {
+    const startBC = Number(rangeMatch[1]);
+    const endBC = Number(rangeMatch[2]);
+    return { startBC, endBC, duration: Math.max(0, startBC - endBC) };
+  }
+  const singleMatch = dates.match(/(\d{3,4})/);
+  if (singleMatch) {
+    const yr = Number(singleMatch[1]);
+    return { startBC: yr, endBC: yr, duration: 0 };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // PART A: Redemptive-History Timeline compressed scale, spans, & events
 // ---------------------------------------------------------------------------
 
-/** Signed year spans (negative = BC, positive = AD) for the 13 eras in timeline-eras.json */
 export const TIMELINE_ERA_SPANS: Record<string, { startYear: number; endYear: number }> = {
   creation: { startYear: -4000, endYear: -2100 },
   patriarchs: { startYear: -2100, endYear: -1800 },
@@ -154,7 +179,7 @@ export const TIMELINE_ERA_SPANS: Record<string, { startYear: number; endYear: nu
 
 export interface TimelineEventTick {
   id: string;
-  year: number; // negative = BC, positive = AD
+  year: number;
   label: string;
   shortLabel: string;
   dateLabel: string;
@@ -178,23 +203,22 @@ export const TIMELINE_GRID_TICKS: readonly { year: number; label: string }[] = [
   { year: 100, label: 'AD 100' },
 ];
 
-// Piecewise compressed scale knots [signedYear, percent 0..100] so Patriarchs (~300y)
-// and Exile (47y) and Gospels (35y) are all clearly visible and strictly chronological.
+// Piecewise compressed scale [signedYear, percent 3..95] so "AD 100" has clean right-edge breathing room
 const TIMELINE_SCALE_KNOTS: readonly [number, number][] = [
-  [-4000, 2],
+  [-4000, 3],
   [-2100, 12],
   [-1800, 20],
   [-1446, 28],
   [-1375, 34],
   [-1050, 42],
   [-930, 49],
-  [-722, 57],
-  [-586, 64],
-  [-539, 71],
-  [-432, 78],
-  [-5, 86],
-  [30, 93],
-  [100, 98],
+  [-722, 56],
+  [-586, 63],
+  [-539, 70],
+  [-432, 76],
+  [-5, 84],
+  [30, 90],
+  [100, 95],
 ];
 
 export function timelineYearToPercent(year: number): number {
@@ -213,11 +237,6 @@ export function timelineYearToPercent(year: number): number {
   return 50;
 }
 
-/**
- * Determines which redemptive-history era corresponds to the user's current
- * scheduled Reading Plan day (prefers the OT historical reading so "You are here"
- * tracks the narrative spine through the year).
- */
 export function getCurrentPlanEraId(
   plan: ReadingPlan,
   startDate: string,
@@ -361,10 +380,6 @@ function finalizeDegreesAndNeighbors(
   return { nodes, links, neighbors, isDeterministic, bounds, guides };
 }
 
-/**
- * Builds the full bipartite index of notes <-> books / series / preachers / tags
- * so Explore mode can extract a clean, bounded k-hop ego graph around ANY focal node.
- */
 export function buildFullNotesIndex(notes: Note[], planOverlay: boolean): BuiltGraph {
   const nodes: GraphNode[] = [];
   const links: GraphLink[] = [];
@@ -417,9 +432,7 @@ export function buildFullNotesIndex(notes: Note[], planOverlay: boolean): BuiltG
     const uniqueBooks = Array.from(
       new Set((note.verses || []).map(extractBookName)),
     ).filter(Boolean);
-    for (const book of uniqueBooks) {
-      const canonical = BIBLE_BOOK_META.find((b) => b.name.toLowerCase() === book.toLowerCase());
-      const bookName = canonical ? canonical.name : book;
+    for (const bookName of uniqueBooks) {
       const vid = `verse_${bookName}`;
       addNode({ id: vid, name: bookName, group: 'verse', color: GRAPH_COLORS.bookMid, val: 4.5 });
       links.push({ source: noteNodeId, target: vid });
@@ -429,13 +442,6 @@ export function buildFullNotesIndex(notes: Note[], planOverlay: boolean): BuiltG
   return finalizeDegreesAndNeighbors(nodes, links, false);
 }
 
-/**
- * PART B Mode 4 — Explore (Ego Graph):
- * Extracts ONLY `rootId` + nodes within `hopDepth` hops (default 1) via BFS.
- * Places the root pinned at (0, 0) and arranges each hop ring cleanly in a
- * deterministic concentric layout so nodes NEVER drift to corners and every
- * neighbor label is legible at fit zoom.
- */
 export function buildEgoGraph(
   notes: Note[],
   rootId: string | null,
@@ -451,7 +457,6 @@ export function buildEgoGraph(
     };
   }
 
-  // Resolve focal root: explicit rootId if present, else highest-degree hub (book/series) or first note
   let resolvedRoot = rootId && full.nodes.some((n) => n.id === rootId) ? rootId : null;
   if (!resolvedRoot) {
     const preferred = [...full.nodes].sort((a, b) => {
@@ -471,7 +476,6 @@ export function buildEgoGraph(
     };
   }
 
-  // BFS up to hopDepth (cap per-hop fanout only at >60 for extreme hubs? Keep all 1-hop neighbors visible cleanly!)
   const distById = new Map<string, number>([[resolvedRoot, 0]]);
   const queue: string[] = [resolvedRoot];
   while (queue.length > 0) {
@@ -486,7 +490,6 @@ export function buildEgoGraph(
     }
   }
 
-  // Group kept nodes by hop ring for deterministic concentric radial placement (zero edge drift!)
   const rings = new Map<number, GraphNode[]>();
   const keptSet = new Set(distById.keys());
 
@@ -501,7 +504,6 @@ export function buildEgoGraph(
   const placedNodes: GraphNode[] = [];
   for (let d = 0; d <= hopDepth; d++) {
     const ringNodes = rings.get(d) || [];
-    // Sort by group then name for calm visual clustering around the ring
     ringNodes.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
 
     if (d === 0 && ringNodes[0]) {
@@ -515,14 +517,12 @@ export function buildEgoGraph(
       root.y = 0;
       placedNodes.push(root);
     } else if (ringNodes.length > 0) {
-      // Scale ring radius so labels never overlap even with 25–50 neighbors
       const minArcPerNode = d === 1 ? 66 : 52;
       const circumference = Math.max(2 * Math.PI * (d * 145), ringNodes.length * minArcPerNode);
       const radius = circumference / (2 * Math.PI);
 
       ringNodes.forEach((node, idx) => {
         const angle = (idx / ringNodes.length) * Math.PI * 2 - Math.PI / 2;
-        // Slight radial stagger only when a single ring has > 18 items so labels stay crisp
         const rOffset = ringNodes.length > 18 ? (idx % 2 === 0 ? 0 : 34) : 0;
         const r = radius + rOffset;
         const x = Math.cos(angle) * r;
@@ -542,7 +542,6 @@ export function buildEgoGraph(
     return keptSet.has(s) && keptSet.has(t);
   });
 
-  // Check if expanding another hop would reveal additional nodes
   let nextHopCount = 0;
   for (const id of keptSet) {
     for (const nb of full.neighbors.get(id) || []) {
@@ -558,9 +557,6 @@ export function buildEgoGraph(
   };
 }
 
-/**
- * Legacy helper retained for unit compatibility (computes 66-book Canon coverage nodes).
- */
 export function buildCanonLayoutGraph(
   notes: Note[],
   plan: ReadingPlan,
@@ -636,7 +632,7 @@ export function buildCanonLayoutGraph(
 }
 
 // ---------------------------------------------------------------------------
-// Curated Dataset Layouts (Kings two-lane + Genealogy hierarchy)
+// Curated Dataset Layouts: Genealogy 3×14 Desktop Columns + Legacy Kings Fallback
 // ---------------------------------------------------------------------------
 
 const VERDICT_COLORS: Record<string, string> = {
@@ -645,7 +641,151 @@ const VERDICT_COLORS: Record<string, string> = {
   evil: GRAPH_COLORS.verdictEvil,
 };
 
-function layoutKingsTwoLane(
+/**
+ * Genealogy of Jesus layout:
+ * - Wide desktop (>= 900px): Matthew 1's own three 14-generation columns flowing
+ *   left-to-right (I. Abraham -> David, II. Solomon -> Exile, III. Shealtiel -> Jesus in gold),
+ *   filling the full desktop canvas with legible 11-12px labels at fit zoom.
+ *   Named women + Nathan + Mary sit cleanly offset as distinct side branches.
+ * - Narrow/mobile (< 900px): Clean single-column vertical lineage chain.
+ */
+function layoutGenealogyHierarchy(
+  dataset: CuratedDataset,
+  viewport: GraphViewport,
+): { nodes: GraphNode[]; guides: GraphCanvasGuide[]; bounds: GraphBounds | undefined } {
+  const byLevel = new Map<number, CuratedNode[]>();
+  dataset.nodes.forEach((n, idx) => {
+    const lvl = n.level ?? idx;
+    const list = byLevel.get(lvl) || [];
+    list.push(n);
+    byLevel.set(lvl, list);
+  });
+
+  const isWide = viewport.width >= 900;
+  const maxLvl = Math.max(1, ...Array.from(byLevel.keys()));
+  const guides: GraphCanvasGuide[] = [];
+
+  if (isWide) {
+    // 3 columns of 14 generations (levels 0..13, 14..27, 28..40)
+    const ROWS_PER_COL = 14;
+    const colGap = Math.max(380, Math.min(540, (viewport.width - 220) / 3));
+    const rowGap = Math.max(46, Math.min(58, (viewport.height - 150) / ROWS_PER_COL));
+    const totalH = (ROWS_PER_COL - 1) * rowGap;
+    const topY = -totalH / 2 + 12;
+
+    const colCenters = [-colGap, 0, colGap];
+    const colHeaders = [
+      'I. ABRAHAM TO DAVID (14 GEN.)',
+      'II. DAVID TO THE EXILE (14 GEN.)',
+      'III. EXILE TO CHRIST (14 GEN.)',
+    ];
+    colCenters.forEach((cx, i) => {
+      guides.push({ kind: 'label', text: colHeaders[i], x: cx - 30, y: topY - 38, align: 'left' });
+    });
+
+    const nodes: GraphNode[] = dataset.nodes.map((cn) => {
+      const lvl = cn.level ?? 0;
+      const col = Math.min(2, Math.floor(lvl / ROWS_PER_COL));
+      const row = lvl - col * ROWS_PER_COL;
+      const siblings = byLevel.get(lvl) || [cn];
+      const idxInLevel = siblings.indexOf(cn);
+
+      const isSideBranch =
+        idxInLevel > 0 || cn.highlight === 'named-woman' || cn.id === 'nathan' || cn.id === 'mary';
+      const baseX = colCenters[col] - 45;
+      const x = isSideBranch ? baseX + 145 : baseX;
+      const y = topY + row * rowGap;
+
+      let color = dataset.nodeTypes[cn.type]?.color || GRAPH_COLORS.note;
+      let ringColor: string | undefined;
+      let val = 5.5;
+      if (cn.highlight === 'named-woman') {
+        color = GRAPH_COLORS.namedWoman;
+        ringColor = '#fbcfe8';
+        val = 6.5;
+      } else if (cn.highlight === 'messiah') {
+        color = GRAPH_COLORS.messiah;
+        ringColor = '#fef08a';
+        val = 10;
+      } else if (cn.id === 'nathan' || cn.id === 'mary') {
+        color = '#8b5cf6';
+        ringColor = '#ddd6fe';
+        val = 6;
+      }
+
+      return {
+        id: cn.id,
+        name: cn.name,
+        subtitle: cn.dates || cn.era,
+        group: 'curated',
+        color,
+        ringColor,
+        curatedNode: cn,
+        val,
+        degree: 0,
+        labelPlacement: 'right',
+        fx: x,
+        fy: y,
+        x,
+        y,
+      };
+    });
+
+    const bounds = computePinnedBounds(nodes, 60, 175, 65, 45);
+    return { nodes, guides, bounds };
+  }
+
+  // Narrow / mobile: clean single-column vertical chain with side branches offset right
+  const nodes: GraphNode[] = dataset.nodes.map((cn) => {
+    const lvl = cn.level ?? 0;
+    const siblings = byLevel.get(lvl) || [cn];
+    const idxInLevel = siblings.indexOf(cn);
+    const isSideBranch =
+      idxInLevel > 0 || cn.highlight === 'named-woman' || cn.id === 'nathan' || cn.id === 'mary';
+
+    const x = isSideBranch ? 105 : -35;
+    const y = (lvl - maxLvl / 2) * 52;
+
+    let color = dataset.nodeTypes[cn.type]?.color || GRAPH_COLORS.note;
+    let ringColor: string | undefined;
+    let val = 5.5;
+    if (cn.highlight === 'named-woman') {
+      color = GRAPH_COLORS.namedWoman;
+      ringColor = '#fbcfe8';
+      val = 6.5;
+    } else if (cn.highlight === 'messiah') {
+      color = GRAPH_COLORS.messiah;
+      ringColor = '#fef08a';
+      val = 9.5;
+    } else if (cn.id === 'nathan' || cn.id === 'mary') {
+      color = '#8b5cf6';
+      ringColor = '#ddd6fe';
+      val = 6;
+    }
+
+    return {
+      id: cn.id,
+      name: cn.name,
+      subtitle: cn.dates || cn.era,
+      group: 'curated',
+      color,
+      ringColor,
+      curatedNode: cn,
+      val,
+      degree: 0,
+      labelPlacement: 'below',
+      fx: x,
+      fy: y,
+      x,
+      y,
+    };
+  });
+
+  const bounds = computePinnedBounds(nodes, 75, 95, 50, 60);
+  return { nodes, guides, bounds };
+}
+
+function layoutKingsTwoLaneFallback(
   dataset: CuratedDataset,
   viewport: GraphViewport,
 ): { nodes: GraphNode[]; guides: GraphCanvasGuide[]; bounds: GraphBounds | undefined } {
@@ -657,27 +797,20 @@ function layoutKingsTwoLane(
   const leftX = -worldWidth / 2;
   const yearToX = (yearBC: number) => leftX + ((MAX_YEAR_BC - yearBC) / YEAR_SPAN) * worldWidth;
 
-  const laneY = {
-    israel: -110,
-    united: 0,
-    judah: 110,
-  };
-
+  const laneY = { israel: -110, united: 0, judah: 110 };
   const lanes: Record<'united' | 'israel' | 'judah', CuratedNode[]> = {
     united: [],
     israel: [],
     judah: [],
   };
   for (const cn of dataset.nodes) {
-    const k = cn.kingdom || 'united';
-    lanes[k].push(cn);
+    lanes[cn.kingdom || 'united'].push(cn);
   }
   for (const key of ['united', 'israel', 'judah'] as const) {
     lanes[key].sort((a, b) => {
       const ya = parseReignStartYearBC(a.dates) ?? 900;
       const yb = parseReignStartYearBC(b.dates) ?? 900;
-      if (ya !== yb) return yb - ya;
-      return (a.level ?? 0) - (b.level ?? 0);
+      return ya !== yb ? yb - ya : (a.level ?? 0) - (b.level ?? 0);
     });
   }
 
@@ -688,8 +821,7 @@ function layoutKingsTwoLane(
   for (const cn of lanes.united) {
     const rawX = yearToX(parseReignStartYearBC(cn.dates) ?? 1000);
     if (cn.id === 'ish-bosheth') {
-      const davidX = yearToX(1010);
-      positioned.set(cn.id, { x: davidX, y: -52, labelPlacement: 'above' });
+      positioned.set(cn.id, { x: yearToX(1010), y: -52, labelPlacement: 'above' });
     } else {
       const x = Math.max(rawX, prevUnitedX + minGap * 1.4);
       prevUnitedX = x;
@@ -732,27 +864,8 @@ function layoutKingsTwoLane(
     };
   });
 
-  const minNodeX = Math.min(...nodes.map((n) => n.fx ?? 0));
-  const maxNodeX = Math.max(...nodes.map((n) => n.fx ?? 0));
-  const guides: GraphCanvasGuide[] = [
-    { kind: 'hline', x: splitStartX - 24, y: laneY.israel, x2: maxNodeX + 40, y2: laneY.israel },
-    { kind: 'hline', x: minNodeX - 24, y: laneY.united, x2: solomonX + 20, y2: laneY.united },
-    { kind: 'hline', x: splitStartX - 24, y: laneY.judah, x2: maxNodeX + 40, y2: laneY.judah },
-    { kind: 'label', text: 'ISRAEL (NORTH · 930–722 BC)', x: splitStartX, y: laneY.israel - 108, align: 'left' },
-    { kind: 'label', text: 'UNITED KINGDOM', x: minNodeX, y: -92, align: 'left' },
-    { kind: 'label', text: 'JUDAH (SOUTH · DAVIDIC LINE · 930–586 BC)', x: splitStartX, y: laneY.judah + 115, align: 'left' },
-  ];
-
-  for (const yr of [1000, 900, 800, 700, 600]) {
-    const gx = yearToX(yr);
-    if (gx >= minNodeX - 30 && gx <= maxNodeX + 30) {
-      guides.push({ kind: 'vline', x: gx, y: laneY.israel - 18, x2: gx, y2: laneY.judah + 18 });
-      guides.push({ kind: 'label', text: `${yr} BC`, x: gx, y: 0, align: 'center' });
-    }
-  }
-
   const bounds = computePinnedBounds(nodes, 65, 115, 130, 145);
-  return { nodes, guides, bounds };
+  return { nodes, guides: [], bounds };
 }
 
 export function buildCuratedDatasetGraph(
@@ -767,32 +880,22 @@ export function buildCuratedDatasetGraph(
     type: e.type,
   }));
 
-  if (!freeForce && dataset.layout === 'two-lane-timeline') {
-    const { nodes, guides, bounds } = layoutKingsTwoLane(dataset, viewport);
+  if (!freeForce && dataset.layout === 'hierarchy') {
+    const { nodes, guides, bounds } = layoutGenealogyHierarchy(dataset, viewport);
     return finalizeDegreesAndNeighbors(nodes, links, true, guides, bounds);
   }
 
-  const byLevel = new Map<number, CuratedNode[]>();
-  dataset.nodes.forEach((n, idx) => {
-    const lvl = n.level ?? idx;
-    const list = byLevel.get(lvl) || [];
-    list.push(n);
-    byLevel.set(lvl, list);
-  });
+  if (!freeForce && dataset.layout === 'two-lane-timeline') {
+    const { nodes, guides, bounds } = layoutKingsTwoLaneFallback(dataset, viewport);
+    return finalizeDegreesAndNeighbors(nodes, links, true, guides, bounds);
+  }
 
-  const isMobile = viewport.width < 640;
-  const maxLvl = Math.max(1, ...Array.from(byLevel.keys()));
-
-  const nodes: GraphNode[] = dataset.nodes.map((cn, idx) => {
+  const nodes: GraphNode[] = dataset.nodes.map((cn) => {
     const baseType = dataset.nodeTypes[cn.type];
     let color = baseType?.color || GRAPH_COLORS.era;
     let ringColor: string | undefined;
     let val = 5.5;
-    let labelPlacement: LabelPlacement = 'below';
-
-    if (cn.verdict && VERDICT_COLORS[cn.verdict]) {
-      color = VERDICT_COLORS[cn.verdict];
-    }
+    if (cn.verdict && VERDICT_COLORS[cn.verdict]) color = VERDICT_COLORS[cn.verdict];
     if (cn.highlight === 'named-woman') {
       color = GRAPH_COLORS.namedWoman;
       ringColor = '#fbcfe8';
@@ -801,28 +904,6 @@ export function buildCuratedDatasetGraph(
       color = GRAPH_COLORS.messiah;
       ringColor = '#fef08a';
       val = 9;
-    }
-
-    let fx: number | undefined;
-    let fy: number | undefined;
-
-    if (!freeForce) {
-      if (dataset.layout === 'hierarchy') {
-        const lvl = cn.level ?? 0;
-        const siblings = byLevel.get(lvl) || [cn];
-        const idxInRow = siblings.indexOf(cn);
-        const xSpacing = isMobile ? 115 : 140;
-        const ySpacing = 54;
-        fx = (idxInRow - (siblings.length - 1) / 2) * xSpacing;
-        fy = (lvl - maxLvl / 2) * ySpacing;
-      } else if (dataset.layout === 'timeline') {
-        const lvl = cn.level ?? idx;
-        const spanX = Math.max(1250, viewport.width * 0.88);
-        const step = spanX / Math.max(1, dataset.nodes.length - 1);
-        fx = -spanX / 2 + lvl * step;
-        fy = lvl % 2 === 0 ? -52 : 52;
-        labelPlacement = lvl % 2 === 0 ? 'above' : 'below';
-      }
     }
 
     return {
@@ -835,16 +916,8 @@ export function buildCuratedDatasetGraph(
       curatedNode: cn,
       val,
       degree: 0,
-      labelPlacement,
-      ...(fx !== undefined ? { fx, x: fx } : {}),
-      ...(fy !== undefined ? { fy, y: fy } : {}),
     };
   });
 
-  const isDeterministic = !freeForce && dataset.layout !== 'force';
-  const bounds = isDeterministic
-    ? computePinnedBounds(nodes, 85, 85, 55, 65)
-    : undefined;
-
-  return finalizeDegreesAndNeighbors(nodes, links, isDeterministic, [], bounds);
+  return finalizeDegreesAndNeighbors(nodes, links, false, []);
 }

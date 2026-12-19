@@ -6,17 +6,29 @@ import {
   buildCanonLayoutGraph,
   buildCuratedDatasetGraph,
   buildEgoGraph,
+  extractBookName,
   getCurrentPlanEraId,
+  parseReignSpanBC,
   parseReignStartYearBC,
   timelineYearToPercent,
 } from './graphLayouts';
 import type { Note } from '../../lib/types';
 
 describe('graphLayouts geometry and responsive framing', () => {
-  it('parses BC start years from reign date strings', () => {
+  it('parses BC start years and duration spans from reign date strings', () => {
     expect(parseReignStartYearBC('c. 1050-1010 BC')).toBe(1050);
     expect(parseReignStartYearBC('885 BC (7 days)')).toBe(885);
     expect(parseReignStartYearBC('597-586 BC')).toBe(597);
+
+    expect(parseReignSpanBC('c. 1050-1010 BC')).toEqual({ startBC: 1050, endBC: 1010, duration: 40 });
+    expect(parseReignSpanBC('885 BC (7 days)')).toEqual({ startBC: 885, endBC: 885, duration: 0 });
+    expect(parseReignSpanBC('752 BC (1 month)')).toEqual({ startBC: 752, endBC: 752, duration: 0 });
+  });
+
+  it('normalizes book aliases like Psalm -> Psalms in extractBookName', () => {
+    expect(extractBookName('Psalm 23:1-6')).toBe('Psalms');
+    expect(extractBookName('Psalms 119')).toBe('Psalms');
+    expect(extractBookName('1 Cor 13:4')).toBe('1 Corinthians');
   });
 
   it('positions Kings of Israel & Judah on two clean straight horizontal lanes ordered by reign start date with zero zigzag', () => {
@@ -80,23 +92,44 @@ describe('graphLayouts geometry and responsive framing', () => {
     }
   });
 
-  it('computes clean fit bounds for Genealogy hierarchy and Timeline eras on mobile and desktop', () => {
+  it('lays out Genealogy as 3 Matthew-1 columns on desktop (1680px) and 1 vertical chain on mobile (390px)', () => {
     const genealogy = getCuratedDataset('genealogy-jesus')!;
-    const timeline = getCuratedDataset('timeline-eras')!;
+    const desktop = buildCuratedDatasetGraph(genealogy, false, { width: 1680, height: 820 });
+    const mobile = buildCuratedDatasetGraph(genealogy, false, { width: 390, height: 540 });
 
-    for (const ds of [genealogy, timeline]) {
-      for (const vp of [
-        { width: 390, height: 540 },
-        { width: 1680, height: 820 },
-      ]) {
-        const built = buildCuratedDatasetGraph(ds, false, vp);
-        expect(built.bounds).toBeDefined();
-        for (const n of built.nodes) {
-          expect(n.fx!).toBeGreaterThan(built.bounds!.minX);
-          expect(n.fx!).toBeLessThan(built.bounds!.maxX);
-          expect(n.fy!).toBeGreaterThan(built.bounds!.minY);
-          expect(n.fy!).toBeLessThan(built.bounds!.maxY);
-        }
+    const dAbraham = desktop.nodes.find((n) => n.id === 'abraham')!;
+    const dSolomon = desktop.nodes.find((n) => n.id === 'solomon')!;
+    const dJesus = desktop.nodes.find((n) => n.id === 'jesus')!;
+    const dTamar = desktop.nodes.find((n) => n.id === 'tamar')!;
+
+    // Desktop: 3 columns left-to-right (Abraham col 0, Solomon col 1, Jesus col 2 bottom-right)
+    expect(dAbraham.fx!).toBeLessThan(dSolomon.fx!);
+    expect(dSolomon.fx!).toBeLessThan(dJesus.fx!);
+    expect(dAbraham.fy!).toBeLessThan(dJesus.fy!);
+    expect(dTamar.fx!).toBeGreaterThan(dAbraham.fx!);
+    expect(dAbraham.labelPlacement).toBe('right');
+
+    // Mobile: single vertical chain (Abraham, Solomon, Jesus share same center column x)
+    const mAbraham = mobile.nodes.find((n) => n.id === 'abraham')!;
+    const mJesus = mobile.nodes.find((n) => n.id === 'jesus')!;
+    expect(mAbraham.fx).toBe(mJesus.fx);
+    expect(mAbraham.fy!).toBeLessThan(mJesus.fy!);
+  });
+
+  it('computes clean fit bounds for Genealogy hierarchy on mobile and desktop', () => {
+    const genealogy = getCuratedDataset('genealogy-jesus')!;
+
+    for (const vp of [
+      { width: 390, height: 540 },
+      { width: 1680, height: 820 },
+    ]) {
+      const built = buildCuratedDatasetGraph(genealogy, false, vp);
+      expect(built.bounds).toBeDefined();
+      for (const n of built.nodes) {
+        expect(n.fx!).toBeGreaterThan(built.bounds!.minX);
+        expect(n.fx!).toBeLessThan(built.bounds!.maxX);
+        expect(n.fy!).toBeGreaterThan(built.bounds!.minY);
+        expect(n.fy!).toBeLessThan(built.bounds!.maxY);
       }
     }
   });

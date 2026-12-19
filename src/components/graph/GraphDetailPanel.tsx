@@ -225,9 +225,20 @@ export function GraphDetailPanel({
             </div>
 
             {note.seriesTitle && (
-              <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">
-                Series: {note.seriesTitle}
-              </p>
+              onExploreConnections ? (
+                <button
+                  type="button"
+                  onClick={() => onExploreConnections(`series_${note.seriesTitle}`)}
+                  className="text-xs font-semibold text-violet-600 dark:text-violet-400 hover:underline text-left inline-flex items-center gap-1"
+                  title={`Explore connections for ${note.seriesTitle}`}
+                >
+                  Series: {note.seriesTitle}
+                </button>
+              ) : (
+                <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">
+                  Series: {note.seriesTitle}
+                </p>
+              )
             )}
 
             {note.tags.length > 0 && (

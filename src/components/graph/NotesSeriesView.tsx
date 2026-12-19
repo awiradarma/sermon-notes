@@ -96,10 +96,10 @@ export function NotesSeriesView({
       data-testid="notes-series-view"
       className="flex-1 min-h-0 w-full h-full overflow-y-auto bg-background px-3 py-4 sm:px-5 lg:px-8 pb-20"
     >
-      <div className="max-w-[1600px] mx-auto space-y-5">
-        {/* Preacher Filter Row */}
+      <div className="max-w-[1600px] min-h-full mx-auto flex flex-col gap-5">
+        {/* Preacher Filter Row (wraps cleanly so chips never clip off-screen) */}
         {preachers.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
             <span className="text-xs font-semibold text-muted-foreground mr-1 shrink-0 inline-flex items-center gap-1">
               <User className="w-3.5 h-3.5" /> Preacher:
             </span>
@@ -132,88 +132,90 @@ export function NotesSeriesView({
         )}
 
         {clusters.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground text-sm">
+          <div className="flex-1 flex items-center justify-center py-16 text-muted-foreground text-sm">
             No series match the current filter.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-            {clusters.map((cluster) => {
-              const isSelected = selectedSeriesId === `series_${cluster.title}`;
-              const ratio = Math.max(0.12, cluster.count / maxCount);
-              const accent = cluster.isPlanSeries ? GRAPH_COLORS.planNote : GRAPH_COLORS.series;
+          <div className="flex-1 flex flex-col justify-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 auto-rows-fr">
+              {clusters.map((cluster) => {
+                const isSelected = selectedSeriesId === `series_${cluster.title}`;
+                const ratio = Math.max(0.12, cluster.count / maxCount);
+                const accent = cluster.isPlanSeries ? GRAPH_COLORS.planNote : GRAPH_COLORS.series;
 
-              return (
-                <button
-                  key={cluster.title}
-                  type="button"
-                  onClick={() =>
-                    onSelectSeries({
-                      seriesTitle: cluster.title,
-                      notes: cluster.notes,
-                      dateRange: cluster.dateRange,
-                    })
-                  }
-                  className={`text-left rounded-2xl border p-4 transition-all flex flex-col gap-3 ${
-                    isSelected
-                      ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
-                      : 'border-border bg-card hover:border-primary/50 hover:shadow-sm'
-                  } ${!cluster.matchesSearch ? 'opacity-20' : ''}`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
+                return (
+                  <button
+                    key={cluster.title}
+                    type="button"
+                    onClick={() =>
+                      onSelectSeries({
+                        seriesTitle: cluster.title,
+                        notes: cluster.notes,
+                        dateRange: cluster.dateRange,
+                      })
+                    }
+                    className={`min-h-[168px] text-left rounded-2xl border p-5 transition-all flex flex-col gap-3.5 ${
+                      isSelected
+                        ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
+                        : 'border-border bg-card hover:border-primary/50 hover:shadow-sm'
+                    } ${!cluster.matchesSearch ? 'opacity-20' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          style={{ backgroundColor: accent }}
+                          className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5"
+                        >
+                          <Layers className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-foreground leading-snug line-clamp-2">
+                            {cluster.title}
+                          </h3>
+                          <p className="text-xs text-muted-foreground mt-0.5 inline-flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5" /> {cluster.dateRange}
+                          </p>
+                        </div>
+                      </div>
+
                       <span
                         style={{ backgroundColor: accent }}
-                        className="w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5"
+                        className="text-xs font-extrabold text-white px-2.5 py-1 rounded-full shrink-0"
                       >
-                        <Layers className="w-4 h-4" />
+                        {cluster.count}
                       </span>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-foreground leading-snug line-clamp-2">
-                          {cluster.title}
-                        </h3>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 inline-flex items-center gap-1">
-                          <Calendar className="w-3 h-3" /> {cluster.dateRange}
-                        </p>
-                      </div>
                     </div>
 
-                    <span
-                      style={{ backgroundColor: accent }}
-                      className="text-xs font-extrabold text-white px-2.5 py-1 rounded-full shrink-0"
-                    >
-                      {cluster.count}
-                    </span>
-                  </div>
+                    {/* Proportional size bar */}
+                    <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                      <div
+                        style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: accent }}
+                        className="h-full rounded-full"
+                      />
+                    </div>
 
-                  {/* Proportional size bar */}
-                  <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                    <div
-                      style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: accent }}
-                      className="h-full rounded-full"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 mt-auto">
-                    {cluster.preachers.slice(0, 2).map((p) => (
-                      <span
-                        key={p}
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                      >
-                        {p}
-                      </span>
-                    ))}
-                    {cluster.topBooks.map((b) => (
-                      <span
-                        key={b}
-                        className="text-[10px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground"
-                      >
-                        {b}
-                      </span>
-                    ))}
-                  </div>
-                </button>
-              );
-            })}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-auto pt-1">
+                      {cluster.preachers.slice(0, 2).map((p) => (
+                        <span
+                          key={p}
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                        >
+                          {p}
+                        </span>
+                      ))}
+                      {cluster.topBooks.map((b) => (
+                        <span
+                          key={b}
+                          className="text-[11px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground"
+                        >
+                          {b}
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

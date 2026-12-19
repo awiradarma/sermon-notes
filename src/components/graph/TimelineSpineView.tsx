@@ -64,9 +64,9 @@ export function TimelineSpineView({
       className="flex-1 min-h-0 w-full h-full overflow-y-auto bg-background px-3 py-4 sm:px-5 lg:px-8"
     >
       {/* Desktop & Tablet Landscape: Full-width Horizontal Dotted Spine + Alternating Era Cards */}
-      <div className="hidden md:flex flex-col justify-center min-h-full max-w-[1640px] mx-auto py-2">
+      <div className="hidden md:flex flex-col justify-center min-h-full max-w-[1660px] mx-auto py-4 gap-3">
         {/* Top Row of Alternating Era Cards (even eras: 0, 2, 4, 6, 8, 10, 12) */}
-        <div className="grid grid-cols-7 gap-2.5 items-end mb-2">
+        <div className="grid grid-cols-7 gap-3 items-stretch">
           {topEras.map(({ node, isCurrentPlanEra, matchesSearch }) => {
             const isSelected = selectedNodeId === node.id;
             return (
@@ -74,7 +74,7 @@ export function TimelineSpineView({
                 key={node.id}
                 type="button"
                 onClick={() => onSelectEra(node)}
-                className={`text-left rounded-xl border p-2.5 transition-all flex flex-col gap-1.5 ${
+                className={`h-full text-left rounded-xl border p-3.5 transition-all flex flex-col gap-2 ${
                   isSelected
                     ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
                     : isCurrentPlanEra
@@ -82,49 +82,55 @@ export function TimelineSpineView({
                       : 'border-border bg-card hover:border-primary/50 hover:shadow-sm'
                 } ${!matchesSearch ? 'opacity-25' : ''}`}
               >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-xs font-bold text-foreground leading-tight">
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="text-sm font-bold text-foreground leading-tight">
                     {node.name}
                   </span>
                   {isCurrentPlanEra && (
                     <span
                       title={`Your current Reading Plan Day ${currentPlanDay}`}
-                      className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-teal-600 text-white shrink-0"
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-600 text-white shrink-0"
                     >
                       <MapPin className="w-2.5 h-2.5" /> Day {currentPlanDay}
                     </span>
                   )}
                 </div>
                 {node.dates && (
-                  <span className="text-[10px] font-semibold text-primary">{node.dates}</span>
+                  <span className="text-xs font-semibold text-primary">{node.dates}</span>
                 )}
-                <p className="text-[11px] text-muted-foreground line-clamp-2 leading-snug">
+                <p className="text-xs text-muted-foreground line-clamp-3 leading-snug">
                   {node.detail}
                 </p>
-                {node.books && node.books.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {node.books.slice(0, 3).map((b) => (
-                      <span
-                        key={b}
-                        className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-muted text-foreground/80 truncate max-w-full"
-                      >
-                        {b}
-                      </span>
-                    ))}
-                    {node.books.length > 3 && (
-                      <span className="text-[9px] font-semibold px-1 py-0.5 text-muted-foreground">
-                        +{node.books.length - 3}
-                      </span>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-1 pt-1 mt-auto">
+                  {node.books && node.books.length > 0 ? (
+                    <>
+                      {node.books.slice(0, 3).map((b) => (
+                        <span
+                          key={b}
+                          className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-muted text-foreground/85 truncate max-w-full"
+                        >
+                          {b}
+                        </span>
+                      ))}
+                      {node.books.length > 3 && (
+                        <span className="text-[11px] font-semibold px-1 py-0.5 text-muted-foreground">
+                          +{node.books.length - 3}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[10px] italic text-muted-foreground/80">
+                      400 silent years
+                    </span>
+                  )}
+                </div>
               </button>
             );
           })}
         </div>
 
         {/* Horizontal Dotted Date Spine + Span Bars + Key Event Ticks */}
-        <div className="relative w-full h-36 my-1 select-none" aria-label="Redemptive history timeline axis">
+        <div className="relative w-full h-48 my-1 select-none" aria-label="Redemptive history timeline axis">
           {/* Dotted vertical gridlines (2000 BC, 1000 BC, 500 BC, AD 1, AD 100) */}
           {TIMELINE_GRID_TICKS.map((tick) => {
             const pct = timelineYearToPercent(tick.year);
@@ -135,29 +141,29 @@ export function TimelineSpineView({
                 className="absolute top-0 bottom-0 -translate-x-1/2 flex flex-col items-center pointer-events-none"
               >
                 <div className="flex-1 border-l border-dashed border-muted-foreground/30" />
-                <span className="text-[10px] font-bold text-muted-foreground bg-background/90 px-1 rounded">
+                <span className="whitespace-nowrap text-xs font-bold text-muted-foreground bg-background/95 px-1.5 py-0.5 rounded">
                   {tick.label}
                 </span>
-                <div className="h-2 border-l border-dashed border-muted-foreground/30" />
+                <div className="h-3 border-l border-dashed border-muted-foreground/30" />
               </div>
             );
           })}
 
           {/* Horizontal dotted central spine */}
-          <div className="absolute left-[2%] right-[2%] top-1/2 -translate-y-1/2 border-t-2 border-dotted border-muted-foreground/40" />
+          <div className="absolute left-[2%] right-[3%] top-1/2 -translate-y-1/2 border-t-2 border-dotted border-muted-foreground/45" />
 
           {/* Era Span Bars along the spine */}
           {eras.map(({ node, leftPct, widthPct, midPct, side, isCurrentPlanEra, matchesSearch }) => {
             const isSelected = selectedNodeId === node.id;
-            const barTop = side === 'top' ? 'calc(50% - 14px)' : 'calc(50% + 4px)';
+            const barTop = side === 'top' ? 'calc(50% - 16px)' : 'calc(50% + 5px)';
             return (
               <div key={node.id} className={!matchesSearch ? 'opacity-25' : ''}>
                 {/* Vertical connector stem toward alternating card row */}
                 <div
                   style={{
                     left: `${midPct}%`,
-                    top: side === 'top' ? '0px' : 'calc(50% + 14px)',
-                    height: side === 'top' ? 'calc(50% - 14px)' : 'calc(50% - 14px)',
+                    top: side === 'top' ? '0px' : 'calc(50% + 17px)',
+                    height: side === 'top' ? 'calc(50% - 16px)' : 'calc(50% - 17px)',
                   }}
                   className={`absolute w-px -translate-x-1/2 pointer-events-none ${
                     isSelected
@@ -182,7 +188,7 @@ export function TimelineSpineView({
                         ? '#1d4ed8'
                         : GRAPH_COLORS.era,
                   }}
-                  className={`absolute h-2.5 rounded-full transition-all hover:scale-y-125 focus:outline-none ${
+                  className={`absolute h-3 rounded-full transition-all hover:scale-y-125 focus:outline-none ${
                     isSelected ? 'ring-2 ring-primary ring-offset-2 ring-offset-background z-20' : 'z-10'
                   }`}
                 />
@@ -200,10 +206,10 @@ export function TimelineSpineView({
                 style={{ left: `${pct}%` }}
                 className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center"
               >
-                <span className="w-2.5 h-2.5 rotate-45 bg-foreground border-2 border-background shadow-sm" />
+                <span className="w-3 h-3 rotate-45 bg-foreground border-2 border-background shadow-sm" />
                 <span
-                  className={`absolute whitespace-nowrap text-[9px] font-bold px-1.5 py-0.5 rounded bg-background/90 border border-border/80 text-foreground shadow-sm ${
-                    labelAbove ? '-top-8' : 'top-5'
+                  className={`absolute whitespace-nowrap text-[11px] font-bold px-2 py-0.5 rounded bg-background/95 border border-border/80 text-foreground shadow-sm ${
+                    labelAbove ? '-top-9' : 'top-6'
                   }`}
                 >
                   {ev.shortLabel} · {ev.dateLabel}
@@ -214,7 +220,7 @@ export function TimelineSpineView({
         </div>
 
         {/* Bottom Row of Alternating Era Cards (odd eras: 1, 3, 5, 7, 9, 11) */}
-        <div className="grid grid-cols-6 gap-2.5 items-start mt-2 px-6">
+        <div className="grid grid-cols-6 gap-3 items-stretch px-6">
           {bottomEras.map(({ node, isCurrentPlanEra, matchesSearch }) => {
             const isSelected = selectedNodeId === node.id;
             return (
@@ -222,7 +228,7 @@ export function TimelineSpineView({
                 key={node.id}
                 type="button"
                 onClick={() => onSelectEra(node)}
-                className={`text-left rounded-xl border p-2.5 transition-all flex flex-col gap-1.5 ${
+                className={`h-full text-left rounded-xl border p-3.5 transition-all flex flex-col gap-2 ${
                   isSelected
                     ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
                     : isCurrentPlanEra
@@ -230,37 +236,37 @@ export function TimelineSpineView({
                       : 'border-border bg-card hover:border-primary/50 hover:shadow-sm'
                 } ${!matchesSearch ? 'opacity-25' : ''}`}
               >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-xs font-bold text-foreground leading-tight">
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="text-sm font-bold text-foreground leading-tight">
                     {node.name}
                   </span>
                   {isCurrentPlanEra && (
                     <span
                       title={`Your current Reading Plan Day ${currentPlanDay}`}
-                      className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-teal-600 text-white shrink-0"
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-600 text-white shrink-0"
                     >
                       <MapPin className="w-2.5 h-2.5" /> Day {currentPlanDay}
                     </span>
                   )}
                 </div>
                 {node.dates && (
-                  <span className="text-[10px] font-semibold text-primary">{node.dates}</span>
+                  <span className="text-xs font-semibold text-primary">{node.dates}</span>
                 )}
-                <p className="text-[11px] text-muted-foreground line-clamp-2 leading-snug">
+                <p className="text-xs text-muted-foreground line-clamp-3 leading-snug">
                   {node.detail}
                 </p>
                 {node.books && node.books.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-0.5">
+                  <div className="flex flex-wrap gap-1 pt-1 mt-auto">
                     {node.books.slice(0, 3).map((b) => (
                       <span
                         key={b}
-                        className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-muted text-foreground/80 truncate max-w-full"
+                        className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-muted text-foreground/85 truncate max-w-full"
                       >
                         {b}
                       </span>
                     ))}
                     {node.books.length > 3 && (
-                      <span className="text-[9px] font-semibold px-1 py-0.5 text-muted-foreground">
+                      <span className="text-[11px] font-semibold px-1 py-0.5 text-muted-foreground">
                         +{node.books.length - 3}
                       </span>
                     )}

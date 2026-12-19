@@ -97,7 +97,7 @@ const sampleNotes: Note[] = [
     title: 'Living Hope',
     preacher: 'Pastor Alice',
     sermonDate: new Date(2026, 2, 8),
-    verses: ['1 Peter 1:3', 'Matthew 1:1'],
+    verses: ['1 Peter 1:3', 'Matthew 1:1', 'Psalm 23:1'],
     tags: ['hope'],
     seriesTitle: 'Foundations',
     content: '<p>Born again to a living hope</p>',
@@ -122,6 +122,7 @@ const renderGraph = (props: React.ComponentProps<typeof GraphView> = {}) =>
 
 describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     fgCapture.props = null;
     fgCapture.zoomToFit.mockClear();
     fgCapture.centerAt.mockClear();
@@ -189,12 +190,52 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
 
     await user.click(screen.getByRole('tab', { name: /Timeline/i }));
     expect(screen.getByTestId('notes-timeline-view')).toBeInTheDocument();
-    expect(screen.getByText('Isaiah Study')).toBeInTheDocument();
+    expect(screen.getByTestId('notes-timeline-mobile')).toBeInTheDocument();
+    expect(screen.getAllByText('Isaiah Study').length).toBeGreaterThan(0);
+    // Earliest year region (2025) is explicitly labeled on the axis
+    expect(screen.getByText('2025')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Plan Path/i }));
-    // Click a note dot -> opens detail panel
-    await user.click(screen.getByRole('button', { name: /Suffering Servant/i }));
+    // Click a note dot -> opens detail panel with clickable Series link
+    await user.click(screen.getByRole('button', { name: /^Suffering Servant \(/i }));
     expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
+
+    // Clicking "Series: Isaiah Study" in note detail panel re-centers Explore on that series
+    await user.click(screen.getByRole('button', { name: /Series: Isaiah Study/i }));
+    expect(screen.getByTestId('force-graph-mock')).toBeInTheDocument();
+    expect(screen.getByText(/Ego graph:/i).parentElement?.textContent).toContain('Isaiah Study');
+  });
+
+  it('persists Explore ego center + hop depth across Canon round trip and supports Psalms search alias + clearing stale search', async () => {
+    const user = userEvent.setup();
+    renderGraph();
+
+    // Search "Psalms" (even though sample note cites singular "Psalm 23:1") -> finds canonical Psalms book
+    const searchInput = screen.getByLabelText(/Search graph nodes/i);
+    await user.type(searchInput, 'Psalms');
+    const psalmsOption = screen.getByRole('button', { name: /Psalms/i });
+    await user.click(psalmsOption);
+
+    // Search box clears cleanly on selection & opens Psalms detail panel
+    expect((searchInput as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('complementary', { name: /Node details/i })).toBeInTheDocument();
+    expect(screen.getByText('Living Hope')).toBeInTheDocument();
+
+    // Enter Explore for Psalms via "Explore Connections" and expand to 2 hops
+    await user.type(searchInput, 'stale term');
+    await user.click(screen.getByRole('button', { name: /Explore Connections/i }));
+    expect((searchInput as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/Ego graph:/i).parentElement?.textContent).toContain('Psalms');
+
+    await user.click(screen.getByRole('button', { name: /Expand \(\+1 hop\)/i }));
+    expect(screen.getByText(/2 hops/i)).toBeInTheDocument();
+
+    // Round trip: Explore -> Canon -> Explore preserves Psalms + 2 hops!
+    await user.click(screen.getByRole('tab', { name: /Canon/i }));
+    expect(screen.getByTestId('notes-canon-view')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Explore/i }));
+    expect(screen.getByText(/Ego graph:/i).parentElement?.textContent).toContain('Psalms');
+    expect(screen.getByText(/2 hops/i)).toBeInTheDocument();
   });
 
   it('opens Explore ego graph from Detail Panel ("Explore Connections") and expands hops deliberately', async () => {
@@ -239,21 +280,22 @@ describe('GraphView (Part A Timeline Spine + Part B My Notes Modes)', () => {
     expect(screen.getByRole('button', { name: /Explore Genealogy of Jesus/i })).toBeInTheDocument();
   });
 
-  it('renders Kings and Genealogy curated datasets with cross-links and matched notes', async () => {
+  it('renders Kings deterministic Gantt span-bar view (43 kings) and Genealogy cross-links with matched notes', async () => {
     const user = userEvent.setup();
     renderGraph();
 
     await user.click(screen.getByRole('button', { name: 'Kings' }));
-    const kingsData = fgCapture.props!.graphData as GraphData;
-    expect(kingsData.nodes).toHaveLength(43);
+    expect(screen.getByTestId('kings-gantt-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('force-graph-mock')).not.toBeInTheDocument();
+    expect(screen.getByText('Israel (North)')).toBeInTheDocument();
+    expect(screen.getByText('Judah (South)')).toBeInTheDocument();
+    expect(screen.getByText('600 BC')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /About/i }));
     expect(screen.getByText(/Sources & Provenance/i)).toBeInTheDocument();
 
-    const davidNode = kingsData.nodes.find((n) => n.id === 'david-k')!;
-    const handleClick = fgCapture.props!.onNodeClick as (node: unknown) => void;
-    act(() => handleClick(davidNode));
-
+    // Click David reign bar -> Detail Panel -> cross-link to Genealogy of Jesus
+    await user.click(screen.getByRole('button', { name: /^David \(/i }));
     await user.click(screen.getByRole('button', { name: /View David in Genealogy of Jesus/i }));
     const genData = fgCapture.props!.graphData as GraphData;
     expect(genData.nodes).toHaveLength(47);

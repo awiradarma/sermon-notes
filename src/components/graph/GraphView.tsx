@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
-import ForceGraph2D from 'react-force-graph-2d';
+import ForceGraph2D, { type ForceGraphMethods } from 'react-force-graph-2d';
 import {
   Search,
   Maximize2,
@@ -24,6 +24,7 @@ import {
 import { useNotes, usePublicNotes, usePlanProgress } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID, getReadingPlan } from '../../lib/readingPlan';
 import { CURATED_DATASETS, getCuratedDataset, type CuratedNode } from '../../lib/datasets';
+import { BIBLE_BOOK_META, getBookMeta } from '../../lib/bibleBooks';
 import { useTheme } from '../theme-provider';
 import {
   GRAPH_COLORS,
@@ -38,12 +39,42 @@ import {
 } from './graphLayouts';
 import { GraphDetailPanel } from './GraphDetailPanel';
 import { TimelineSpineView } from './TimelineSpineView';
+import { KingsGanttView } from './KingsGanttView';
 import { NotesCanonView, type CanonBookSelection } from './NotesCanonView';
 import { NotesSeriesView, type SeriesClusterSelection } from './NotesSeriesView';
 import { NotesTimelineView } from './NotesTimelineView';
 import type { Note } from '../../lib/types';
 
 export type MyNotesMode = 'canon' | 'series' | 'timeline' | 'explore';
+
+const EGO_STORAGE_KEY = 'sanctuary_graph_ego_v1';
+
+function readPersistedEgoState(): { rootId: string | null; hopDepth: number } {
+  if (typeof window === 'undefined') return { rootId: null, hopDepth: 1 };
+  try {
+    const raw = window.sessionStorage.getItem(EGO_STORAGE_KEY);
+    if (!raw) return { rootId: null, hopDepth: 1 };
+    const parsed = JSON.parse(raw) as { rootId?: unknown; hopDepth?: unknown };
+    return {
+      rootId: typeof parsed.rootId === 'string' && parsed.rootId ? parsed.rootId : null,
+      hopDepth:
+        typeof parsed.hopDepth === 'number' && parsed.hopDepth >= 1 && parsed.hopDepth <= 3
+          ? parsed.hopDepth
+          : 1,
+    };
+  } catch {
+    return { rootId: null, hopDepth: 1 };
+  }
+}
+
+function writePersistedEgoState(rootId: string | null, hopDepth: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(EGO_STORAGE_KEY, JSON.stringify({ rootId, hopDepth }));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 interface GraphViewProps {
   onNodeClick?: (noteId: string) => void;
@@ -77,7 +108,7 @@ export function GraphView({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
-  const fgRef = useRef<any>(null);
+  const fgRef = useRef<ForceGraphMethods | undefined>(undefined);
   const userZoomedRef = useRef(false);
   const programmaticUntilRef = useRef(0);
 
@@ -85,7 +116,7 @@ export function GraphView({
     width: typeof window !== 'undefined' ? Math.max(320, window.innerWidth) : 800,
     height: typeof window !== 'undefined' ? Math.max(360, window.innerHeight - 160) : 600,
   }));
-  const [isClient, setIsClient] = useState(false);
+  const isClient = typeof window !== 'undefined';
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Dataset & My Notes Mode State (My Notes defaults to calm Canon grid!)
@@ -93,14 +124,33 @@ export function GraphView({
     initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
   );
   const [pendingFocusNodeId, setPendingFocusNodeId] = useState<string | null>(initialNodeId);
+  const [syncedInitialKey, setSyncedInitialKey] = useState(
+    `${initialDatasetId ?? ''}|${initialNodeId ?? ''}`,
+  );
+  const currentInitialKey = `${initialDatasetId ?? ''}|${initialNodeId ?? ''}`;
+  if (currentInitialKey !== syncedInitialKey) {
+    setSyncedInitialKey(currentInitialKey);
+    if (initialDatasetId !== undefined) {
+      setActiveDatasetId(
+        initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
+      );
+    }
+    if (initialNodeId) {
+      setPendingFocusNodeId(initialNodeId);
+    }
+  }
   const [myNotesMode, setMyNotesMode] = useState<MyNotesMode>('canon');
   const [planOverlay, setPlanOverlay] = useState(false);
   const [selectedPreacher, setSelectedPreacher] = useState<string | null>(null);
   const [curatedFreeForce, setCuratedFreeForce] = useState(false);
 
-  // Ego Explore state
-  const [egoRootId, setEgoRootId] = useState<string | null>(null);
-  const [egoHopDepth, setEgoHopDepth] = useState<number>(1);
+  // Ego Explore state (persisted in sessionStorage across tab/dataset switches)
+  const [egoRootId, setEgoRootId] = useState<string | null>(() => readPersistedEgoState().rootId);
+  const [egoHopDepth, setEgoHopDepth] = useState<number>(() => readPersistedEgoState().hopDepth);
+
+  useEffect(() => {
+    writePersistedEgoState(egoRootId, egoHopDepth);
+  }, [egoRootId, egoHopDepth]);
 
   // Detail Panel Selection State
   const [selectedPanelNode, setSelectedPanelNode] = useState<GraphNode | null>(null);
@@ -118,22 +168,6 @@ export function GraphView({
   const [searchIndex, setSearchIndex] = useState(0);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
-
-  // Sync external deep-link props
-  useEffect(() => {
-    if (initialDatasetId !== undefined) {
-      setActiveDatasetId(
-        initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
-      );
-    }
-    if (initialNodeId) {
-      setPendingFocusNodeId(initialNodeId);
-    }
-  }, [initialDatasetId, initialNodeId]);
-
   const activeDataset = useMemo(
     () => (activeDatasetId ? getCuratedDataset(activeDatasetId) : undefined),
     [activeDatasetId],
@@ -145,8 +179,9 @@ export function GraphView({
   );
 
   // Is the current view rendered via ForceGraph2D canvas?
+  // Timeline and Kings now use dedicated deterministic span-bar layouts.
   const usesCanvas =
-    Boolean(activeDataset && activeDataset.id !== 'timeline-eras') ||
+    activeDataset?.id === 'genealogy-jesus' ||
     (!activeDataset && myNotesMode === 'explore');
 
   // Measure canvas container for ForceGraph2D views
@@ -211,9 +246,9 @@ export function GraphView({
     [activeDataset, myNotesMode, notes, egoRootId, egoHopDepth, planOverlay],
   );
 
-  // Active ForceGraph2D dataset (Genealogy, Kings, or My Notes Explore)
+  // Active ForceGraph2D dataset (Genealogy or My Notes Explore)
   const canvasGraph = useMemo(() => {
-    if (activeDataset && activeDataset.id !== 'timeline-eras') {
+    if (activeDataset && activeDataset.id === 'genealogy-jesus') {
       return buildCuratedDatasetGraph(activeDataset, curatedFreeForce, dimensions);
     }
     if (egoResult) {
@@ -241,13 +276,17 @@ export function GraphView({
     [egoResult, canvasGraph.nodes],
   );
 
+  const markProgrammaticZoom = useCallback((ms: number) => {
+    programmaticUntilRef.current = Date.now() + ms;
+  }, []);
+
   // Programmatic fit-to-canvas for all ForceGraph2D views
   const fitAllNodes = useCallback(
     (duration = 320) => {
       const fg = fgRef.current;
       if (!fg || !usesCanvas || dimensions.width <= 0 || dimensions.height <= 0) return;
 
-      programmaticUntilRef.current = Date.now() + duration + 250;
+      markProgrammaticZoom(duration + 250);
 
       if (
         canvasGraph.isDeterministic &&
@@ -275,7 +314,7 @@ export function GraphView({
         fg.zoomToFit(duration, pad, () => true);
       }
     },
-    [usesCanvas, canvasGraph.isDeterministic, canvasGraph.bounds, dimensions.width, dimensions.height],
+    [usesCanvas, canvasGraph.isDeterministic, canvasGraph.bounds, dimensions.width, dimensions.height, markProgrammaticZoom],
   );
 
   // Reset manual zoom on view/dataset/ego switch
@@ -286,12 +325,20 @@ export function GraphView({
   // Auto-fit on load, switch, and resize until user manually pans/zooms
   useEffect(() => {
     if (!usesCanvas || userZoomedRef.current || pendingFocusNodeId) return;
+    const raf = requestAnimationFrame(() => {
+      if (!userZoomedRef.current && !pendingFocusNodeId) {
+        fitAllNodes(0);
+      }
+    });
     const t = setTimeout(() => {
       if (!userZoomedRef.current && !pendingFocusNodeId) {
-        fitAllNodes(280);
+        fitAllNodes(260);
       }
-    }, 60);
-    return () => clearTimeout(t);
+    }, 90);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
   }, [usesCanvas, fitAllNodes, pendingFocusNodeId, activeDatasetId, myNotesMode, egoRootId, egoHopDepth]);
 
   // Helper to resolve connected notes for any hub node in My Notes
@@ -316,40 +363,55 @@ export function GraphView({
     const cn = activeDataset.nodes.find((n) => n.id === pendingFocusNodeId);
     if (!cn) return;
 
-    if (activeDataset.id === 'timeline-eras') {
-      setSelectedPanelNode({
-        id: cn.id,
-        name: cn.name,
-        subtitle: cn.dates,
-        group: 'curated',
-        color: GRAPH_COLORS.era,
-        curatedNode: cn,
-        val: 6,
-        degree: 0,
-      });
-      setSelectedPanelNotes([]);
-      setPendingFocusNodeId(null);
-      return;
+    if (activeDataset.id === 'timeline-eras' || activeDataset.id === 'kings-israel-judah') {
+      const nodeColor =
+        activeDataset.id === 'kings-israel-judah'
+          ? cn.verdict === 'good'
+            ? GRAPH_COLORS.verdictGood
+            : cn.verdict === 'mixed'
+              ? GRAPH_COLORS.verdictMixed
+              : GRAPH_COLORS.verdictEvil
+          : GRAPH_COLORS.era;
+      const t = setTimeout(() => {
+        setSelectedPanelNode({
+          id: cn.id,
+          name: cn.name,
+          subtitle: cn.dates,
+          group: 'curated',
+          color: nodeColor,
+          curatedNode: cn,
+          val: 6,
+          degree: 0,
+        });
+        setSelectedPanelNotes([]);
+        setPendingFocusNodeId(null);
+      }, 0);
+      return () => clearTimeout(t);
     }
 
     const target = canvasGraph.nodes.find((n) => n.id === pendingFocusNodeId);
     if (target) {
-      setSelectedPanelNode(target);
-      setSelectedPanelNotes([]);
-      const t = setTimeout(() => {
+      const tSelect = setTimeout(() => {
+        setSelectedPanelNode(target);
+        setSelectedPanelNotes([]);
+        setPendingFocusNodeId(null);
+      }, 0);
+      const tCam = setTimeout(() => {
         const nx = target.fx ?? target.x;
         const ny = target.fy ?? target.y;
         if (nx != null && ny != null && fgRef.current?.centerAt) {
           userZoomedRef.current = true;
-          programmaticUntilRef.current = Date.now() + 650;
+          markProgrammaticZoom(650);
           fgRef.current.centerAt(nx, ny, 450);
-          fgRef.current.zoom?.(1.7, 450);
+          fgRef.current.zoom?.(1.8, 450);
         }
       }, 150);
-      setPendingFocusNodeId(null);
-      return () => clearTimeout(t);
+      return () => {
+        clearTimeout(tSelect);
+        clearTimeout(tCam);
+      };
     }
-  }, [pendingFocusNodeId, activeDataset, canvasGraph.nodes]);
+  }, [pendingFocusNodeId, activeDataset, canvasGraph.nodes, markProgrammaticZoom]);
 
   // URL sync
   useEffect(() => {
@@ -387,29 +449,88 @@ export function GraphView({
         }));
     }
 
-    return fullNotesIndex.nodes
-      .filter(
-        (n) =>
-          n.name.toLowerCase().includes(q) ||
-          (n.subtitle && n.subtitle.toLowerCase().includes(q)),
-      )
-      .slice(0, 8)
-      .map((n) => ({
-        id: n.id,
-        name: n.name,
-        subtitle:
-          n.group === 'verse'
-            ? 'Bible Book'
-            : n.group === 'series'
-              ? 'Series'
-              : n.group === 'preacher'
-                ? 'Preacher'
-                : n.group === 'tag'
-                  ? 'Tag'
-                  : n.subtitle,
-        color: n.color,
-        graphNode: n,
-      }));
+    const trimmed = searchQuery.trim();
+    const aliasMeta = getBookMeta(trimmed);
+    const seenIds = new Set<string>();
+    const results: Array<{
+      id: string;
+      name: string;
+      subtitle?: string;
+      color: string;
+      graphNode: GraphNode;
+    }> = [];
+
+    const existingById = new Map(fullNotesIndex.nodes.map((n) => [n.id, n]));
+
+    const pushBook = (bookName: string) => {
+      const id = `verse_${bookName}`;
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      const existing = existingById.get(id);
+      const graphNode: GraphNode = existing || {
+        id,
+        name: bookName,
+        subtitle: 'Bible Book',
+        group: 'verse',
+        color: GRAPH_COLORS.bookUnread,
+        val: 5,
+        degree: 0,
+      };
+      results.push({
+        id,
+        name: bookName,
+        subtitle: existing ? `Bible Book · ${existing.degree} notes` : 'Bible Book',
+        color: graphNode.color,
+        graphNode,
+      });
+    };
+
+    // 1. Exact/alias Bible book match first (e.g. "Psalms", "Psalm", "1 Cor", "Song of Songs")
+    if (aliasMeta) {
+      pushBook(aliasMeta.name);
+    }
+
+    // 2. Partial match on canonical 66 books
+    for (const meta of BIBLE_BOOK_META) {
+      if (results.length >= 4) break;
+      if (
+        meta.name.toLowerCase().includes(q) ||
+        meta.shortName.toLowerCase() === q ||
+        meta.osis.toLowerCase() === q
+      ) {
+        pushBook(meta.name);
+      }
+    }
+
+    // 3. Matching notes, series, preachers, tags, and indexed books
+    for (const n of fullNotesIndex.nodes) {
+      if (results.length >= 8) break;
+      if (seenIds.has(n.id)) continue;
+      if (
+        n.name.toLowerCase().includes(q) ||
+        (n.subtitle && n.subtitle.toLowerCase().includes(q))
+      ) {
+        seenIds.add(n.id);
+        results.push({
+          id: n.id,
+          name: n.name,
+          subtitle:
+            n.group === 'verse'
+              ? 'Bible Book'
+              : n.group === 'series'
+                ? 'Series'
+                : n.group === 'preacher'
+                  ? 'Preacher'
+                  : n.group === 'tag'
+                    ? 'Tag'
+                    : n.subtitle,
+          color: n.color,
+          graphNode: n,
+        });
+      }
+    }
+
+    return results.slice(0, 8);
   }, [searchQuery, activeDataset, fullNotesIndex.nodes]);
 
   // Keyboard shortcuts: Esc clears selection/popovers, +/- zooms canvas
@@ -436,21 +557,21 @@ export function GraphView({
         const cur = fgRef.current?.zoom?.();
         if (typeof cur === 'number') {
           userZoomedRef.current = true;
-          programmaticUntilRef.current = Date.now() + 350;
-          fgRef.current.zoom(cur * 1.3, 250);
+          markProgrammaticZoom(350);
+          fgRef.current?.zoom?.(cur * 1.3, 250);
         }
       } else if (e.key === '-' || e.key === '_') {
         const cur = fgRef.current?.zoom?.();
         if (typeof cur === 'number') {
           userZoomedRef.current = true;
-          programmaticUntilRef.current = Date.now() + 350;
-          fgRef.current.zoom(cur / 1.3, 250);
+          markProgrammaticZoom(350);
+          fgRef.current?.zoom?.(cur / 1.3, 250);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [usesCanvas]);
+  }, [usesCanvas, markProgrammaticZoom]);
 
   const handleEngineStop = useCallback(() => {
     if (usesCanvas && !userZoomedRef.current && !pendingFocusNodeId) {
@@ -467,8 +588,8 @@ export function GraphView({
     const cur = fgRef.current?.zoom?.();
     if (typeof cur === 'number') {
       userZoomedRef.current = true;
-      programmaticUntilRef.current = Date.now() + 350;
-      fgRef.current.zoom(cur * factor, 250);
+      markProgrammaticZoom(350);
+      fgRef.current?.zoom?.(cur * factor, 250);
     }
   };
 
@@ -507,16 +628,21 @@ export function GraphView({
     setMyNotesMode('explore');
     setEgoRootId(nodeId);
     setEgoHopDepth(1);
+    setSearchQuery('');
+    setIsSearchOpen(false);
     setSelectedPanelNode(null);
     setSelectedPanelNotes([]);
   };
 
   const handleSelectSearchResult = (item: (typeof searchResults)[number]) => {
     setIsSearchOpen(false);
+    setSearchQuery('');
     if ('curatedNode' in item && item.curatedNode) {
       const cn = item.curatedNode;
       if (activeDataset?.id === 'timeline-eras') {
         handleSelectTimelineEra(cn);
+      } else if (activeDataset?.id === 'kings-israel-judah') {
+        handleSelectKing(cn);
       } else {
         const node = canvasGraph.nodes.find((n) => n.id === cn.id);
         if (node) {
@@ -526,7 +652,7 @@ export function GraphView({
           const ny = node.fy ?? node.y;
           if (nx != null && ny != null && fgRef.current?.centerAt) {
             userZoomedRef.current = true;
-            programmaticUntilRef.current = Date.now() + 650;
+            markProgrammaticZoom(650);
             fgRef.current.centerAt(nx, ny, 450);
             fgRef.current.zoom?.(1.8, 450);
           }
@@ -555,6 +681,25 @@ export function GraphView({
         handleExploreConnections(gn.id);
       }
     }
+  };
+
+  const handleSelectKing = (cn: CuratedNode) => {
+    setSelectedPanelNode({
+      id: cn.id,
+      name: cn.name,
+      subtitle: cn.dates,
+      group: 'curated',
+      color:
+        cn.verdict === 'good'
+          ? GRAPH_COLORS.verdictGood
+          : cn.verdict === 'mixed'
+            ? GRAPH_COLORS.verdictMixed
+            : GRAPH_COLORS.verdictEvil,
+      curatedNode: cn,
+      val: 6,
+      degree: 0,
+    });
+    setSelectedPanelNotes([]);
   };
 
   const handleSelectTimelineEra = (cn: CuratedNode) => {
@@ -614,7 +759,7 @@ export function GraphView({
     setSelectedPanelNotes([]);
   };
 
-  const handleCanvasNodeClick = (rawNode: any) => {
+  const handleCanvasNodeClick = (rawNode: unknown) => {
     const node = rawNode as GraphNode;
     setSelectedPanelNode(node);
     if (!node.curatedNode && !node.note) {
@@ -637,7 +782,7 @@ export function GraphView({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 
-  const drawNode = (rawNode: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
+  const drawNode = (rawNode: unknown, ctx: CanvasRenderingContext2D, globalScale: number) => {
     const node = rawNode as GraphNode;
     if (node.x == null || node.y == null) return;
 
@@ -677,7 +822,10 @@ export function GraphView({
 
     if (showLabel) {
       const label = node.name.length > 32 && !isSelected && !isHovered ? `${node.name.slice(0, 30)}…` : node.name;
-      const fontSize = Math.max(9.5, Math.min(13, 11.5 / Math.max(0.75, globalScale)));
+      const isWideGenealogy = activeDataset?.id === 'genealogy-jesus' && dimensions.width >= 900;
+      const fontSize = isWideGenealogy
+        ? Math.max(11.5, Math.min(15, 13 / Math.max(0.7, globalScale)))
+        : Math.max(9.5, Math.min(13, 11.5 / Math.max(0.75, globalScale)));
       ctx.font = `${isSelected || isHovered || node.isEgoRoot ? '700' : '600'} ${fontSize}px Sans-Serif`;
       ctx.lineWidth = Math.max(2, 3 / Math.max(0.6, globalScale));
       ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
@@ -685,7 +833,13 @@ export function GraphView({
 
       const placement = node.labelPlacement || 'below';
 
-      if (placement === 'above-angled') {
+      if (placement === 'right') {
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const textX = node.x + radius + 5;
+        ctx.strokeText(label, textX, node.y);
+        ctx.fillText(label, textX, node.y);
+      } else if (placement === 'above-angled') {
         ctx.save();
         ctx.translate(node.x, node.y - radius - 5);
         ctx.rotate(-0.72);
@@ -755,7 +909,7 @@ export function GraphView({
     ctx.restore?.();
   };
 
-  const getLinkColor = (rawLink: any) => {
+  const getLinkColor = (rawLink: unknown) => {
     const link = rawLink as GraphLink;
     const s = typeof link.source === 'string' ? link.source : (link.source as unknown as GraphNode).id;
     const t = typeof link.target === 'string' ? link.target : (link.target as unknown as GraphNode).id;
@@ -982,7 +1136,7 @@ export function GraphView({
           {/* Curated Dataset Controls */}
           {activeDataset && (
             <>
-              {activeDataset.id !== 'timeline-eras' && (
+              {activeDataset.id === 'genealogy-jesus' && (
                 <button
                   type="button"
                   onClick={() => setCuratedFreeForce((v) => !v)}
@@ -1212,6 +1366,16 @@ export function GraphView({
           />
         )}
 
+        {/* Deterministic Reign Span-Bar (Gantt) Layout for Kings of Israel & Judah */}
+        {activeDataset?.id === 'kings-israel-judah' && (
+          <KingsGanttView
+            dataset={activeDataset}
+            selectedNodeId={selectedNodeId}
+            searchQuery={searchQuery}
+            onSelectKing={handleSelectKing}
+          />
+        )}
+
         {/* PART B Mode 1: My Notes -> Canon (Default) */}
         {!activeDataset && myNotesMode === 'canon' && (
           <NotesCanonView
@@ -1308,7 +1472,7 @@ export function GraphView({
                 onRenderFramePre={drawCanvasBackground}
                 nodeColor="color"
                 linkColor={getLinkColor}
-                linkWidth={(rawLink: any) => {
+                linkWidth={(rawLink: unknown) => {
                   const link = rawLink as GraphLink;
                   if (link.isPlanPath) return 2.2;
                   const s = typeof link.source === 'string' ? link.source : (link.source as unknown as GraphNode)?.id;
@@ -1319,7 +1483,7 @@ export function GraphView({
                 linkDirectionalArrowLength={activeDataset ? 4 : 0}
                 linkDirectionalArrowRelPos={0.9}
                 onNodeClick={handleCanvasNodeClick}
-                onNodeHover={(node: any) => setHoveredNode((node as GraphNode) || null)}
+                onNodeHover={(node: unknown) => setHoveredNode((node as GraphNode) || null)}
                 onBackgroundClick={() => {
                   setSelectedPanelNode(null);
                   setSelectedPanelNotes([]);
