@@ -145,8 +145,8 @@ export function AppShell({
         </div>
       </header>
       
-      {/* Main Content Area */}
-      <main className={`flex-1 flex flex-col min-h-0 bg-muted/20 ${isKeyboardVisible ? 'pb-0' : 'pb-20'} ${activeTab === 'graph' ? 'md:pb-0' : 'md:pb-6 max-w-[1440px] mx-auto md:mt-4 md:px-6 lg:px-8'} relative w-full`}>
+      {/* Main Content Area: always full-width so desktop scrollbars sit flush at the window edge */}
+      <main className={`flex-1 flex flex-col min-h-0 w-full bg-background ${isKeyboardVisible ? 'pb-0' : 'pb-20'} md:pb-0 relative`}>
         {children}
       </main>
 

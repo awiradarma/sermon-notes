@@ -74,7 +74,8 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto w-full p-6 md:p-8 max-w-lg mx-auto pb-24">
+    <div className="flex-1 min-h-0 overflow-y-auto w-full bg-background">
+      <div className="w-full max-w-2xl mx-auto px-4 py-6 md:px-8 md:py-8 pb-24">
       <h2 className="text-3xl font-bold mb-6 text-foreground tracking-tight">Settings</h2>
 
       <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
@@ -189,6 +190,7 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
         >
           <LogOut className="w-5 h-5" /> Sign Out from Sanctuary
         </button>
+      </div>
       </div>
     </div>
   );

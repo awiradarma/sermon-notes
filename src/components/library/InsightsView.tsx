@@ -139,7 +139,8 @@ export function InsightsView() {
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto bg-background p-4 md:p-8 animate-in fade-in duration-500">
+    <div className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background animate-in fade-in duration-500">
+      <div className="w-full max-w-[1600px] mx-auto px-4 py-4 md:px-6 md:py-6 lg:px-8">
       <div className="flex flex-col gap-2 mb-8">
         <h2 className="text-3xl font-extrabold text-foreground tracking-tight flex items-center gap-2">
           <LineChart className="w-8 h-8 text-primary" /> Analytics &amp; Insights
@@ -227,15 +228,15 @@ export function InsightsView() {
                 {canonCoverage.otCovered} / {canonCoverage.otTotal} ch
               </span>
             </div>
-            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))] gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))] gap-1.5 sm:gap-2">
               {otBooks.map((b) => (
                 <div
                   key={b.osis}
                   title={`${b.book}: ${b.coveredChapters}/${b.totalChapters} chapters (${b.percent}%)`}
-                  className={`rounded-lg border px-2 py-1.5 text-center transition-colors ${coverageTileClasses(b.percent)}`}
+                  className={`rounded-lg border px-2 py-2 text-center transition-colors ${coverageTileClasses(b.percent)}`}
                 >
-                  <div className="text-[11px] font-bold truncate">{b.shortName}</div>
-                  <div className="text-[10px] opacity-80">
+                  <div className="text-[11px] xl:text-xs font-bold truncate">{b.shortName}</div>
+                  <div className="text-[10px] xl:text-[11px] opacity-80">
                     {b.coveredChapters}/{b.totalChapters}
                   </div>
                 </div>
@@ -250,15 +251,15 @@ export function InsightsView() {
                 {canonCoverage.ntCovered} / {canonCoverage.ntTotal} ch
               </span>
             </div>
-            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 xl:grid-cols-[repeat(13,minmax(0,1fr))] gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 xl:grid-cols-[repeat(14,minmax(0,1fr))] gap-1.5 sm:gap-2">
               {ntBooks.map((b) => (
                 <div
                   key={b.osis}
                   title={`${b.book}: ${b.coveredChapters}/${b.totalChapters} chapters (${b.percent}%)`}
-                  className={`rounded-lg border px-2 py-1.5 text-center transition-colors ${coverageTileClasses(b.percent)}`}
+                  className={`rounded-lg border px-2 py-2 text-center transition-colors ${coverageTileClasses(b.percent)}`}
                 >
-                  <div className="text-[11px] font-bold truncate">{b.shortName}</div>
-                  <div className="text-[10px] opacity-80">
+                  <div className="text-[11px] xl:text-xs font-bold truncate">{b.shortName}</div>
+                  <div className="text-[10px] xl:text-[11px] opacity-80">
                     {b.coveredChapters}/{b.totalChapters}
                   </div>
                 </div>
@@ -398,6 +399,7 @@ export function InsightsView() {
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }

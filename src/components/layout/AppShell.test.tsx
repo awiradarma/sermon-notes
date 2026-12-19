@@ -130,14 +130,19 @@ describe('AppShell', () => {
     expect(vv.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function))
   })
 
-  it('uses full-width layout without max-w constraint on graph tab', () => {
-    const { container } = render(
-      <ThemeProvider defaultTheme="light">
-        <AppShell activeTab="graph">
-          <div />
-        </AppShell>
-      </ThemeProvider>,
-    )
-    expect(container.querySelector('main')!.className).not.toContain('max-w-')
+  it('uses full-width main container without max-w constraint on all tabs so desktop scrollbars sit at window edge', () => {
+    for (const tab of ['plan', 'home', 'community', 'insights', 'graph', 'settings']) {
+      const { container, unmount } = render(
+        <ThemeProvider defaultTheme="light">
+          <AppShell activeTab={tab}>
+            <div />
+          </AppShell>
+        </ThemeProvider>,
+      )
+      const mainClass = container.querySelector('main')!.className
+      expect(mainClass).toContain('w-full')
+      expect(mainClass).not.toContain('max-w-')
+      unmount()
+    }
   })
 })

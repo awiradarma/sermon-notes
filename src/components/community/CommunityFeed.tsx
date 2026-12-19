@@ -154,7 +154,8 @@ export function CommunityFeed() {
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto bg-background p-4 md:p-8 animate-in fade-in duration-500">
+    <div className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background animate-in fade-in duration-500">
+      <div className="w-full max-w-[1600px] mx-auto px-4 py-4 md:px-6 md:py-6 lg:px-8">
       <div className="flex flex-col gap-3 mb-6 bg-card p-4 rounded-xl border border-border shadow-sm">
         <div className="flex flex-col md:flex-row gap-4 justify-between items-center">
           <div className="flex flex-col w-full">
@@ -229,13 +230,14 @@ export function CommunityFeed() {
               </button>
               
               {!isCollapsed && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 mt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 lg:gap-5 mt-2">
                   {group.items.map(n => <FeedCard key={n.docId!} note={n} />)}
                 </div>
               )}
             </div>
           );
         })}
+      </div>
       </div>
 
       {viewingNote && (
@@ -269,13 +271,13 @@ export function CommunityFeed() {
                     {isVersesCollapsed ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronUp className="w-4 h-4 text-muted-foreground" />}
                   </button>
                   {!isVersesCollapsed && (
-                    <div className="p-4 prose dark:prose-invert prose-sm max-w-none text-muted-foreground bg-background/50 border-t border-border max-h-64 overflow-y-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }} />
+                    <div className="p-4 prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground bg-background/50 border-t border-border max-h-64 overflow-y-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }} />
                   )}
                 </div>
               )}
 
               <div 
-                className="prose dark:prose-invert prose-blue max-w-none" 
+                className="prose dark:prose-invert prose-blue max-w-[72ch]" 
                 dangerouslySetInnerHTML={{ __html: sanitizeHtml(viewingNote.content) }} 
               />
             </div>

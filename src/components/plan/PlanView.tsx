@@ -312,7 +312,8 @@ export function PlanView({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto bg-background p-4 md:p-8 pb-24">
+    <div className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background">
+      <div className="w-full max-w-[1600px] mx-auto px-4 py-4 md:px-6 md:py-6 lg:px-8 pb-24">
       {/* Top Plan Header & Sub-View Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -408,7 +409,7 @@ export function PlanView({
       )}
 
       {subView === 'today' ? (
-        <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+        <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
           {/* Left Column on Desktop: Day Controls + Comfortable-Measure Reading Cards */}
           <div className="space-y-6 lg:col-span-7">
             {/* Day Navigation Bar + Mark Complete */}
@@ -528,7 +529,7 @@ export function PlanView({
                             </div>
                           ) : html ? (
                             <div
-                              className="prose dark:prose-invert prose-sm max-w-[68ch] leading-relaxed"
+                              className="prose dark:prose-invert prose-sm max-w-[72ch] leading-relaxed"
                               dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
                             />
                           ) : (
@@ -675,7 +676,7 @@ export function PlanView({
                   )}
                 </button>
               </div>
-              <ol className="list-decimal list-inside space-y-2 text-sm text-foreground/90">
+              <ol className="list-decimal list-inside space-y-2 text-sm text-foreground/90 max-w-[72ch]">
                 {enrichment.discussionQuestions.map((q, idx) => (
                   <li key={idx} className="leading-relaxed">
                     {q}
@@ -709,7 +710,7 @@ export function PlanView({
             {existingReflection ? (
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-foreground">{existingReflection.title}</p>
-                <p className="text-sm text-muted-foreground line-clamp-3">
+                <p className="text-sm text-muted-foreground line-clamp-3 max-w-[72ch]">
                   {stripHtml(existingReflection.content) || 'No written notes yet.'}
                 </p>
                 <button
@@ -756,7 +757,7 @@ export function PlanView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                   {group.items.map(({ dayEntry: entry, dateIso }) => {
                     const done = completedSet.has(entry.day);
                     const hasNote = notesByDay.has(entry.day);
@@ -821,6 +822,7 @@ export function PlanView({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }
