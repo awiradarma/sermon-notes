@@ -4,9 +4,17 @@ import userEvent from '@testing-library/user-event';
 import type { Note } from '../../lib/types';
 
 const usePublicNotesMock = vi.hoisted(() => vi.fn());
+const useNotesMock = vi.hoisted(() => vi.fn());
+const useUserProfileMock = vi.hoisted(() => vi.fn());
+const useAuthMock = vi.hoisted(() => vi.fn());
 const fetchBibleTextMock = vi.hoisted(() => vi.fn());
 
-vi.mock('../../lib/hooks', () => ({ usePublicNotes: usePublicNotesMock }));
+vi.mock('../auth/AuthProvider', () => ({ useAuth: useAuthMock }));
+vi.mock('../../lib/hooks', () => ({
+  usePublicNotes: usePublicNotesMock,
+  useNotes: useNotesMock,
+  useUserProfile: useUserProfileMock,
+}));
 vi.mock('../../lib/bibleApi', () => ({ fetchBibleText: fetchBibleTextMock }));
 
 import { CommunityFeed } from './CommunityFeed';
@@ -31,9 +39,21 @@ const makeNote = (over: Partial<Note> = {}): Note => ({
 
 describe('CommunityFeed', () => {
   let likeNote: ReturnType<typeof vi.fn>;
+  let updateNote: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     likeNote = vi.fn().mockResolvedValue(undefined);
+    updateNote = vi.fn().mockResolvedValue(undefined);
+    useAuthMock.mockReturnValue({ user: null, loading: false });
+    useNotesMock.mockReturnValue({ notes: [], loading: false, updateNote });
+    useUserProfileMock.mockReturnValue({
+      profile: null,
+      loading: false,
+      displayName: 'Church Member',
+      advancedViews: false,
+      defaultReflectionPublic: false,
+      updateUserProfile: vi.fn(),
+    });
     fetchBibleTextMock.mockResolvedValue('<p>Seeing the multitudes...</p>');
     usePublicNotesMock.mockReturnValue({
       publicNotes: [
@@ -166,5 +186,61 @@ describe('CommunityFeed', () => {
     await waitFor(() => expect(screen.getByText('Scripture')).toBeInTheDocument());
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('iframe')).toBeNull();
+  });
+
+  it('shows signed-in user real display name and backfills missing or generic authorName on their published notes', async () => {
+    useAuthMock.mockReturnValue({ user: { uid: 'u-andre', email: 'andre@church.org' }, loading: false });
+    useUserProfileMock.mockReturnValue({
+      profile: { userId: 'u-andre', displayName: 'Andre W.', knownPreachers: [], themePreference: 'auto' },
+      loading: false,
+      displayName: 'Andre W.',
+      advancedViews: true,
+      defaultReflectionPublic: false,
+      updateUserProfile: vi.fn(),
+    });
+    usePublicNotesMock.mockReturnValue({
+      publicNotes: [
+        makeNote({
+          docId: 'legacy-1',
+          userId: 'u-andre',
+          authorName: undefined,
+          planId: 'two-year-volume-1',
+          planDay: 1,
+          title: 'Day 1 Reflection',
+        }),
+        makeNote({
+          docId: 'legacy-2',
+          userId: 'u-andre',
+          authorName: 'Church Member',
+          planId: 'two-year-volume-1',
+          planDay: 2,
+          title: 'Day 2 Reflection',
+        }),
+        makeNote({
+          docId: 'other-1',
+          userId: 'u-other',
+          authorName: undefined,
+          planId: 'two-year-volume-1',
+          planDay: 3,
+          title: 'Other Member Reflection',
+        }),
+      ],
+      loading: false,
+      likeNote,
+    });
+
+    render(<CommunityFeed />);
+
+    // Signed-in user's own legacy/generic cards show real display name immediately
+    expect(screen.getAllByText('By Andre W.')).toHaveLength(2);
+    // Unset author on another user's note falls back to generic label
+    expect(screen.getByText('By Church Member')).toBeInTheDocument();
+
+    // Backfills authorName in Firestore for both of the signed-in user's public notes
+    await waitFor(() => {
+      expect(updateNote).toHaveBeenCalledWith('legacy-1', { authorName: 'Andre W.' });
+      expect(updateNote).toHaveBeenCalledWith('legacy-2', { authorName: 'Andre W.' });
+    });
+    expect(updateNote).not.toHaveBeenCalledWith('other-1', expect.anything());
   });
 });

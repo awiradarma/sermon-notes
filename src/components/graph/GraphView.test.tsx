@@ -336,4 +336,70 @@ describe('GraphView (Explore)', () => {
       }
     }
   });
+
+  it('replaces Genealogy canvas with readable 3-section Story List on mobile SE width (375px), badges 4 women + Mary, highlights Jesus in gold, and opens detail sheet on tap', async () => {
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    try {
+      const user = userEvent.setup();
+      renderGraph({ advancedViews: false, initialDatasetId: 'genealogy-jesus' });
+
+      // Story list renders instead of ForceGraph2D canvas
+      const storyView = screen.getByTestId('genealogy-story-view');
+      expect(storyView).toBeInTheDocument();
+      expect(screen.queryByTestId('force-graph-mock')).not.toBeInTheDocument();
+
+      // 3 sections of 14 generations each
+      expect(screen.getByRole('heading', { name: /I\. Abraham → David/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /II\. Solomon → Exile/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /III\. Exile → Christ/i })).toBeInTheDocument();
+      expect(screen.getAllByText('14 generations')).toHaveLength(3);
+
+      // Four women (Tamar, Rahab, Ruth, Bathsheba) + Mary all badged "Named in Matthew 1"
+      expect(within(storyView).getAllByText('Named in Matthew 1')).toHaveLength(5);
+      for (const woman of ['Tamar', 'Rahab', 'Ruth', 'Bathsheba', 'Mary']) {
+        const btn = within(storyView).getByRole('button', { name: new RegExp(`^${woman}\\b`, 'i') });
+        expect(btn.className).toContain('min-h-[56px]');
+        expect(within(btn).getByText('Named in Matthew 1')).toBeInTheDocument();
+      }
+
+      // Jesus climax card rendered in gold
+      const jesusCard = screen.getByTestId('genealogy-jesus-card');
+      expect(jesusCard).toHaveTextContent('Jesus');
+      expect(jesusCard.className).toContain('border-amber-500');
+
+      // Tap Tamar -> opens existing GraphDetailPanel sheet
+      await user.click(within(storyView).getByRole('button', { name: /^Tamar\b/i }));
+      const panel = screen.getByRole('complementary', { name: /Node details/i });
+      expect(within(panel).getByRole('heading', { name: 'Tamar' })).toBeInTheDocument();
+      expect(within(panel).getByText(/Named in Matthew 1/i)).toBeInTheDocument();
+
+      // Tap Jesus -> opens detail panel for Jesus
+      await user.click(jesusCard);
+      expect(
+        within(screen.getByRole('complementary', { name: /Node details/i })).getByRole('heading', {
+          name: 'Jesus',
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+    }
+  });
+
+  it('offers optional Canvas Tree toggle for Genealogy on mobile in Advanced mode while keeping desktop tree unchanged', async () => {
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    try {
+      const user = userEvent.setup();
+      renderGraph({ advancedViews: true, initialDatasetId: 'genealogy-jesus' });
+
+      expect(screen.getByTestId('genealogy-story-view')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Canvas Tree/i }));
+      expect(screen.getByTestId('force-graph-mock')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Story List/i }));
+      expect(screen.getByTestId('genealogy-story-view')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+    }
+  });
 });

@@ -10,11 +10,15 @@ const fetchUserProfileMock = vi.hoisted(() => vi.fn());
 const fetchBibleTextMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: useAuthMock }));
-vi.mock('../../lib/hooks', () => ({
-  useNotes: useNotesMock,
-  useUserProfile: useUserProfileMock,
-  fetchUserProfile: fetchUserProfileMock,
-}));
+vi.mock('../../lib/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/hooks')>();
+  return {
+    useNotes: useNotesMock,
+    useUserProfile: useUserProfileMock,
+    fetchUserProfile: fetchUserProfileMock,
+    resolveDisplayName: actual.resolveDisplayName,
+  };
+});
 vi.mock('../../lib/bibleApi', () => ({ fetchBibleText: fetchBibleTextMock }));
 vi.mock('./TipTapEditor', () => ({
   TipTapEditor: ({ content, onChange }: { content: string; onChange: (html: string) => void }) => (
@@ -100,7 +104,7 @@ describe('EditorView', () => {
     expect(addNote).not.toHaveBeenCalled();
   });
 
-  it('presents two big choices (Sermon note default, Reflection prefilled) for new notes', async () => {
+  it('presents two big choices: Sermon note shows Preacher/Series/Passage; Reflection hides them', async () => {
     const user = userEvent.setup();
     const todayPrefill = {
       planId: 'two-year-volume-1',
@@ -114,18 +118,32 @@ describe('EditorView', () => {
 
     render(<EditorView todayReflectionPrefill={todayPrefill} />);
 
-    // Defaults to Sermon note with empty title and date prefilled
+    // Defaults to Sermon note with Preacher, Series, and Passage fields visible
     const sermonChoice = screen.getByRole('button', { name: /Sermon note/i });
     const reflectionChoice = screen.getByRole('button', { name: /Reflection/i });
     expect(sermonChoice).toHaveAttribute('aria-pressed', 'true');
     expect(reflectionChoice).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByPlaceholderText('Preacher')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Series')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
 
-    // Switch to Reflection -> prefills today's readings and stays private by default
+    // Switch to Reflection -> hides Preacher, Series, Passage inputs; shows prefilled readings pill & private default
     await user.click(reflectionChoice);
     expect(reflectionChoice).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByDisplayValue('Day 1 — Genesis 1 · Matthew 1')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('Genesis 1, Matthew 1')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Preacher')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Series')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Verses/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('reflection-readings-summary')).toHaveTextContent(
+      'Genesis 1, Matthew 1',
+    );
     expect(screen.getByLabelText(/Publish to Community/i)).not.toBeChecked();
+
+    // Switch back to Sermon note -> restores Preacher, Series, Passage fields
+    await user.click(sermonChoice);
+    expect(screen.getByPlaceholderText('Preacher')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Series')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
   });
 
   it('creates a new note with authorName, auto-tags Bible books, adds/removes manual tags, and saves', async () => {

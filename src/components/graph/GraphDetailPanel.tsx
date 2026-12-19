@@ -131,9 +131,9 @@ export function GraphDetailPanel({
                 {curated.verdict} reign
               </span>
             )}
-            {curated?.highlight === 'named-woman' && (
+            {(curated?.highlight === 'named-woman' || curated?.id === 'mary') && (
               <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-pink-500/15 text-pink-700 dark:text-pink-300">
-                Named in Matt 1
+                Named in Matthew 1
               </span>
             )}
           </div>

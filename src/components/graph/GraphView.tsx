@@ -40,6 +40,7 @@ import {
 import { GraphDetailPanel } from './GraphDetailPanel';
 import { TimelineSpineView } from './TimelineSpineView';
 import { KingsGanttView } from './KingsGanttView';
+import { GenealogyStoryView } from './GenealogyStoryView';
 import { NotesCanonView, type CanonBookSelection } from './NotesCanonView';
 import { NotesSeriesView, type SeriesClusterSelection } from './NotesSeriesView';
 import { NotesTimelineView } from './NotesTimelineView';
@@ -122,6 +123,18 @@ export function GraphView({
   }));
   const isClient = typeof window !== 'undefined';
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
+  // On mobile (<640px), Genealogy defaults to the Story List; in Advanced mode users may opt into the canvas tree
+  const [mobileGenealogyCanvas, setMobileGenealogyCanvas] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsMobileViewport(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Dataset & My Notes Mode State (Simple mode shows curated datasets only; Advanced mode defaults to calm Canon grid)
   const [activeDatasetId, setActiveDatasetId] = useState<string | null>(() => {
@@ -185,10 +198,17 @@ export function GraphView({
     [plan, startDate],
   );
 
+  // On mobile (<640px), Genealogy uses the readable Story List (canvas remains optional in Advanced mode).
+  // Desktop (>=640px) keeps the 3-column ForceGraph2D tree unchanged.
+  const usesGenealogyStory =
+    activeDataset?.id === 'genealogy-jesus' &&
+    isMobileViewport &&
+    (!advancedViews || !mobileGenealogyCanvas);
+
   // Is the current view rendered via ForceGraph2D canvas?
-  // Timeline and Kings now use dedicated deterministic span-bar layouts.
+  // Timeline, Kings, and mobile Genealogy Story use dedicated non-canvas layouts.
   const usesCanvas =
-    activeDataset?.id === 'genealogy-jesus' ||
+    (activeDataset?.id === 'genealogy-jesus' && !usesGenealogyStory) ||
     (!activeDataset && myNotesMode === 'explore');
 
   // Measure canvas container for ForceGraph2D views
@@ -370,7 +390,11 @@ export function GraphView({
     const cn = activeDataset.nodes.find((n) => n.id === pendingFocusNodeId);
     if (!cn) return;
 
-    if (activeDataset.id === 'timeline-eras' || activeDataset.id === 'kings-israel-judah') {
+    if (
+      activeDataset.id === 'timeline-eras' ||
+      activeDataset.id === 'kings-israel-judah' ||
+      usesGenealogyStory
+    ) {
       const nodeColor =
         activeDataset.id === 'kings-israel-judah'
           ? cn.verdict === 'good'
@@ -378,12 +402,18 @@ export function GraphView({
             : cn.verdict === 'mixed'
               ? GRAPH_COLORS.verdictMixed
               : GRAPH_COLORS.verdictEvil
-          : GRAPH_COLORS.era;
+          : activeDataset.id === 'genealogy-jesus'
+            ? cn.highlight === 'messiah'
+              ? GRAPH_COLORS.messiah
+              : cn.highlight === 'named-woman' || cn.id === 'mary'
+                ? GRAPH_COLORS.namedWoman
+                : GRAPH_COLORS.note
+            : GRAPH_COLORS.era;
       const t = setTimeout(() => {
         setSelectedPanelNode({
           id: cn.id,
           name: cn.name,
-          subtitle: cn.dates,
+          subtitle: cn.dates || cn.era,
           group: 'curated',
           color: nodeColor,
           curatedNode: cn,
@@ -418,7 +448,7 @@ export function GraphView({
         clearTimeout(tCam);
       };
     }
-  }, [pendingFocusNodeId, activeDataset, canvasGraph.nodes, markProgrammaticZoom]);
+  }, [pendingFocusNodeId, activeDataset, usesGenealogyStory, canvasGraph.nodes, markProgrammaticZoom]);
 
   // URL sync
   useEffect(() => {
@@ -650,6 +680,8 @@ export function GraphView({
         handleSelectTimelineEra(cn);
       } else if (activeDataset?.id === 'kings-israel-judah') {
         handleSelectKing(cn);
+      } else if (usesGenealogyStory) {
+        handleSelectGenealogyPerson(cn);
       } else {
         const node = canvasGraph.nodes.find((n) => n.id === cn.id);
         if (node) {
@@ -688,6 +720,28 @@ export function GraphView({
         handleExploreConnections(gn.id);
       }
     }
+  };
+
+  const handleSelectGenealogyPerson = (cn: CuratedNode) => {
+    const color =
+      cn.highlight === 'messiah'
+        ? GRAPH_COLORS.messiah
+        : cn.highlight === 'named-woman' || cn.id === 'mary'
+          ? GRAPH_COLORS.namedWoman
+          : cn.id === 'nathan'
+            ? '#8b5cf6'
+            : GRAPH_COLORS.note;
+    setSelectedPanelNode({
+      id: cn.id,
+      name: cn.name,
+      subtitle: cn.dates || cn.era,
+      group: 'curated',
+      color,
+      curatedNode: cn,
+      val: 6,
+      degree: 0,
+    });
+    setSelectedPanelNotes([]);
   };
 
   const handleSelectKing = (cn: CuratedNode) => {
@@ -1193,7 +1247,20 @@ export function GraphView({
           {/* Curated Dataset Controls */}
           {activeDataset && (
             <>
-              {activeDataset.id === 'genealogy-jesus' && (
+              {activeDataset.id === 'genealogy-jesus' && isMobileViewport && advancedViews && (
+                <button
+                  type="button"
+                  onClick={() => setMobileGenealogyCanvas((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors shrink-0 ${
+                    mobileGenealogyCanvas
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-card text-foreground border-border hover:bg-muted'
+                  }`}
+                >
+                  {mobileGenealogyCanvas ? 'Story List' : 'Canvas Tree'}
+                </button>
+              )}
+              {activeDataset.id === 'genealogy-jesus' && !usesGenealogyStory && (
                 <button
                   type="button"
                   onClick={() => setCuratedFreeForce((v) => !v)}
@@ -1552,6 +1619,16 @@ export function GraphView({
             currentPlanDay={currentPlanEra.day}
             searchQuery={searchQuery}
             onSelectEra={handleSelectTimelineEra}
+          />
+        )}
+
+        {/* Mobile (<640px) Genealogy Story List — readable cards, zero pinch-zoom */}
+        {usesGenealogyStory && activeDataset && (
+          <GenealogyStoryView
+            dataset={activeDataset}
+            selectedNodeId={selectedNodeId}
+            searchQuery={searchQuery}
+            onSelectPerson={handleSelectGenealogyPerson}
           />
         )}
 

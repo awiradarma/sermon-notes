@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
-import { usePublicNotes } from '../../lib/hooks';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useAuth } from '../auth/AuthProvider';
+import { usePublicNotes, useNotes, useUserProfile } from '../../lib/hooks';
 import { fetchBibleText } from '../../lib/bibleApi';
 import type { Note } from '../../lib/types';
 import {
@@ -28,8 +29,20 @@ function isReadingPlanNote(note: Note): boolean {
   );
 }
 
+function isGenericAuthorName(name?: string | null): boolean {
+  const trimmed = name?.trim().toLowerCase();
+  return !trimmed || trimmed === 'church member' || trimmed === 'user';
+}
+
 export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
+  const { user } = useAuth();
   const { publicNotes, loading, likeNote } = usePublicNotes();
+  const notesHook = useNotes?.();
+  const updateNote = notesHook?.updateNote;
+  const profileHook = useUserProfile?.();
+  const currentUserDisplayName = profileHook?.displayName;
+  const backfilledIdsRef = useRef<Set<string>>(new Set());
+
   const [likedLocal, setLikedLocal] = useState<Record<string, boolean>>({});
   const [viewingNote, setViewingNote] = useState<Note | null>(null);
 
@@ -38,6 +51,35 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
 
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
   const [isVersesCollapsed, setIsVersesCollapsed] = useState(false);
+
+  // Backfill missing/generic authorName on the signed-in user's own published notes
+  useEffect(() => {
+    if (!user || !updateNote || isGenericAuthorName(currentUserDisplayName)) return;
+    const realName = currentUserDisplayName!.trim();
+    const pending = publicNotes.filter(
+      (n) =>
+        n.docId &&
+        n.userId === user.uid &&
+        isGenericAuthorName(n.authorName) &&
+        !backfilledIdsRef.current.has(n.docId),
+    );
+    if (pending.length === 0) return;
+
+    for (const note of pending) {
+      backfilledIdsRef.current.add(note.docId!);
+      updateNote(note.docId!, { authorName: realName }).catch(console.error);
+    }
+  }, [user, currentUserDisplayName, publicNotes, updateNote]);
+
+  const getAuthorLabel = (note: Note): string => {
+    if (!isGenericAuthorName(note.authorName)) {
+      return note.authorName!.trim();
+    }
+    if (user && note.userId === user.uid && !isGenericAuthorName(currentUserDisplayName)) {
+      return currentUserDisplayName!.trim();
+    }
+    return 'Church Member';
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -85,7 +127,7 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
 
   const FeedCard = ({ note }: { note: Note }) => {
     const isLiked = likedLocal[note.docId!];
-    const authorLabel = note.authorName?.trim() || 'Church Member';
+    const authorLabel = getAuthorLabel(note);
 
     return (
       <div className="bg-card border border-border rounded-xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col gap-3">
@@ -299,7 +341,7 @@ export function CommunityFeed({ onGoToToday }: CommunityFeedProps) {
               <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-foreground font-medium border-b border-border pb-4 mb-4">
                 <span className="flex items-center gap-1.5">
                   <User className="w-4 h-4 text-primary" />
-                  By {viewingNote.authorName?.trim() || 'Church Member'}
+                  By {getAuthorLabel(viewingNote)}
                 </span>
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                   <Calendar className="w-4 h-4" />

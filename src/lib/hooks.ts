@@ -188,11 +188,15 @@ export function resolveDisplayName(
   profile?: Partial<UserProfile> | null,
 ): string {
   const profileName = profile?.displayName?.trim();
-  if (profileName && profileName.toLowerCase() !== 'user') {
+  if (
+    profileName &&
+    profileName.toLowerCase() !== 'user' &&
+    profileName.toLowerCase() !== 'church member'
+  ) {
     return profileName;
   }
   const authName = user?.displayName?.trim();
-  if (authName) {
+  if (authName && authName.toLowerCase() !== 'user') {
     return authName;
   }
   const email = user?.email?.trim();
@@ -220,6 +224,7 @@ export function getDefaultAdvancedViews(
 }
 
 const ADVANCED_VIEWS_STORAGE_PREFIX = 'sanctuary_advanced_views_';
+const DISPLAY_NAME_STORAGE_PREFIX = 'sanctuary_display_name_';
 
 function readStoredAdvancedViews(uid: string): boolean | null {
   if (typeof window === 'undefined') return null;
@@ -242,6 +247,31 @@ function writeStoredAdvancedViews(uid: string, value: boolean): void {
   }
 }
 
+function readStoredDisplayName(uid: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${DISPLAY_NAME_STORAGE_PREFIX}${uid}`)?.trim();
+    if (!raw || raw.toLowerCase() === 'user' || raw.toLowerCase() === 'church member') {
+      return null;
+    }
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDisplayName(uid: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const trimmed = value.trim();
+    if (trimmed && trimmed.toLowerCase() !== 'user' && trimmed.toLowerCase() !== 'church member') {
+      window.localStorage.setItem(`${DISPLAY_NAME_STORAGE_PREFIX}${uid}`, trimmed);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function useUserProfile() {
   const { user } = useAuth();
   const [profileState, setProfileState] = useState<{
@@ -255,6 +285,13 @@ export function useUserProfile() {
   }>(() => ({
     uid: user?.uid ?? null,
     value: user ? readStoredAdvancedViews(user.uid) : null,
+  }));
+  const [localDisplayNameState, setLocalDisplayNameState] = useState<{
+    uid: string | null;
+    value: string | null;
+  }>(() => ({
+    uid: user?.uid ?? null,
+    value: user ? readStoredDisplayName(user.uid) : null,
   }));
 
   useEffect(() => {
@@ -271,6 +308,10 @@ export function useUserProfile() {
           if (typeof data.advancedViews === 'boolean') {
             writeStoredAdvancedViews(uid, data.advancedViews);
             setLocalAdvancedState({ uid, value: data.advancedViews });
+          }
+          if (data.displayName?.trim()) {
+            writeStoredDisplayName(uid, data.displayName);
+            setLocalDisplayNameState({ uid, value: data.displayName.trim() });
           }
         } else {
           setProfileState({ uid, profile: null, loading: false });
@@ -293,6 +334,12 @@ export function useUserProfile() {
       : user
         ? readStoredAdvancedViews(user.uid)
         : null;
+  const cachedDisplayName =
+    user && localDisplayNameState.uid === user.uid
+      ? localDisplayNameState.value
+      : user
+        ? readStoredDisplayName(user.uid)
+        : null;
 
   const updateUserProfile = useCallback(
     async (updates: Partial<Omit<UserProfile, 'userId'>>) => {
@@ -301,6 +348,10 @@ export function useUserProfile() {
       if (typeof updates.advancedViews === 'boolean') {
         writeStoredAdvancedViews(user.uid, updates.advancedViews);
         setLocalAdvancedState({ uid: user.uid, value: updates.advancedViews });
+      }
+      if (typeof updates.displayName === 'string' && updates.displayName.trim()) {
+        writeStoredDisplayName(user.uid, updates.displayName);
+        setLocalDisplayNameState({ uid: user.uid, value: updates.displayName.trim() });
       }
 
       const payload: Record<string, unknown> = {
@@ -319,7 +370,13 @@ export function useUserProfile() {
     [user, profile],
   );
 
-  const displayName = resolveDisplayName(user, profile);
+  const effectiveProfileForName =
+    profile?.displayName?.trim() && profile.displayName.trim().toLowerCase() !== 'user'
+      ? profile
+      : cachedDisplayName
+        ? { ...profile, displayName: cachedDisplayName }
+        : profile;
+  const displayName = resolveDisplayName(user, effectiveProfileForName);
   const advancedViews =
     !user
       ? false

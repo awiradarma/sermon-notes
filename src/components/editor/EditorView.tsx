@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../auth/AuthProvider';
-import { useNotes, useUserProfile, fetchUserProfile } from '../../lib/hooks';
+import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
 import { fetchBibleText } from '../../lib/bibleApi';
 import { TipTapEditor } from './TipTapEditor';
 import { BIBLE_BOOKS } from '../../lib/bibleBooks';
@@ -64,7 +64,12 @@ export function EditorView({
   const { user } = useAuth();
   const { addNote, updateNote, removeNote, notes, generateNoteId } = useNotes();
   const userProfileState = useUserProfile?.();
-  const resolvedAuthorName = userProfileState?.displayName || 'Church Member';
+  const [loadedProfileName, setLoadedProfileName] = useState<string | null>(null);
+  const rawHookName = userProfileState?.displayName;
+  const resolvedAuthorName =
+    rawHookName && rawHookName !== 'Church Member'
+      ? rawHookName
+      : loadedProfileName || resolveDisplayName(user, null);
   const defaultReflectionPublic = userProfileState?.defaultReflectionPublic ?? false;
 
   const [loading, setLoading] = useState(!!existingNoteId);
@@ -196,13 +201,17 @@ export function EditorView({
     resolvedAuthorName,
   ]);
 
-  // Load known preachers/tags from user profile
+  // Load known preachers/tags and displayName from user profile
   useEffect(() => {
     if (user) {
       fetchUserProfile(user.uid).then((profile) => {
         if (profile) {
           setKnownPreachers(profile.knownPreachers || []);
           setKnownTags(profile.knownTags || []);
+          const resolved = resolveDisplayName(user, profile);
+          if (resolved !== 'Church Member') {
+            setLoadedProfileName(resolved);
+          }
         }
       });
     }
@@ -400,9 +409,21 @@ export function EditorView({
     }
     setIsSaving(true);
     try {
+      let effectiveAuthorName = resolvedAuthorName;
+      if (user && (!effectiveAuthorName || effectiveAuthorName === 'Church Member')) {
+        try {
+          const freshProfile = await fetchUserProfile(user.uid);
+          effectiveAuthorName = resolveDisplayName(user, freshProfile);
+        } catch {
+          // Keep current fallback if offline
+        }
+      }
+
       const noteData = {
         title,
-        authorName: resolvedAuthorName,
+        ...(effectiveAuthorName && effectiveAuthorName !== 'Church Member'
+          ? { authorName: effectiveAuthorName }
+          : {}),
         preacher,
         sermonDate: new Date(
           Number(sermonDate.split('-')[0]),
@@ -584,31 +605,38 @@ export function EditorView({
           {/* Title Area */}
           <input
             type="text"
-            placeholder="Sermon Title *"
+            placeholder={
+              !existingNoteId && composerKind === 'reflection'
+                ? 'Reflection Title *'
+                : 'Sermon Title *'
+            }
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full text-2xl font-bold bg-transparent border-none outline-none placeholder:text-muted-foreground focus:ring-0"
           />
 
           <div className="flex flex-wrap gap-3 text-sm mt-4">
-            <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
-              <div className="p-2 bg-muted rounded-l-lg">
-                <User className="w-4 h-4 text-muted-foreground" />
+            {/* Hide Preacher / Series / Passage inputs when writing a new Reading Plan Reflection */}
+            {(existingNoteId || composerKind === 'sermon') && (
+              <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
+                <div className="p-2 bg-muted rounded-l-lg">
+                  <User className="w-4 h-4 text-muted-foreground" />
+                </div>
+                <input
+                  type="text"
+                  list="preachers-list"
+                  placeholder="Preacher"
+                  value={preacher}
+                  onChange={(e) => setPreacher(e.target.value)}
+                  className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
+                />
+                <datalist id="preachers-list">
+                  {knownPreachers.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
               </div>
-              <input
-                type="text"
-                list="preachers-list"
-                placeholder="Preacher"
-                value={preacher}
-                onChange={(e) => setPreacher(e.target.value)}
-                className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
-              />
-              <datalist id="preachers-list">
-                {knownPreachers.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-            </div>
+            )}
 
             <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
               <div className="p-2 bg-muted rounded-l-lg">
@@ -622,45 +650,59 @@ export function EditorView({
               />
             </div>
 
-            <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
-              <div className="p-2 bg-muted rounded-l-lg">
-                <FolderOpen className="w-4 h-4 text-muted-foreground" />
-              </div>
-              <input
-                type="text"
-                placeholder="Series"
-                value={seriesTitle}
-                onChange={(e) => setSeriesTitle(e.target.value)}
-                className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
-              />
-            </div>
+            {(existingNoteId || composerKind === 'sermon') ? (
+              <>
+                <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 border border-border">
+                  <div className="p-2 bg-muted rounded-l-lg">
+                    <FolderOpen className="w-4 h-4 text-muted-foreground" />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Series"
+                    value={seriesTitle}
+                    onChange={(e) => setSeriesTitle(e.target.value)}
+                    className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-32"
+                  />
+                </div>
 
-            <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 flex-1 min-w-[200px] border border-border">
-              <div className="p-2 bg-muted rounded-l-lg">
-                <BookIcon className="w-4 h-4 text-muted-foreground" />
-              </div>
-              <input
-                type="text"
-                list="bible-books-list"
-                placeholder="Verses (e.g. John 3:16)"
-                value={versesText}
-                onChange={(e) => setVersesText(e.target.value)}
-                className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-full"
-              />
-              <datalist id="bible-books-list">
-                {BIBLE_BOOKS.map((b) => (
-                  <option key={b} value={b} />
-                ))}
-              </datalist>
-              <button
-                type="button"
-                className="p-1 hover:bg-muted-foreground/10 rounded transition-colors"
-                title="Fetch Scripture"
-                onClick={handleManualFetch}
-              >
-                <RefreshCw className="w-4 h-4 text-muted-foreground hover:text-primary" />
-              </button>
-            </div>
+                <div className="flex items-center gap-2 bg-muted/50 rounded-lg pr-3 flex-1 min-w-[200px] border border-border">
+                  <div className="p-2 bg-muted rounded-l-lg">
+                    <BookIcon className="w-4 h-4 text-muted-foreground" />
+                  </div>
+                  <input
+                    type="text"
+                    list="bible-books-list"
+                    placeholder="Verses (e.g. John 3:16)"
+                    value={versesText}
+                    onChange={(e) => setVersesText(e.target.value)}
+                    className="bg-transparent border-none outline-none focus:ring-0 p-1 text-sm w-full"
+                  />
+                  <datalist id="bible-books-list">
+                    {BIBLE_BOOKS.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                  <button
+                    type="button"
+                    className="p-1 hover:bg-muted-foreground/10 rounded transition-colors"
+                    title="Fetch Scripture"
+                    onClick={handleManualFetch}
+                  >
+                    <RefreshCw className="w-4 h-4 text-muted-foreground hover:text-primary" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              versesText && (
+                <div
+                  data-testid="reflection-readings-summary"
+                  className="inline-flex items-center gap-2 bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                >
+                  <BookIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{versesText}</span>
+                </div>
+              )
+            )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap min-h-[1.5rem]">

@@ -27,7 +27,7 @@ interface SettingsViewProps {
 
 export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsViewProps) {
   const { user } = useAuth();
-  const { notes } = useNotes();
+  const { notes, updateNote } = useNotes();
   const { progress, startDate, updateStartDate } = usePlanProgress(DEFAULT_PLAN_ID);
   const {
     displayName,
@@ -60,6 +60,15 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
     setSavingName(true);
     try {
       await updateUserProfile({ displayName: trimmed });
+      // Backfill authorName on existing published (and owned) notes so Community cards immediately update
+      if (updateNote) {
+        const notesToBackfill = notes.filter(
+          (n) => n.docId && (n.isPublic || !n.authorName) && n.authorName !== trimmed,
+        );
+        await Promise.allSettled(
+          notesToBackfill.map((n) => updateNote(n.docId!, { authorName: trimmed })),
+        );
+      }
       setSavedName(true);
       setTimeout(() => setSavedName(false), 2500);
     } catch (err) {
