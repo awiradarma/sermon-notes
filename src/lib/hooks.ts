@@ -183,6 +183,163 @@ export const fetchUserProfile = async (userId: string): Promise<UserProfile | nu
   return snap.exists() ? (snap.data() as UserProfile) : null;
 };
 
+export function resolveDisplayName(
+  user: { email?: string | null; displayName?: string | null } | null,
+  profile?: Partial<UserProfile> | null,
+): string {
+  const profileName = profile?.displayName?.trim();
+  if (profileName && profileName.toLowerCase() !== 'user') {
+    return profileName;
+  }
+  const authName = user?.displayName?.trim();
+  if (authName) {
+    return authName;
+  }
+  const email = user?.email?.trim();
+  if (email && email.includes('@')) {
+    const local = email.split('@')[0];
+    const formatted = local
+      .split(/[._+-]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ');
+    if (formatted) return formatted;
+  }
+  return 'Church Member';
+}
+
+export function getDefaultAdvancedViews(
+  user: { email?: string | null; displayName?: string | null } | null,
+): boolean {
+  if (!user) return false;
+  const email = (user.email || '').trim().toLowerCase();
+  if (/^andre([._+-]|@|$)/i.test(email)) return true;
+  const name = (user.displayName || '').trim().toLowerCase();
+  if (/\bandre\b/i.test(name)) return true;
+  return false;
+}
+
+const ADVANCED_VIEWS_STORAGE_PREFIX = 'sanctuary_advanced_views_';
+
+function readStoredAdvancedViews(uid: string): boolean | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${ADVANCED_VIEWS_STORAGE_PREFIX}${uid}`);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredAdvancedViews(uid: string, value: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${ADVANCED_VIEWS_STORAGE_PREFIX}${uid}`, String(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function useUserProfile() {
+  const { user } = useAuth();
+  const [profileState, setProfileState] = useState<{
+    uid: string | null;
+    profile: UserProfile | null;
+    loading: boolean;
+  }>({ uid: user?.uid ?? null, profile: null, loading: Boolean(user) });
+  const [localAdvancedState, setLocalAdvancedState] = useState<{
+    uid: string | null;
+    value: boolean | null;
+  }>(() => ({
+    uid: user?.uid ?? null,
+    value: user ? readStoredAdvancedViews(user.uid) : null,
+  }));
+
+  useEffect(() => {
+    if (!user) return;
+
+    const uid = user.uid;
+    const ref = doc(db, 'userProfiles', uid);
+    const unsubscribe = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as UserProfile;
+          setProfileState({ uid, profile: data, loading: false });
+          if (typeof data.advancedViews === 'boolean') {
+            writeStoredAdvancedViews(uid, data.advancedViews);
+            setLocalAdvancedState({ uid, value: data.advancedViews });
+          }
+        } else {
+          setProfileState({ uid, profile: null, loading: false });
+        }
+      },
+      (err) => {
+        console.error('Error fetching userProfile:', err);
+        setProfileState({ uid, profile: null, loading: false });
+      },
+    );
+
+    return unsubscribe;
+  }, [user]);
+
+  const profile = user && profileState.uid === user.uid ? profileState.profile : null;
+  const loading = Boolean(user) && (profileState.uid !== user?.uid || profileState.loading);
+  const localAdvancedOverride =
+    user && localAdvancedState.uid === user.uid
+      ? localAdvancedState.value
+      : user
+        ? readStoredAdvancedViews(user.uid)
+        : null;
+
+  const updateUserProfile = useCallback(
+    async (updates: Partial<Omit<UserProfile, 'userId'>>) => {
+      if (!user) throw new Error('Must be logged in');
+      const ref = doc(db, 'userProfiles', user.uid);
+      if (typeof updates.advancedViews === 'boolean') {
+        writeStoredAdvancedViews(user.uid, updates.advancedViews);
+        setLocalAdvancedState({ uid: user.uid, value: updates.advancedViews });
+      }
+
+      const payload: Record<string, unknown> = {
+        userId: user.uid,
+        ...updates,
+      };
+      if (!profile) {
+        payload.knownPreachers = updates.knownPreachers ?? [];
+        payload.knownTags = updates.knownTags ?? [];
+        payload.displayName = updates.displayName ?? resolveDisplayName(user, null);
+        payload.themePreference = updates.themePreference ?? 'auto';
+      }
+
+      await setDoc(ref, payload, { merge: true });
+    },
+    [user, profile],
+  );
+
+  const displayName = resolveDisplayName(user, profile);
+  const advancedViews =
+    !user
+      ? false
+      : typeof profile?.advancedViews === 'boolean'
+        ? profile.advancedViews
+        : localAdvancedOverride !== null
+          ? localAdvancedOverride
+          : getDefaultAdvancedViews(user);
+  const defaultReflectionPublic = profile?.defaultReflectionPublic === true;
+
+  return {
+    profile,
+    loading,
+    displayName,
+    advancedViews,
+    defaultReflectionPublic,
+    updateUserProfile,
+  };
+}
+
 export function usePlanProgress(planId: string = DEFAULT_PLAN_ID) {
   const { user } = useAuth();
   const plan = getReadingPlan(planId);

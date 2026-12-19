@@ -1,9 +1,24 @@
 import { useState, useEffect } from 'react';
-import { LogOut, Download, CalendarCheck, Check } from 'lucide-react';
+import {
+  LogOut,
+  Download,
+  CalendarCheck,
+  Check,
+  User as UserIcon,
+  Lock,
+  Globe,
+  Sun,
+  Moon,
+  Monitor,
+  SlidersHorizontal,
+  HelpCircle,
+} from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import { useAuth } from '../auth/AuthProvider';
-import { useNotes, usePlanProgress } from '../../lib/hooks';
+import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID } from '../../lib/readingPlan';
+import { exportUserDataJson } from '../../lib/exportData';
+import { useTheme, type Theme } from '../theme-provider';
 
 interface SettingsViewProps {
   preferredBibleId: string;
@@ -14,14 +29,67 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
   const { user } = useAuth();
   const { notes } = useNotes();
   const { progress, startDate, updateStartDate } = usePlanProgress(DEFAULT_PLAN_ID);
+  const {
+    displayName,
+    advancedViews,
+    defaultReflectionPublic,
+    updateUserProfile,
+  } = useUserProfile();
+  const { theme, setTheme } = useTheme();
+
+  const [draftDisplayName, setDraftDisplayName] = useState(displayName);
+  const [savingName, setSavingName] = useState(false);
+  const [savedName, setSavedName] = useState(false);
 
   const [draftStartDate, setDraftStartDate] = useState(startDate);
   const [savingStartDate, setSavingStartDate] = useState(false);
   const [savedStartDate, setSavedStartDate] = useState(false);
 
   useEffect(() => {
+    setDraftDisplayName(displayName);
+  }, [displayName]);
+
+  useEffect(() => {
     setDraftStartDate(startDate);
   }, [startDate]);
+
+  const handleSaveDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = draftDisplayName.trim();
+    if (!trimmed) return;
+    setSavingName(true);
+    try {
+      await updateUserProfile({ displayName: trimmed });
+      setSavedName(true);
+      setTimeout(() => setSavedName(false), 2500);
+    } catch (err) {
+      console.error('Failed to save display name:', err);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleSetReflectionPrivacy = async (isPublicDefault: boolean) => {
+    try {
+      await updateUserProfile({ defaultReflectionPublic: isPublicDefault });
+    } catch (err) {
+      console.error('Failed to update reflection privacy:', err);
+    }
+  };
+
+  const handleThemeChange = (next: Theme) => {
+    setTheme(next);
+    const pref = next === 'system' ? 'auto' : next;
+    updateUserProfile({ themePreference: pref }).catch(console.error);
+  };
+
+  const handleToggleAdvancedViews = async () => {
+    try {
+      await updateUserProfile({ advancedViews: !advancedViews });
+    } catch (err) {
+      console.error('Failed to update advanced views preference:', err);
+    }
+  };
 
   const handleSaveStartDate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,92 +106,55 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
     }
   };
 
-  const handleExportData = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      appVersion: import.meta.env.VITE_APP_VERSION || '1.0.0',
-      notes: notes.map((n) => ({
-        ...n,
-        sermonDate: n.sermonDate instanceof Date ? n.sermonDate.toISOString() : n.sermonDate,
-        updatedAt: n.updatedAt instanceof Date ? n.updatedAt.toISOString() : n.updatedAt,
-      })),
-      planProgress: progress
-        ? {
-            ...progress,
-            lastCompletedAt:
-              progress.lastCompletedAt instanceof Date
-                ? progress.lastCompletedAt.toISOString()
-                : progress.lastCompletedAt ?? null,
-            updatedAt:
-              progress.updatedAt instanceof Date
-                ? progress.updatedAt.toISOString()
-                : progress.updatedAt,
-          }
-        : null,
-    };
-
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sanctuary-notes-export-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="flex-1 min-h-0 overflow-y-auto w-full bg-background">
       <div className="w-full max-w-2xl mx-auto px-4 py-6 md:px-8 md:py-8 pb-24">
-      <h2 className="text-3xl font-bold mb-6 text-foreground tracking-tight">Settings</h2>
+        <h2 className="text-3xl font-bold mb-6 text-foreground tracking-tight">Settings</h2>
 
-      <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
-        <div>
-          <h3 className="text-lg font-semibold mb-4 text-foreground border-b border-border pb-2">
-            Account
-          </h3>
-          <div className="flex justify-between items-center">
-            <p className="text-muted-foreground text-sm">
-              Valid profile: <br />
-              <span className="text-foreground font-medium text-base">{user?.email}</span>
-            </p>
-            <p className="text-muted-foreground text-sm text-right">
-              App Version: <br />
-              <span className="text-foreground font-medium text-base">
-                v{import.meta.env.VITE_APP_VERSION || '1.0.0'}
-              </span>
-            </p>
-          </div>
-        </div>
-
-        {/* Reading Plan Start Date */}
-        <form onSubmit={handleSaveStartDate} className="pt-4 border-t border-border space-y-3">
-          <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <CalendarCheck className="w-4 h-4 text-primary" /> Two-Year Reading Plan
-          </h4>
+        <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
+          {/* Account */}
           <div>
+            <h3 className="text-lg font-semibold mb-4 text-foreground border-b border-border pb-2">
+              Account
+            </h3>
+            <div className="flex justify-between items-center gap-4">
+              <p className="text-muted-foreground text-sm min-w-0 truncate">
+                Signed in as: <br />
+                <span className="text-foreground font-medium text-base">{user?.email}</span>
+              </p>
+              <p className="text-muted-foreground text-sm text-right shrink-0">
+                App Version: <br />
+                <span className="text-foreground font-medium text-base">
+                  v{import.meta.env.VITE_APP_VERSION || '1.0.0'}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Display Name */}
+          <form onSubmit={handleSaveDisplayName} className="pt-4 border-t border-border space-y-2.5">
             <label
-              htmlFor="plan-start-date"
-              className="block text-sm font-medium text-foreground mb-1"
+              htmlFor="settings-display-name"
+              className="text-sm font-semibold text-foreground flex items-center gap-2"
             >
-              Plan Start Date
+              <UserIcon className="w-4 h-4 text-primary" /> Display Name
             </label>
             <div className="flex gap-2">
               <input
-                id="plan-start-date"
-                type="date"
-                value={draftStartDate}
-                onChange={(e) => setDraftStartDate(e.target.value)}
+                id="settings-display-name"
+                type="text"
+                value={draftDisplayName}
+                onChange={(e) => setDraftDisplayName(e.target.value)}
+                placeholder="Your name"
                 className="flex-1 bg-background border border-input rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
                 required
               />
               <button
                 type="submit"
-                disabled={savingStartDate || draftStartDate === startDate}
+                disabled={savingName || draftDisplayName.trim() === displayName}
                 className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
               >
-                {savedStartDate ? (
+                {savedName ? (
                   <>
                     <Check className="w-4 h-4" /> Saved
                   </>
@@ -132,65 +163,208 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 )}
               </button>
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5">
-              Defaults to Jan 1, 2027. Adjust if you started early or joined later.
+            <p className="text-xs text-muted-foreground">
+              Shown as the author name on reflections and notes you share to Community.
+            </p>
+          </form>
+
+          {/* Reflection Privacy Default */}
+          <div className="pt-4 border-t border-border space-y-2.5">
+            <h4 className="text-sm font-semibold text-foreground">Default Reflection Privacy</h4>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Default reflection privacy">
+              <button
+                type="button"
+                onClick={() => handleSetReflectionPrivacy(false)}
+                aria-pressed={!defaultReflectionPublic}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  !defaultReflectionPublic
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background text-foreground border-border hover:bg-muted'
+                }`}
+              >
+                <Lock className="w-4 h-4" /> Private
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetReflectionPrivacy(true)}
+                aria-pressed={defaultReflectionPublic}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+                  defaultReflectionPublic
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background text-foreground border-border hover:bg-muted'
+                }`}
+              >
+                <Globe className="w-4 h-4" /> Public
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              New reading-plan reflections start {defaultReflectionPublic ? 'shared in Community' : 'private (recommended)'}. You can change privacy on any note individually.
             </p>
           </div>
-        </form>
 
-        {/* Bible API Integration */}
-        <div className="pt-4 border-t border-border">
-          <h4 className="text-sm font-semibold mb-2 text-foreground">Bible API Integration</h4>
-          <p className="text-xs text-muted-foreground mb-3">
-            Bible passages are auto-populated using <code>api.bible</code>.
-          </p>
+          {/* Theme Control */}
+          <div className="pt-4 border-t border-border space-y-2.5">
+            <h4 className="text-sm font-semibold text-foreground">Appearance</h4>
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Theme preference">
+              {(
+                [
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'system', label: 'System', icon: Monitor },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleThemeChange(id)}
+                  aria-pressed={theme === id}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-semibold transition-colors ${
+                    theme === id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-background text-foreground border-border hover:bg-muted'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" /> {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <div className="mt-3">
-            <label
-              htmlFor="preferred-bible-select"
-              className="block text-sm font-medium text-foreground mb-1"
+          {/* Advanced Views Toggle (Phase A/B B1) */}
+          <div className="pt-4 border-t border-border">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 text-primary" /> Advanced views
+                </h4>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Show My Notes visualizations (Canon, Series, Over time, Connections), Insights, bulk note actions, Plan Path overlay, and quick export in More.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={advancedViews}
+                aria-label="Advanced views"
+                onClick={handleToggleAdvancedViews}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+                  advancedViews ? 'bg-primary' : 'bg-muted-foreground/30'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ${
+                    advancedViews ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Reading Plan Start Date */}
+          <form onSubmit={handleSaveStartDate} className="pt-4 border-t border-border space-y-3">
+            <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <CalendarCheck className="w-4 h-4 text-primary" /> Two-Year Reading Plan
+            </h4>
+            <div>
+              <label
+                htmlFor="plan-start-date"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
+                Plan Start Date
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="plan-start-date"
+                  type="date"
+                  value={draftStartDate}
+                  onChange={(e) => setDraftStartDate(e.target.value)}
+                  className="flex-1 bg-background border border-input rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={savingStartDate || draftStartDate === startDate}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
+                >
+                  {savedStartDate ? (
+                    <>
+                      <Check className="w-4 h-4" /> Saved
+                    </>
+                  ) : (
+                    'Save'
+                  )}
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1.5">
+                Defaults to Jan 1, 2027. Adjust if you started early or joined later.
+              </p>
+            </div>
+          </form>
+
+          {/* Bible API Integration */}
+          <div className="pt-4 border-t border-border">
+            <h4 className="text-sm font-semibold mb-2 text-foreground">Bible Translation</h4>
+            <p className="text-xs text-muted-foreground mb-3">
+              Bible passages are loaded automatically using <code>api.bible</code>.
+            </p>
+
+            <div className="mt-3">
+              <label
+                htmlFor="preferred-bible-select"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
+                Preferred Translation
+              </label>
+              <select
+                id="preferred-bible-select"
+                value={preferredBibleId}
+                onChange={(e) => onSaveBiblePrefs(e.target.value)}
+                className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
+              >
+                <option value="9879dbb7cfe39e4d-01">WEB (World English Bible)</option>
+                <option value="06125adad2d5898a-01">ASV (American Standard Version)</option>
+                <option value="de4e12af7f28f599-01">KJV (King James Version)</option>
+              </select>
+              <p className="text-xs text-muted-foreground mt-2">
+                Any existing generated notes will keep their original translation.
+              </p>
+            </div>
+          </div>
+
+          {/* Data Export (always available in Settings in both simple & advanced mode) */}
+          <div className="pt-4 border-t border-border space-y-2">
+            <h4 className="text-sm font-semibold text-foreground">Data Backup</h4>
+            <p className="text-xs text-muted-foreground">
+              Download all your notes and reading plan progress as a JSON file.
+            </p>
+            <button
+              type="button"
+              onClick={() => exportUserDataJson(notes, progress)}
+              className="flex w-full justify-center items-center gap-2 text-foreground font-medium p-2.5 bg-muted/60 hover:bg-muted rounded-xl transition-colors border border-border text-sm"
             >
-              Preferred Translation
-            </label>
-            <select
-              id="preferred-bible-select"
-              value={preferredBibleId}
-              onChange={(e) => onSaveBiblePrefs(e.target.value)}
-              className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:ring-primary focus:border-primary outline-none"
-            >
-              <option value="9879dbb7cfe39e4d-01">WEB (World English Bible)</option>
-              <option value="06125adad2d5898a-01">ASV (American Standard Version)</option>
-              <option value="de4e12af7f28f599-01">KJV (King James Version)</option>
-            </select>
-            <p className="text-xs text-muted-foreground mt-2">
-              Any existing generated notes will keep their original translation.
+              <Download className="w-4 h-4" /> Export Data (JSON)
+            </button>
+          </div>
+
+          {/* Help / About */}
+          <div className="pt-4 border-t border-border flex items-start gap-2.5 text-xs text-muted-foreground">
+            <HelpCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong className="text-foreground">About SanctuaryNotes</strong> (v
+              {import.meta.env.VITE_APP_VERSION || '1.0.0'}): Built for Sunday sermon notes and our
+              church&apos;s Two-Year Bible Reading Plan. Notes stay private unless you choose to
+              share them. Need help? Ask your group leader anytime.
             </p>
           </div>
-        </div>
 
-        {/* Data Export */}
-        <div className="pt-4 border-t border-border space-y-2">
-          <h4 className="text-sm font-semibold text-foreground">Data Backup</h4>
-          <p className="text-xs text-muted-foreground">
-            Download all your notes and reading plan progress as a JSON file.
-          </p>
           <button
             type="button"
-            onClick={handleExportData}
-            className="flex w-full justify-center items-center gap-2 text-foreground font-medium p-2.5 bg-muted/60 hover:bg-muted rounded-xl transition-colors border border-border text-sm"
+            onClick={() => auth.signOut()}
+            className="flex w-full justify-center items-center gap-2 text-muted-foreground font-medium p-3 hover:bg-destructive/10 hover:text-destructive rounded-xl transition-colors border border-border"
           >
-            <Download className="w-4 h-4" /> Export Data (JSON)
+            <LogOut className="w-5 h-5" /> Sign Out from Sanctuary
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => auth.signOut()}
-          className="flex w-full justify-center items-center gap-2 text-muted-foreground font-medium p-3 hover:bg-destructive/10 hover:text-destructive rounded-xl transition-colors border border-border"
-        >
-          <LogOut className="w-5 h-5" /> Sign Out from Sanctuary
-        </button>
-      </div>
       </div>
     </div>
   );

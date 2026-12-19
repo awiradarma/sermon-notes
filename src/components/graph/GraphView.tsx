@@ -79,6 +79,7 @@ function writePersistedEgoState(rootId: string | null, hopDepth: number): void {
 interface GraphViewProps {
   onNodeClick?: (noteId: string) => void;
   publicMode?: boolean;
+  advancedViews?: boolean;
   initialDatasetId?: string | null;
   initialNodeId?: string | null;
   onDatasetChange?: (datasetId: string | null, nodeId?: string | null) => void;
@@ -90,9 +91,12 @@ const SHORT_DATASET_LABELS: Record<string, string> = {
   'kings-israel-judah': 'Kings',
 };
 
+const DEFAULT_SIMPLE_DATASET_ID = 'timeline-eras';
+
 export function GraphView({
   onNodeClick,
   publicMode = false,
+  advancedViews = true,
   initialDatasetId = null,
   initialNodeId = null,
   onDatasetChange,
@@ -119,21 +123,24 @@ export function GraphView({
   const isClient = typeof window !== 'undefined';
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Dataset & My Notes Mode State (My Notes defaults to calm Canon grid!)
-  const [activeDatasetId, setActiveDatasetId] = useState<string | null>(
-    initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
-  );
+  // Dataset & My Notes Mode State (Simple mode shows curated datasets only; Advanced mode defaults to calm Canon grid)
+  const [activeDatasetId, setActiveDatasetId] = useState<string | null>(() => {
+    if (initialDatasetId && getCuratedDataset(initialDatasetId)) return initialDatasetId;
+    return advancedViews ? null : DEFAULT_SIMPLE_DATASET_ID;
+  });
   const [pendingFocusNodeId, setPendingFocusNodeId] = useState<string | null>(initialNodeId);
   const [syncedInitialKey, setSyncedInitialKey] = useState(
-    `${initialDatasetId ?? ''}|${initialNodeId ?? ''}`,
+    `${initialDatasetId ?? ''}|${initialNodeId ?? ''}|${String(advancedViews)}`,
   );
-  const currentInitialKey = `${initialDatasetId ?? ''}|${initialNodeId ?? ''}`;
+  const currentInitialKey = `${initialDatasetId ?? ''}|${initialNodeId ?? ''}|${String(advancedViews)}`;
   if (currentInitialKey !== syncedInitialKey) {
     setSyncedInitialKey(currentInitialKey);
-    if (initialDatasetId !== undefined) {
-      setActiveDatasetId(
-        initialDatasetId && getCuratedDataset(initialDatasetId) ? initialDatasetId : null,
-      );
+    if (initialDatasetId && getCuratedDataset(initialDatasetId)) {
+      setActiveDatasetId(initialDatasetId);
+    } else if (!advancedViews) {
+      setActiveDatasetId(DEFAULT_SIMPLE_DATASET_ID);
+    } else if (initialDatasetId === null) {
+      setActiveDatasetId(null);
     }
     if (initialNodeId) {
       setPendingFocusNodeId(initialNodeId);
@@ -166,9 +173,11 @@ export function GraphView({
   const [searchIndex, setSearchIndex] = useState(0);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
+  const effectiveDatasetId = activeDatasetId || (!advancedViews ? DEFAULT_SIMPLE_DATASET_ID : null);
+
   const activeDataset = useMemo(
-    () => (activeDatasetId ? getCuratedDataset(activeDatasetId) : undefined),
-    [activeDatasetId],
+    () => (effectiveDatasetId ? getCuratedDataset(effectiveDatasetId) : undefined),
+    [effectiveDatasetId],
   );
 
   const currentPlanEra = useMemo(
@@ -413,8 +422,8 @@ export function GraphView({
 
   // URL sync
   useEffect(() => {
-    onDatasetChange?.(activeDatasetId, selectedPanelNode?.id || null);
-  }, [activeDatasetId, selectedPanelNode?.id, onDatasetChange]);
+    onDatasetChange?.(effectiveDatasetId, selectedPanelNode?.id || null);
+  }, [effectiveDatasetId, selectedPanelNode?.id, onDatasetChange]);
 
   // Unified search across current dataset OR all My Notes entities (note/book/series/tag/preacher)
   const searchResults = useMemo(() => {
@@ -810,20 +819,29 @@ export function GraphView({
     ctx.fillStyle = node.color;
     ctx.fill();
 
-    // In Explore ego graph and Curated datasets, show labels clearly for root, hubs, hover, selected, and 1-hop neighbors
+    // In Connections graph and Curated datasets, show labels clearly for root, hubs, hover, selected, and 1-hop neighbors
+    const isNarrowConnections =
+      !activeDataset && myNotesMode === 'explore' && dimensions.width < 480;
     const showLabel =
       isSelected ||
       isHovered ||
       node.isEgoRoot ||
       Boolean(activeDataset) ||
-      (!activeDataset && myNotesMode === 'explore' && (egoHopDepth === 1 || globalScale > 0.65 || node.degree >= 3));
+      (!activeDataset &&
+        myNotesMode === 'explore' &&
+        (egoHopDepth === 1 ||
+          (canvasGraph.nodes.length <= 24 && globalScale > 0.65) ||
+          globalScale > 0.85 ||
+          node.degree >= 3));
 
     if (showLabel) {
       const fullLabel = node.name;
       const isWideGenealogy = activeDataset?.id === 'genealogy-jesus' && dimensions.width >= 900;
       const fontSize = isWideGenealogy
         ? Math.max(11.5, Math.min(15, 13 / Math.max(0.7, globalScale)))
-        : Math.max(9.5, Math.min(13, 11.5 / Math.max(0.75, globalScale)));
+        : isNarrowConnections
+          ? Math.max(9, Math.min(11.5, 10.5 / Math.max(0.75, globalScale)))
+          : Math.max(9.5, Math.min(13, 11.5 / Math.max(0.75, globalScale)));
       ctx.font = `${isSelected || isHovered || node.isEgoRoot ? '700' : '600'} ${fontSize}px Sans-Serif`;
       ctx.lineWidth = Math.max(2, 3 / Math.max(0.6, globalScale));
       ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
@@ -858,7 +876,7 @@ export function GraphView({
 
       const labelLines =
         !activeDataset && myNotesMode === 'explore'
-          ? wrapTwoLines(fullLabel, 26)
+          ? wrapTwoLines(fullLabel, isNarrowConnections ? 18 : 24)
           : [fullLabel.length > 36 && !isSelected && !isHovered ? `${fullLabel.slice(0, 34)}…` : fullLabel];
       const lineHeight = fontSize * 1.18;
 
@@ -973,29 +991,31 @@ export function GraphView({
       ref={rootRef}
       className="flex flex-col flex-1 min-h-0 w-full h-full bg-background overflow-hidden"
     >
-      {/* Responsive Non-Overlapping Toolbar */}
+      {/* Responsive Non-Overlapping Toolbar — all modes wrap cleanly so Kings is never hidden off-screen */}
       <div className="shrink-0 border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm px-3 py-2 z-20 flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2">
         {/* Row 1 (Mobile) / Left (Desktop): Dataset Switcher + Legend Toggle */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar bg-muted/60 border border-border rounded-xl p-1 min-w-0">
-            <button
-              type="button"
-              onClick={() => handleSwitchDataset(null)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shrink-0 ${
-                !activeDatasetId
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-foreground/75 hover:text-foreground hover:bg-background/60'
-              }`}
-            >
-              <Network className="w-3.5 h-3.5" /> My Notes
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-1 bg-muted/60 border border-border rounded-xl p-1 min-w-0">
+            {advancedViews && (
+              <button
+                type="button"
+                onClick={() => handleSwitchDataset(null)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shrink-0 ${
+                  !effectiveDatasetId
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-foreground/75 hover:text-foreground hover:bg-background/60'
+                }`}
+              >
+                <Network className="w-3.5 h-3.5" /> My Notes
+              </button>
+            )}
             {CURATED_DATASETS.map((ds) => (
               <button
                 key={ds.id}
                 type="button"
                 onClick={() => handleSwitchDataset(ds.id)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 shrink-0 ${
-                  activeDatasetId === ds.id
+                  effectiveDatasetId === ds.id
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-foreground/75 hover:text-foreground hover:bg-background/60'
                 }`}
@@ -1022,12 +1042,12 @@ export function GraphView({
 
         {/* Row 2 (Mobile) / Right (Desktop): Mode Switcher + Search + Context Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* My Notes Segmented Modes: Canon | Series | Timeline | Explore */}
-          {!activeDataset && (
+          {/* My Notes Segmented Modes: Canon | Series | Over time | Connections (advanced mode only) */}
+          {advancedViews && !activeDataset && (
             <div
               role="tablist"
               aria-label="My Notes views"
-              className="flex items-center bg-muted/60 border border-border rounded-xl p-0.5 shrink-0 overflow-x-auto no-scrollbar"
+              className="flex flex-wrap items-center bg-muted/60 border border-border rounded-xl p-0.5 shrink-0"
             >
               <button
                 type="button"
@@ -1066,7 +1086,7 @@ export function GraphView({
                     : 'text-foreground/70 hover:text-foreground'
                 }`}
               >
-                <Clock className="w-3 h-3" /> Timeline
+                <Clock className="w-3 h-3" /> Over time
               </button>
               <button
                 type="button"
@@ -1079,13 +1099,13 @@ export function GraphView({
                     : 'text-foreground/70 hover:text-foreground'
                 }`}
               >
-                <Compass className="w-3 h-3" /> Explore
+                <Compass className="w-3 h-3" /> Connections
               </button>
             </div>
           )}
 
-          {/* Plan Path Overlay toggle (works in Canon, Timeline, and Explore) */}
-          {!activeDataset && (myNotesMode === 'canon' || myNotesMode === 'timeline' || myNotesMode === 'explore') && (
+          {/* Plan Path Overlay toggle (advanced mode only) */}
+          {advancedViews && !activeDataset && (myNotesMode === 'canon' || myNotesMode === 'timeline' || myNotesMode === 'explore') && (
             <button
               type="button"
               onClick={() => setPlanOverlay((v) => !v)}
@@ -1245,6 +1265,138 @@ export function GraphView({
           </div>
         </div>
       </div>
+
+      {/* Inline Per-View Legend Strip (always visible, never only in popup) */}
+      <div
+        data-testid="inline-legend"
+        aria-label="View legend"
+        className="shrink-0 border-b border-border/70 bg-muted/30 px-3 py-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-medium text-muted-foreground"
+      >
+        {activeDataset?.id === 'kings-israel-judah' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictGood }} /> Good reign
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictMixed }} /> Mixed reign
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.verdictEvil }} /> Evil reign
+            </span>
+          </>
+        ) : activeDataset?.id === 'genealogy-jesus' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.note }} /> Lineage
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.namedWoman }} /> Four Named Women
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.messiah }} /> Jesus (Messiah)
+            </span>
+          </>
+        ) : activeDataset?.id === 'timeline-eras' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.era }} /> Era Span
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.planNote }} /> You Are Here (Day {currentPlanEra.day})
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rotate-45 bg-foreground inline-block" /> Key Event
+            </span>
+          </>
+        ) : myNotesMode === 'canon' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookFull }} /> 100% covered
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookMid }} /> 50–99%
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookLow }} /> 1–49%
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookUnread }} /> Unread
+            </span>
+          </>
+        ) : myNotesMode === 'series' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.series }} /> Sermon Series
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.planNote }} /> Reading Plan
+            </span>
+          </>
+        ) : myNotesMode === 'timeline' ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.note }} /> Sermon Note
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.planNote }} /> Reading Plan
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.note }} /> Note
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.bookMid }} /> Book
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.series }} /> Series
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.preacher }} /> Preacher
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: GRAPH_COLORS.tag }} /> Tag
+            </span>
+          </>
+        )}
+      </div>
+
+      {/* Non-Overlapping Connections Bar (placed outside canvas so nodes are never hidden under bottom bars) */}
+      {!activeDataset && myNotesMode === 'explore' && (
+        <div
+          data-testid="connections-bar"
+          className="shrink-0 border-b border-border/70 bg-card/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="min-w-0">
+            <span className="text-muted-foreground">Connections: </span>
+            <strong className="text-foreground">{egoRootNode?.name || 'None'}</strong>
+            <span className="text-muted-foreground">
+              {' '}· {egoHopDepth === 1 ? 'Direct links' : `${egoHopDepth} steps out`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {egoResult && egoResult.totalAvailableNeighbors > 0 && (
+              <button
+                type="button"
+                onClick={() => setEgoHopDepth((h) => Math.min(3, h + 1))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors"
+              >
+                <PlusCircle className="w-3.5 h-3.5" /> Show more links
+              </button>
+            )}
+            {egoHopDepth > 1 && (
+              <button
+                type="button"
+                onClick={() => setEgoHopDepth(1)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Content Container below toolbar */}
       <div
@@ -1451,38 +1603,9 @@ export function GraphView({
           />
         )}
 
-        {/* PART B Mode 4 (Explore Ego Graph) & Curated Canvas Datasets (Genealogy, Kings) */}
+        {/* PART B Mode 4 (Connections Graph) & Curated Canvas Datasets (Genealogy) */}
         {usesCanvas && (
           <>
-            {/* Ego Graph Controls HUD */}
-            {!activeDataset && myNotesMode === 'explore' && (
-              <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-2 bg-card/95 backdrop-blur-sm border border-border rounded-xl px-3 py-2 shadow-lg">
-                <div className="text-xs">
-                  <span className="text-muted-foreground">Ego graph: </span>
-                  <strong className="text-foreground">{egoRootNode?.name || 'None'}</strong>
-                  <span className="text-muted-foreground"> · {egoHopDepth} {egoHopDepth === 1 ? 'hop' : 'hops'}</span>
-                </div>
-                {egoResult && egoResult.totalAvailableNeighbors > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setEgoHopDepth((h) => Math.min(3, h + 1))}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-colors"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" /> Expand (+1 hop)
-                  </button>
-                )}
-                {egoHopDepth > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setEgoHopDepth(1)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Reset
-                  </button>
-                )}
-              </div>
-            )}
-
             {/* Hover Tooltip Banner */}
             {hoveredNode && !selectedPanelNode && (
               <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-card/95 backdrop-blur-sm border border-border px-4 py-2 rounded-xl shadow-lg max-w-sm text-center">

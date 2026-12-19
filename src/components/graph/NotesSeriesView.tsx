@@ -49,7 +49,7 @@ export function NotesSeriesView({
   const clusters = useMemo(() => {
     const map = new Map<string, Note[]>();
     for (const note of filteredNotes) {
-      const key = note.seriesTitle?.trim() || 'Standalone Notes';
+      const key = note.seriesTitle?.trim() || 'Standalone';
       const list = map.get(key) || [];
       list.push(note);
       map.set(key, list);

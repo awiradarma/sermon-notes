@@ -148,6 +148,7 @@ export function NotesCanonView({
                 })
               }
               title={`${meta.name}: ${count} ${count === 1 ? 'note' : 'notes'} · ${coveredChapters}/${meta.chapters} chapters (${percent}%)`}
+              aria-label={`${meta.name}, ${count} ${count === 1 ? 'note' : 'notes'}, ${coveredChapters} of ${meta.chapters} chapters covered`}
               className={`relative rounded-xl border p-2.5 text-left transition-all flex flex-col justify-between min-h-[76px] ${
                 isSelected
                   ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
@@ -216,7 +217,7 @@ export function NotesCanonView({
       <div className="max-w-[1600px] mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
-            Tap any book to browse its notes · Overall Canon Coverage:{' '}
+            Chapters you&apos;ve covered across your sermon notes and completed reading plan days. Tap any book for full name &amp; notes ·{' '}
             <strong className="text-foreground">
               {coverage.coveredChapters.toLocaleString()} / {coverage.totalChapters.toLocaleString()} ch ({coverage.percent}%)
             </strong>

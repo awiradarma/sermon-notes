@@ -33,7 +33,7 @@ export function NotesTimelineView({
   onSelectNote,
 }: NotesTimelineViewProps) {
   const [hoveredNote, setHoveredNote] = useState<Note | null>(null);
-  const [desktopZoom, setDesktopZoom] = useState<number>(1);
+  const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [disambiguate, setDisambiguate] = useState<DisambiguationCluster | null>(null);
   const query = searchQuery.trim().toLowerCase();
 
@@ -77,7 +77,6 @@ export function NotesTimelineView({
         yearTicks.push({ year: y, pct: ((jan1 - startTs) / spanMs) * 100 });
       }
     }
-    // Always label the earliest year region (e.g. 2025 when first note is mid-2025)
     const earliestNoteYear = new Date(minTs).getFullYear();
     const hasEarliestYear = yearTicks.some((t) => t.year === earliestNoteYear);
     if (!hasEarliestYear) {
@@ -86,7 +85,7 @@ export function NotesTimelineView({
       yearTicks.push({ year: earliestNoteYear, pct: 50, isRegionLabel: true });
     }
 
-    // Month ticks along the axis (stride adapts to span length so labels stay legible)
+    // Month ticks along the axis
     const totalMonths = Math.max(
       1,
       (endYear - startYear) * 12 + (endDate.getMonth() - startDate.getMonth()),
@@ -110,7 +109,28 @@ export function NotesTimelineView({
       cursor.setMonth(cursor.getMonth() + 1);
     }
 
-    // Count series frequencies to form top lanes + "Other"
+    // Monthly activity density bars (visual cadence summary distinct from Notes By Month)
+    const densityMap = new Map<string, { key: string; label: string; count: number; ts: number }>();
+    for (const n of filteredNotes) {
+      const y = n.sermonDate.getFullYear();
+      const m = n.sermonDate.getMonth();
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      const existing = densityMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        densityMap.set(key, {
+          key,
+          label: `${MONTH_NAMES[m]} '${String(y).slice(-2)}`,
+          count: 1,
+          ts: new Date(y, m, 1).getTime(),
+        });
+      }
+    }
+    const monthlyDensity = Array.from(densityMap.values()).sort((a, b) => a.ts - b.ts);
+    const maxMonthCount = Math.max(1, ...monthlyDensity.map((m) => m.count));
+
+    // Count series frequencies to form top lanes + "Standalone"
     const counts = new Map<string, number>();
     for (const n of filteredNotes) {
       const s = n.seriesTitle?.trim();
@@ -128,10 +148,10 @@ export function NotesTimelineView({
 
     const topSet = new Set(topSeries);
     const laneNames = [...topSeries];
-    const hasOther = filteredNotes.some(
+    const hasStandalone = filteredNotes.some(
       (n) => !n.seriesTitle?.trim() || !topSet.has(n.seriesTitle.trim()),
     );
-    if (hasOther) laneNames.push('Other');
+    if (hasStandalone) laneNames.push('Standalone');
 
     const matchesQuery = (note: Note) =>
       !query ||
@@ -144,12 +164,11 @@ export function NotesTimelineView({
       const sortedLaneNotes = filteredNotes
         .filter((n) => {
           const s = n.seriesTitle?.trim() || '';
-          if (laneName === 'Other') return !s || !topSet.has(s);
+          if (laneName === 'Standalone') return !s || !topSet.has(s);
           return s === laneName;
         })
         .sort((a, b) => a.sermonDate.getTime() - b.sermonDate.getTime());
 
-      // Gently stagger vertically (-8px / 0 / +8px) when dots in the same lane fall within 1.4% so dense clusters stay legible
       const staggerCycle = [0, -8, 8, -14, 14];
       let clusterIdx = 0;
       let prevPct = -100;
@@ -179,37 +198,16 @@ export function NotesTimelineView({
       };
     });
 
-    // Chronological groups for mobile vertical timeline (newest-first or chronological? Chronological oldest→newest matches spine, grouped by Month Year)
-    const chronological = [...filteredNotes]
-      .sort((a, b) => b.sermonDate.getTime() - a.sermonDate.getTime())
-      .map((note) => ({
-        note,
-        isPlan: isPlanReflectionNote(note),
-        matchesSearch: matchesQuery(note),
-        monthGroup: note.sermonDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-      }));
-
-    const mobileGroups: Array<{ label: string; items: typeof chronological }> = [];
-    for (const item of chronological) {
-      const last = mobileGroups[mobileGroups.length - 1];
-      if (!last || last.label !== item.monthGroup) {
-        mobileGroups.push({ label: item.monthGroup, items: [item] });
-      } else {
-        last.items.push(item);
-      }
-    }
-
-    return { yearTicks, monthTicks, lanes, mobileGroups };
+    return { yearTicks, monthTicks, lanes, monthlyDensity, maxMonthCount };
   }, [filteredNotes, planOverlay, query]);
 
-  const handleDesktopDotClick = (
+  const handleDotClick = (
     laneName: string,
     laneItems: Array<{ note: Note; pct: number }>,
     clickedNote: Note,
     clickedPct: number,
   ) => {
-    // Generous overlap threshold matching ~36-44px hit radius so dense clusters (e.g. Other lane) always offer a clean picker
-    const thresholdPct = Math.max(2.4, 3.2 / desktopZoom);
+    const thresholdPct = Math.max(2.4, 3.2 / timelineZoom);
     const nearby = laneItems
       .filter((item) => Math.abs(item.pct - clickedPct) <= thresholdPct)
       .map((item) => item.note);
@@ -229,7 +227,7 @@ export function NotesTimelineView({
       className="flex-1 min-h-0 w-full h-full overflow-y-auto bg-background px-3 py-4 sm:px-5 lg:px-8 pb-20"
     >
       <div className="max-w-[1600px] min-h-full mx-auto flex flex-col gap-4">
-        {/* Preacher Filter Row (wraps cleanly so chips never clip) + Desktop Zoom Controls */}
+        {/* Preacher Filter Row + Zoom Controls (accessible on both mobile and desktop) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {preachers.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -266,23 +264,22 @@ export function NotesTimelineView({
             <div />
           )}
 
-          {/* Desktop Timeline Zoom Controls */}
-          <div className="hidden md:inline-flex items-center gap-1 bg-card border border-border rounded-lg px-2 py-1 text-xs">
-            <span className="text-[11px] font-semibold text-muted-foreground mr-1">Timeline Zoom</span>
+          <div className="inline-flex items-center gap-1 bg-card border border-border rounded-lg px-2 py-1 text-xs">
+            <span className="text-[11px] font-semibold text-muted-foreground mr-1">Zoom</span>
             <button
               type="button"
-              onClick={() => setDesktopZoom((z) => Math.max(1, z - 1))}
-              disabled={desktopZoom <= 1}
+              onClick={() => setTimelineZoom((z) => Math.max(1, z - 1))}
+              disabled={timelineZoom <= 1}
               aria-label="Zoom out timeline"
               className="p-1 rounded hover:bg-muted disabled:opacity-35"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="font-bold text-foreground w-7 text-center">{desktopZoom}×</span>
+            <span className="font-bold text-foreground w-7 text-center">{timelineZoom}×</span>
             <button
               type="button"
-              onClick={() => setDesktopZoom((z) => Math.min(3, z + 1))}
-              disabled={desktopZoom >= 3}
+              onClick={() => setTimelineZoom((z) => Math.min(3, z + 1))}
+              disabled={timelineZoom >= 3}
               aria-label="Zoom in timeline"
               className="p-1 rounded hover:bg-muted disabled:opacity-35"
             >
@@ -293,20 +290,60 @@ export function NotesTimelineView({
 
         {!timelineModel ? (
           <div className="flex-1 flex items-center justify-center py-16 text-muted-foreground text-sm">
-            No notes available for the timeline.
+            No notes available yet.
           </div>
         ) : (
           <>
-            {/* DESKTOP (>= 768px): Full-height Horizontal Series Lanes + Year & Month Ticks + Disambiguation */}
-            <div className="hidden md:flex flex-1 flex-col bg-card border border-border rounded-2xl p-5 shadow-sm gap-3 min-h-[420px]">
+            {/* Compact Monthly Density Sparkbar (visual cadence overview across all widths) */}
+            <div
+              data-testid="over-time-density"
+              className="bg-card border border-border rounded-2xl px-4 py-3 shadow-sm space-y-2"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-foreground">Notes over time</span>
+                <span className="text-muted-foreground">
+                  {filteredNotes.length} {filteredNotes.length === 1 ? 'note' : 'notes'} across{' '}
+                  {timelineModel.monthlyDensity.length}{' '}
+                  {timelineModel.monthlyDensity.length === 1 ? 'month' : 'months'}
+                </span>
+              </div>
+              <div className="flex items-end gap-1.5 h-14 overflow-x-auto pb-1">
+                {timelineModel.monthlyDensity.map((m) => {
+                  const pctHeight = Math.max(16, Math.round((m.count / timelineModel.maxMonthCount) * 100));
+                  return (
+                    <div
+                      key={m.key}
+                      title={`${m.label}: ${m.count} ${m.count === 1 ? 'note' : 'notes'}`}
+                      className="flex flex-col items-center justify-end gap-1 min-w-[28px] flex-1 h-full"
+                    >
+                      <div className="w-full flex-1 flex items-end justify-center">
+                        <div
+                          style={{
+                            height: `${pctHeight}%`,
+                            backgroundColor: GRAPH_COLORS.note,
+                          }}
+                          className="w-full max-w-[24px] rounded-t-md opacity-85"
+                        />
+                      </div>
+                      <span className="text-[9px] text-muted-foreground leading-none whitespace-nowrap">
+                        {m.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Responsive Horizontal Series Lanes (works on mobile with horizontal scroll AND full-width desktop) */}
+            <div className="flex flex-1 flex-col bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm gap-3 min-h-[360px]">
               <div className="flex-1 overflow-x-auto flex flex-col">
                 <div
-                  style={{ width: `${desktopZoom * 100}%` }}
-                  className="flex-1 flex flex-col min-w-full"
+                  style={{ width: `${Math.max(100, timelineZoom * 100)}%` }}
+                  className="flex-1 flex flex-col min-w-[540px] md:min-w-full"
                 >
                   {/* Year & Month Axis Header */}
                   <div className="flex items-end pb-2">
-                    <div className="w-44 shrink-0 sticky left-0 z-20 bg-card text-[11px] font-bold uppercase tracking-wider text-muted-foreground pr-3">
+                    <div className="w-28 sm:w-44 shrink-0 sticky left-0 z-20 bg-card text-[11px] font-bold uppercase tracking-wider text-muted-foreground pr-3">
                       Series Lane
                     </div>
                     <div className="relative flex-1 h-10">
@@ -331,7 +368,7 @@ export function NotesTimelineView({
                     </div>
                   </div>
 
-                  {/* Lanes filling available height */}
+                  {/* Series Lanes */}
                   <div className="flex-1 flex flex-col justify-evenly divide-y divide-border/70 border-t border-border">
                     {timelineModel.lanes.map((lane) => {
                       const planPoints = planOverlay
@@ -341,9 +378,9 @@ export function NotesTimelineView({
                       return (
                         <div
                           key={lane.laneName}
-                          className="flex-1 flex items-center py-3 min-h-[68px]"
+                          className="flex-1 flex items-center py-3 min-h-[64px]"
                         >
-                          <div className="w-44 shrink-0 sticky left-0 z-20 bg-card pr-3">
+                          <div className="w-28 sm:w-44 shrink-0 sticky left-0 z-20 bg-card pr-3">
                             <p
                               className="text-xs font-bold text-foreground truncate"
                               title={lane.laneName}
@@ -356,7 +393,6 @@ export function NotesTimelineView({
                           </div>
 
                           <div className="relative flex-1 h-12">
-                            {/* Dotted vertical year gridlines */}
                             {timelineModel.yearTicks
                               .filter((t) => !t.isRegionLabel)
                               .map((tick) => (
@@ -367,7 +403,6 @@ export function NotesTimelineView({
                                 />
                               ))}
 
-                            {/* Subtle dotted vertical month gridlines */}
                             {timelineModel.monthTicks.map((mt) => (
                               <div
                                 key={`gl-mo-${mt.key}`}
@@ -376,10 +411,8 @@ export function NotesTimelineView({
                               />
                             ))}
 
-                            {/* Horizontal lane guide line */}
                             <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-border/80 pointer-events-none" />
 
-                            {/* Teal sequential Plan Path line when Plan Path overlay is enabled */}
                             {planOverlay && planPoints.length > 1 && (
                               <div
                                 style={{
@@ -391,7 +424,6 @@ export function NotesTimelineView({
                               />
                             )}
 
-                            {/* Note dots with generous 44px invisible hit area */}
                             {lane.items.map(({ note, pct, yOffsetPx, isPlan, matchesSearch }) => {
                               const isSelected = selectedNoteId === `note_${note.docId}`;
                               const dotColor = isPlan ? GRAPH_COLORS.planNote : GRAPH_COLORS.note;
@@ -402,7 +434,7 @@ export function NotesTimelineView({
                                   type="button"
                                   aria-label={`${note.title} (${note.sermonDate.toLocaleDateString()})`}
                                   onClick={() =>
-                                    handleDesktopDotClick(lane.laneName, lane.items, note, pct)
+                                    handleDotClick(lane.laneName, lane.items, note, pct)
                                   }
                                   onMouseEnter={() => setHoveredNote(note)}
                                   onMouseLeave={() =>
@@ -439,7 +471,7 @@ export function NotesTimelineView({
                 </div>
               </div>
 
-              {/* Overlapping-dot Disambiguation Bar when multiple notes cluster at same spot */}
+              {/* Overlapping-dot Disambiguation Bar */}
               {disambiguate && (
                 <div className="rounded-xl border border-primary/40 bg-primary/5 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -500,90 +532,10 @@ export function NotesTimelineView({
                   </div>
                 ) : (
                   <span className="text-muted-foreground">
-                    Hover a dot to preview · Click to open details · Use Timeline Zoom to spread dense dates.
+                    Tap or hover any dot for details · Scroll horizontally or zoom to spread dense dates.
                   </span>
                 )}
               </div>
-            </div>
-
-            {/* MOBILE (< 768px, e.g. iPhone SE): Vertical Chronological Spine + Generous >=48px Note Cards */}
-            <div data-testid="notes-timeline-mobile" className="md:hidden space-y-5 pb-6">
-              {timelineModel.mobileGroups.map((group) => (
-                <section key={group.label} className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground pl-1">
-                    {group.label}
-                  </h3>
-                  <div className="relative pl-6 space-y-2.5">
-                    {/* Vertical dotted date spine */}
-                    <div
-                      className={`absolute left-2.5 top-2 bottom-2 border-l-2 border-dotted ${
-                        planOverlay ? 'border-teal-500/60' : 'border-muted-foreground/35'
-                      }`}
-                    />
-                    {group.items.map(({ note, isPlan, matchesSearch }) => {
-                      const isSelected = selectedNoteId === `note_${note.docId}`;
-                      const dotColor = isPlan ? GRAPH_COLORS.planNote : GRAPH_COLORS.note;
-                      const seriesAccent = isPlan ? GRAPH_COLORS.planNote : GRAPH_COLORS.series;
-
-                      return (
-                        <div key={note.docId} className={`relative ${!matchesSearch ? 'opacity-25' : ''}`}>
-                          <span
-                            style={{ backgroundColor: dotColor }}
-                            className="absolute -left-[19px] top-4 w-3 h-3 rounded-full border-2 border-background shadow-sm"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => onSelectNote(note)}
-                            className={`w-full min-h-[52px] text-left rounded-xl border px-3.5 py-3 transition-all space-y-1.5 ${
-                              isSelected
-                                ? 'border-primary ring-2 ring-primary/25 bg-primary/5'
-                                : 'border-border bg-card active:bg-muted/60'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="text-sm font-bold text-foreground leading-snug">
-                                {note.title}
-                              </p>
-                              <span className="text-[11px] font-medium text-muted-foreground shrink-0">
-                                {note.sermonDate.toLocaleDateString('en-US', {
-                                  month: 'short',
-                                  day: 'numeric',
-                                })}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {note.seriesTitle && (
-                                <span
-                                  style={{
-                                    backgroundColor: `${seriesAccent}18`,
-                                    color: seriesAccent,
-                                  }}
-                                  className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                                >
-                                  {note.seriesTitle}
-                                </span>
-                              )}
-                              {note.preacher && (
-                                <span className="text-[10px] font-medium text-muted-foreground">
-                                  {note.preacher}
-                                </span>
-                              )}
-                              {note.verses.slice(0, 2).map((v) => (
-                                <span
-                                  key={v}
-                                  className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-foreground/80"
-                                >
-                                  {v}
-                                </span>
-                              ))}
-                            </div>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
             </div>
           </>
         )}

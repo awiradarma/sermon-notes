@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Note } from '../../lib/types';
 
@@ -31,7 +31,7 @@ vi.mock('../../lib/enrichment', () => enrichmentMocks);
 
 import { PlanView } from './PlanView';
 
-describe('PlanView', () => {
+describe('PlanView (Today tab)', () => {
   const toggleDayComplete = vi.fn();
   const onWriteReflection = vi.fn();
   const onEditNote = vi.fn();
@@ -58,7 +58,7 @@ describe('PlanView', () => {
     enrichmentMocks.fetchPlanDaysManifest.mockResolvedValue({ days: [] });
   });
 
-  it('renders Day 1 (Genesis 1 + Matthew 1), expands inline Bible text, and toggles completion', async () => {
+  it('shows pre-start preview banner and hides Streak 0 / 0% before start date, expands inline readings, and toggles Mark Complete', async () => {
     const user = userEvent.setup();
     render(
       <PlanView
@@ -68,6 +68,10 @@ describe('PlanView', () => {
         onRequestSignIn={onRequestSignIn}
       />,
     );
+
+    expect(screen.getByText(/Starts Jan 1 — preview/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Streak 0/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
 
     expect(screen.getByText(/Day 1 · Friday, January 1, 2027/i)).toBeInTheDocument();
     expect(screen.getByText('Genesis 1')).toBeInTheDocument();
@@ -84,8 +88,9 @@ describe('PlanView', () => {
       expect(screen.getByText('In the beginning God created...')).toBeInTheDocument();
     });
 
-    // Mark complete
-    await user.click(screen.getByRole('button', { name: /Mark Complete/i }));
+    // Mark complete lives in desktop sidebar (after reflection) and sticky mobile bar
+    const mobileBar = screen.getByTestId('mobile-mark-complete-bar');
+    await user.click(within(mobileBar).getByRole('button', { name: /Mark Complete/i }));
     expect(toggleDayComplete).toHaveBeenCalledWith(1);
 
     // Start reflection prefill
@@ -101,9 +106,10 @@ describe('PlanView', () => {
     );
   });
 
-  it('renders enrichment podcast, Ligonier links, and GroupMe copy when present, and hides them when absent', async () => {
+  it('orders sections as readings -> podcast -> discussion -> reflection -> collapsed Go deeper accordion', async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const onExploreDataset = vi.fn();
 
     enrichmentMocks.fetchDayEnrichment.mockResolvedValue({
       date: '2027-01-01',
@@ -129,14 +135,37 @@ describe('PlanView', () => {
         onWriteReflection={onWriteReflection}
         onEditNote={onEditNote}
         onRequestSignIn={onRequestSignIn}
+        onExploreDataset={onExploreDataset}
       />,
     );
 
     expect(await screen.findByText('Day 1 — In the Beginning')).toBeInTheDocument();
     expect(screen.getByText('6:07')).toBeInTheDocument();
-    expect(screen.getByText('Have Dominion')).toBeInTheDocument();
     expect(screen.getByText('Where has God placed you as His image bearer?')).toBeInTheDocument();
 
+    // Verify DOM stack order: Readings < Podcast < Discussion < My Reflection < Go deeper
+    const readingsSec = screen.getByRole('region', { name: 'Daily readings' });
+    const podcastSec = screen.getByRole('region', { name: 'Daily Devotion Podcast' });
+    const discussionSec = screen.getByRole('region', { name: 'Discussion Questions' });
+    const reflectionSec = screen.getByRole('region', { name: 'My Reflection' });
+    const goDeeperSec = screen.getByRole('region', { name: 'Go deeper' });
+
+    expect(readingsSec.compareDocumentPosition(podcastSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(podcastSec.compareDocumentPosition(discussionSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(discussionSec.compareDocumentPosition(reflectionSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reflectionSec.compareDocumentPosition(goDeeperSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Go deeper starts collapsed
+    expect(screen.queryByText('Have Dominion')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Explore Genealogy of Jesus/i })).not.toBeInTheDocument();
+
+    // Expand Go deeper -> shows both Ligonier links and Explore links
+    await user.click(screen.getByRole('button', { name: /Go deeper/i }));
+    expect(screen.getByText('Have Dominion')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Explore Genealogy of Jesus/i }));
+    expect(onExploreDataset).toHaveBeenCalledWith('genealogy-jesus', 'jesus');
+
+    // GroupMe copy still works
     await user.click(screen.getByRole('button', { name: /Copy for GroupMe/i }));
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining('https://notes.foundonthe.net/plan/2027-01-01'),
@@ -178,7 +207,7 @@ describe('PlanView', () => {
     expect(onEditNote).toHaveBeenCalledWith('ref-1');
   });
 
-  it('shows signed-out readings + sign-in prompt and navigates Overview calendar', async () => {
+  it('renders Overview with Jump to Today, Month jump selector, and icon legend', async () => {
     authState.user = null;
     const user = userEvent.setup();
     render(
@@ -194,29 +223,17 @@ describe('PlanView', () => {
     expect(screen.getByText('Genesis 1')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Overview/i }));
-    expect(screen.getByText('January 2027')).toBeInTheDocument();
-    expect(screen.getByText('December 2027')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Jump to Today/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Jump to month')).toBeInTheDocument();
+    expect(screen.getByText(/Completed \/ Unread/i)).toBeInTheDocument();
+    expect(screen.getByText('Podcast')).toBeInTheDocument();
+    expect(screen.getByText('Reflection')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'December 2027' })).toBeInTheDocument();
 
     // Tap Day 29 in overview -> jumps to Genesis 30 + Mark 1
     await user.click(screen.getByRole('button', { name: /Genesis 30/i }));
     expect(screen.getByText('Genesis 30')).toBeInTheDocument();
     expect(screen.getByText('Mark 1')).toBeInTheDocument();
-  });
-
-  it('shows Day 1 -> Genealogy of Jesus cross-link and triggers onExploreDataset', async () => {
-    const onExploreDataset = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <PlanView
-        initialDateIso="2027-01-01"
-        onWriteReflection={onWriteReflection}
-        onEditNote={onEditNote}
-        onRequestSignIn={onRequestSignIn}
-        onExploreDataset={onExploreDataset}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: /Explore Genealogy of Jesus/i }));
-    expect(onExploreDataset).toHaveBeenCalledWith('genealogy-jesus', 'jesus');
   });
 });

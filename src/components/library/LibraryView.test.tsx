@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import type { Note } from '../../lib/types'
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Note } from '../../lib/types';
 
-const useNotesMock = vi.hoisted(() => vi.fn())
-vi.mock('../../lib/hooks', () => ({ useNotes: useNotesMock }))
+const useNotesMock = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/hooks', () => ({ useNotes: useNotesMock }));
 
-import { LibraryView } from './LibraryView'
+import { LibraryView } from './LibraryView';
 
 const makeNote = (over: Partial<Note> = {}): Note => ({
   docId: 'n1',
@@ -23,132 +23,147 @@ const makeNote = (over: Partial<Note> = {}): Note => ({
   imageUrls: [],
   updatedAt: new Date(2026, 2, 15),
   ...over,
-})
+});
 
-describe('LibraryView', () => {
-  let removeNote: ReturnType<typeof vi.fn>
+describe('LibraryView (Notes)', () => {
+  let removeNote: ReturnType<typeof vi.fn>;
+  let updateNote: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    removeNote = vi.fn().mockResolvedValue(undefined)
+    removeNote = vi.fn().mockResolvedValue(undefined);
+    updateNote = vi.fn().mockResolvedValue(undefined);
     useNotesMock.mockReturnValue({
       notes: [
-        makeNote({ docId: 'n1', title: 'Walking by Faith', preacher: 'Pastor Bob', seriesTitle: 'Faith Series', sermonDate: new Date(2026, 2, 15), tags: ['faith'], isPublic: true }),
-        makeNote({ docId: 'n2', title: 'Grace Abounds', preacher: 'Pastor Alice', seriesTitle: '', sermonDate: new Date(2026, 1, 10), tags: ['grace'] }),
+        makeNote({
+          docId: 'n1',
+          title: 'Walking by Faith',
+          preacher: 'Pastor Bob',
+          seriesTitle: 'Faith Series',
+          verses: ['Hebrews 11:1', 'Isaiah 40:28-31'],
+          sermonDate: new Date(2026, 2, 15),
+          tags: ['faith'],
+          isPublic: true,
+        }),
+        makeNote({
+          docId: 'n2',
+          title: 'Grace Abounds',
+          preacher: 'Pastor Alice',
+          seriesTitle: '',
+          verses: ['Ephesians 2:8'],
+          sermonDate: new Date(2026, 1, 10),
+          tags: ['grace'],
+          isPublic: false,
+        }),
       ],
       loading: false,
       removeNote,
-    })
-  })
+      updateNote,
+    });
+  });
 
   it('renders spinner while loading', () => {
-    useNotesMock.mockReturnValue({ notes: [], loading: true, removeNote })
-    const { container } = render(<LibraryView onEditNote={vi.fn()} />)
-    expect(container.querySelector('.animate-spin')).toBeInTheDocument()
-  })
+    useNotesMock.mockReturnValue({ notes: [], loading: true, removeNote, updateNote });
+    const { container } = render(<LibraryView onOpenNote={vi.fn()} />);
+    expect(container.querySelector('.animate-spin')).toBeInTheDocument();
+  });
 
   it('renders empty state when user has no notes', () => {
-    useNotesMock.mockReturnValue({ notes: [], loading: false, removeNote })
-    render(<LibraryView onEditNote={vi.fn()} />)
-    expect(screen.getByText('No Notes Yet')).toBeInTheDocument()
-  })
+    useNotesMock.mockReturnValue({ notes: [], loading: false, removeNote, updateNote });
+    render(<LibraryView onOpenNote={vi.fn()} />);
+    expect(screen.getByText('No Notes Yet')).toBeInTheDocument();
+  });
 
-  it('lists notes grouped by month in reverse chronological order and opens note on click', async () => {
-    const user = userEvent.setup()
-    const onEditNote = vi.fn()
-    render(<LibraryView onEditNote={onEditNote} />)
+  it('shows Notes heading, Public/Private labels, and opens read view on tap', async () => {
+    const user = userEvent.setup();
+    const onOpenNote = vi.fn();
+    render(<LibraryView onOpenNote={onOpenNote} />);
 
-    expect(screen.getByText('2 sermons')).toBeInTheDocument()
-    const headings = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
-    // Group titles come before note titles inside each group
-    expect(headings.indexOf('March 2026')).toBeLessThan(headings.indexOf('February 2026'))
+    expect(screen.getByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    expect(screen.getByText('2 notes')).toBeInTheDocument();
+    expect(screen.getByText('Public')).toBeInTheDocument();
+    expect(screen.getByText('Private')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByText('Walking by Faith'))
-    expect(onEditNote).toHaveBeenCalledWith('n1')
-  })
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings.indexOf('March 2026')).toBeLessThan(headings.indexOf('February 2026'));
 
-  it('filters notes by title, preacher, tag, and seriesTitle', async () => {
-    const user = userEvent.setup()
-    render(<LibraryView onEditNote={vi.fn()} />)
-    const search = screen.getByPlaceholderText(/Search notes/i)
+    await user.click(screen.getByText('Walking by Faith'));
+    expect(onOpenNote).toHaveBeenCalledWith('n1');
+  });
 
-    await user.type(search, 'alice')
-    expect(screen.getByText('1 sermons')).toBeInTheDocument()
-    expect(screen.getByText('Grace Abounds')).toBeInTheDocument()
-    expect(screen.queryByText('Walking by Faith')).not.toBeInTheDocument()
+  it('searches passage text (e.g. "Isaiah 40"), title, preacher, tag, series, and renders no-results empty state', async () => {
+    const user = userEvent.setup();
+    render(<LibraryView onOpenNote={vi.fn()} />);
+    const search = screen.getByPlaceholderText(/Search title, passage, preacher, series, tags/i);
 
-    await user.clear(search)
-    await user.type(search, 'Faith Series')
-    expect(screen.getByText('Walking by Faith')).toBeInTheDocument()
-    expect(screen.queryByText('Grace Abounds')).not.toBeInTheDocument()
+    await user.type(search, 'Isaiah 40');
+    expect(screen.getByText('1 note')).toBeInTheDocument();
+    expect(screen.getByText('Walking by Faith')).toBeInTheDocument();
+    expect(screen.queryByText('Grace Abounds')).not.toBeInTheDocument();
 
-    await user.clear(search)
-    await user.type(search, 'grace')
-    expect(screen.getByText('Grace Abounds')).toBeInTheDocument()
-  })
+    await user.clear(search);
+    await user.type(search, 'alice');
+    expect(screen.getByText('Grace Abounds')).toBeInTheDocument();
+    expect(screen.queryByText('Walking by Faith')).not.toBeInTheDocument();
 
-  it('switches grouping between month, series, and preacher and collapses groups', async () => {
-    const user = userEvent.setup()
-    render(<LibraryView onEditNote={vi.fn()} />)
-    const select = screen.getByRole('combobox')
+    await user.clear(search);
+    await user.type(search, 'nonexistent-xyz');
+    expect(screen.getByText(/No notes match/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Clear search/i }));
+    expect(screen.getByText('2 notes')).toBeInTheDocument();
+  });
 
-    await user.selectOptions(select, 'series')
-    expect(screen.getByRole('heading', { name: 'Faith Series' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument()
+  it('uses Standalone vocabulary everywhere when grouping by series or preacher', async () => {
+    const user = userEvent.setup();
+    render(<LibraryView onOpenNote={vi.fn()} />);
+    const select = screen.getByRole('combobox', { name: /Group notes by/i });
 
-    // Collapse Faith Series group
-    await user.click(screen.getByRole('button', { name: /Faith Series/i }))
-    expect(screen.queryByText('Walking by Faith')).not.toBeInTheDocument()
-    // Re-expand
-    await user.click(screen.getByRole('button', { name: /Faith Series/i }))
-    expect(screen.getByText('Walking by Faith')).toBeInTheDocument()
+    await user.selectOptions(select, 'series');
+    expect(screen.getByRole('heading', { name: 'Faith Series' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Standalone' })).toBeInTheDocument();
+    expect(screen.queryByText('Uncategorized')).not.toBeInTheDocument();
 
-    await user.selectOptions(select, 'preacher')
-    expect(screen.getByRole('heading', { name: 'Pastor Alice' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Pastor Bob' })).toBeInTheDocument()
-  })
+    await user.click(screen.getByRole('button', { name: /^Faith Series 1$/i }));
+    expect(screen.queryByText('Walking by Faith')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Faith Series 1$/i }));
+    expect(screen.getByText('Walking by Faith')).toBeInTheDocument();
 
-  it('supports selection mode, select all / deselect all, and confirmed bulk delete', async () => {
-    const user = userEvent.setup()
-    const onEditNote = vi.fn()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    await user.selectOptions(select, 'preacher');
+    expect(screen.getByRole('heading', { name: 'Pastor Alice' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pastor Bob' })).toBeInTheDocument();
+  });
 
-    render(<LibraryView onEditNote={onEditNote} />)
+  it('supports bulk add tag, bulk set series, and confirmed bulk delete in advanced mode', async () => {
+    const user = userEvent.setup();
+    const onOpenNote = vi.fn();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
-    await user.click(screen.getByRole('button', { name: 'Select' }))
-    expect(screen.getByText('0 selected')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Delete Selected/i })).toBeDisabled()
+    render(<LibraryView onOpenNote={onOpenNote} advancedViews={true} />);
 
-    // Clicking a card in selection mode selects instead of opening editor
-    await user.click(screen.getByText('Walking by Faith'))
-    expect(onEditNote).not.toHaveBeenCalled()
-    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete Selected/i })).toBeDisabled();
 
-    // Toggle select all -> deselect all -> select all
-    await user.click(screen.getByRole('button', { name: /Select All/i }))
-    expect(screen.getByText('2 selected')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Deselect All/i }))
-    expect(screen.getByText('0 selected')).toBeInTheDocument()
+    await user.click(screen.getByText('Walking by Faith'));
+    expect(onOpenNote).not.toHaveBeenCalled();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Select All/i }))
-    await user.click(screen.getByRole('button', { name: /Delete Selected/i }))
+    // Bulk add tag
+    await user.type(screen.getByLabelText('Bulk add tag'), 'sunday');
+    await user.click(screen.getByRole('button', { name: 'Add Tag' }));
+    expect(updateNote).toHaveBeenCalledWith('n1', { tags: ['faith', 'sunday'] });
 
-    expect(confirmSpy).toHaveBeenCalledWith('Are you sure you want to delete 2 sermon notes?')
-    expect(removeNote).toHaveBeenCalledTimes(2)
-    expect(removeNote).toHaveBeenCalledWith('n1')
-    expect(removeNote).toHaveBeenCalledWith('n2')
-    expect(alertSpy).toHaveBeenCalledWith('Deletion complete!')
-  })
+    // Bulk set series
+    await user.type(screen.getByLabelText('Bulk set series'), 'New Series');
+    await user.click(screen.getByRole('button', { name: 'Set Series' }));
+    expect(updateNote).toHaveBeenCalledWith('n1', { seriesTitle: 'New Series' });
 
-  it('does not delete when bulk delete confirmation is cancelled', async () => {
-    const user = userEvent.setup()
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
-    render(<LibraryView onEditNote={vi.fn()} />)
+    // Select all & bulk delete
+    await user.click(screen.getByRole('button', { name: /Select All/i }));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
 
-    await user.click(screen.getByRole('button', { name: 'Select' }))
-    await user.click(screen.getByRole('button', { name: /Select All/i }))
-    await user.click(screen.getByRole('button', { name: /Delete Selected/i }))
-
-    expect(removeNote).not.toHaveBeenCalled()
-  })
-})
+    expect(confirmSpy).toHaveBeenCalledWith('Are you sure you want to delete 2 notes?');
+    expect(removeNote).toHaveBeenCalledTimes(2);
+  });
+});

@@ -28,6 +28,8 @@ import {
   useNotes,
   saveMetadataToProfile,
   fetchUserProfile,
+  resolveDisplayName,
+  getDefaultAdvancedViews,
 } from './hooks'
 
 const user = { uid: 'user-1' }
@@ -420,5 +422,22 @@ describe('fetchUserProfile', () => {
 
   it('returns null when it does not exist', async () => {
     expect(await fetchUserProfile('u')).toBeNull()
+  })
+})
+
+describe('resolveDisplayName & getDefaultAdvancedViews', () => {
+  it('resolves display name from profile, Firebase user, formatted email, or fallback', () => {
+    expect(resolveDisplayName({ email: 'jane.doe@church.org' }, { displayName: 'Jane D.' })).toBe('Jane D.')
+    expect(resolveDisplayName({ email: 'jane.doe@church.org' }, { displayName: 'User' })).toBe('Jane Doe')
+    expect(resolveDisplayName({ email: 'andre@church.org', displayName: 'Andre P' }, null)).toBe('Andre P')
+    expect(resolveDisplayName(null, null)).toBe('Church Member')
+  })
+
+  it('defaults advancedViews ON for Andre and OFF for new/other accounts', () => {
+    expect(getDefaultAdvancedViews({ email: 'andre@church.org' })).toBe(true)
+    expect(getDefaultAdvancedViews({ email: 'andre.p@gmail.com' })).toBe(true)
+    expect(getDefaultAdvancedViews({ email: 'sarah@church.org' })).toBe(false)
+    expect(getDefaultAdvancedViews({ email: 'newmember@example.com' })).toBe(false)
+    expect(getDefaultAdvancedViews(null)).toBe(false)
   })
 })

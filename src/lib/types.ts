@@ -1,6 +1,7 @@
 export interface Note {
   docId?: string;
   userId: string;
+  authorName?: string;
   title: string;
   preacher: string;
   sermonDate: Date;
@@ -34,4 +35,6 @@ export interface UserProfile {
   knownTags?: string[];
   displayName: string;
   themePreference: 'light' | 'dark' | 'auto';
+  defaultReflectionPublic?: boolean;
+  advancedViews?: boolean;
 }

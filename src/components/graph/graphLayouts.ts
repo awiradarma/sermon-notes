@@ -517,13 +517,13 @@ export function buildEgoGraph(
       root.y = 0;
       placedNodes.push(root);
     } else if (ringNodes.length > 0) {
-      const minArcPerNode = d === 1 ? 66 : 52;
-      const circumference = Math.max(2 * Math.PI * (d * 145), ringNodes.length * minArcPerNode);
+      const minArcPerNode = d === 1 ? 108 : 88;
+      const circumference = Math.max(2 * Math.PI * (d * 165), ringNodes.length * minArcPerNode);
       const radius = circumference / (2 * Math.PI);
 
       ringNodes.forEach((node, idx) => {
         const angle = (idx / ringNodes.length) * Math.PI * 2 - Math.PI / 2;
-        const rOffset = ringNodes.length > 18 ? (idx % 2 === 0 ? 0 : 34) : 0;
+        const rOffset = ringNodes.length > 8 ? (idx % 2 === 0 ? 0 : 42) : 0;
         const r = radius + rOffset;
         const x = Math.cos(angle) * r;
         const y = Math.sin(angle) * r;
@@ -531,6 +531,7 @@ export function buildEgoGraph(
         node.fy = y;
         node.x = x;
         node.y = y;
+        node.labelPlacement = Math.sin(angle) < -0.35 ? 'above' : 'below';
         placedNodes.push(node);
       });
     }
@@ -549,7 +550,7 @@ export function buildEgoGraph(
     }
   }
 
-  const bounds = computePinnedBounds(placedNodes, 95, 95, 65, 75);
+  const bounds = computePinnedBounds(placedNodes, 140, 140, 85, 100);
   return {
     graph: finalizeDegreesAndNeighbors(placedNodes, keptLinks, true, [], bounds),
     resolvedRootId: resolvedRoot,
