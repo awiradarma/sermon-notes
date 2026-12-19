@@ -1,9 +1,15 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { deleteUser, onAuthStateChanged } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db, AUTH_SYNC_CHANNEL, signOutAndClearLocalData } from '../../lib/firebase';
-import { PENDING_INVITE_STORAGE_KEY, verifyInviteCode } from '../../lib/authErrors';
+import {
+  consumeVerifiedInviteHash,
+  isAccountGrandfathered,
+  isRollingBackNewGoogleUser,
+  PENDING_INVITE_STORAGE_KEY,
+  verifyInviteCode,
+} from '../../lib/authErrors';
 
 type AuthContextType = {
   user: User | null;
@@ -33,16 +39,90 @@ function clearPendingInviteUid(): void {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pendingInviteUid, setPendingInviteUid] = useState<string | null>(readPendingInviteUid);
+  const [inviteGateRequired, setInviteGateRequired] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [inviteError, setInviteError] = useState('');
   const [verifyingInvite, setVerifyingInvite] = useState(false);
+  const authCheckSeqRef = useRef(0);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      const seq = ++authCheckSeqRef.current;
+
+      if (!currentUser) {
+        setUser(null);
+        setInviteGateRequired(false);
+        setLoading(false);
+        return;
+      }
+
+      // Layer 1 rollback in progress (new Google user on Sign In tab being deleted):
+      // keep user locked out so the app never flashes during deleteUser().
+      if (isRollingBackNewGoogleUser()) {
+        setUser(null);
+        setInviteGateRequired(false);
+        setLoading(false);
+        return;
+      }
+
+      const pendingUid = readPendingInviteUid();
+      const grandfathered =
+        pendingUid !== currentUser.uid &&
+        isAccountGrandfathered(currentUser.metadata?.creationTime);
+
+      if (grandfathered) {
+        setUser(currentUser);
+        setInviteGateRequired(false);
+        setLoading(false);
+        return;
+      }
+
+      // Layer 2: Post-cutoff account (created >= INVITE_GATE_CUTOFF_ISO) or pending rollback.
+      // Must hold a Firestore-rules-verified `userProfiles/{uid}.inviteVerified === true`.
       setUser(currentUser);
-      setPendingInviteUid(currentUser ? readPendingInviteUid() : null);
-      setLoading(false);
+      setLoading(true);
+
+      const handoffHash = consumeVerifiedInviteHash();
+      void (async () => {
+        try {
+          if (handoffHash) {
+            await setDoc(
+              doc(db, 'userProfiles', currentUser.uid),
+              {
+                userId: currentUser.uid,
+                displayName: currentUser.displayName || 'Church Member',
+                knownPreachers: [],
+                knownTags: [],
+                themePreference: 'auto',
+                inviteVerified: true,
+                inviteCodeHash: handoffHash,
+              },
+              { merge: true },
+            );
+            if (seq !== authCheckSeqRef.current) return;
+            clearPendingInviteUid();
+            setInviteGateRequired(false);
+            setLoading(false);
+            return;
+          }
+
+          const snap = await getDoc(doc(db, 'userProfiles', currentUser.uid));
+          if (seq !== authCheckSeqRef.current) return;
+          const isVerified = snap.exists() && snap.data()?.inviteVerified === true;
+          if (isVerified) {
+            clearPendingInviteUid();
+            setInviteGateRequired(false);
+          } else {
+            setInviteGateRequired(true);
+          }
+          setLoading(false);
+        } catch {
+          if (seq !== authCheckSeqRef.current) return;
+          // Fail closed for post-cutoff accounts if verification check fails
+          setInviteGateRequired(true);
+          setLoading(false);
+        }
+      })();
     });
 
     return unsubscribe;
@@ -55,9 +135,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     channel.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'sign-out') {
         clearPendingInviteUid();
-        setPendingInviteUid(null);
+        setInviteGateRequired(false);
         setUser(null);
-        // Reloading releases Firestore multi-tab IndexedDB locks cleanly
         if (typeof window.location?.reload === 'function') {
           window.location.reload();
         }
@@ -68,16 +147,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const requiresInviteGate = Boolean(user && pendingInviteUid && pendingInviteUid === user.uid);
-
-  const handleCompleteGoogleInvite = async (e: React.FormEvent) => {
+  const handleCompleteInviteGate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     setInviteError('');
     setVerifyingInvite(true);
     try {
       const check = await verifyInviteCode(inviteCodeInput);
-      if (!check.valid) {
+      if (!check.valid || !check.codeHash) {
         setInviteError(
           check.error || 'Invalid invite code. Ask your group leader for the current code.',
         );
@@ -92,11 +169,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           knownTags: [],
           themePreference: 'auto',
           inviteVerified: true,
+          inviteCodeHash: check.codeHash,
         },
         { merge: true },
       );
       clearPendingInviteUid();
-      setPendingInviteUid(null);
+      setInviteGateRequired(false);
       setInviteCodeInput('');
     } catch {
       setInviteError('Unable to complete signup right now. Please try again.');
@@ -105,9 +183,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const handleCancelGoogleInvite = async () => {
+  const handleCancelInviteGate = async () => {
     clearPendingInviteUid();
-    setPendingInviteUid(null);
+    setInviteGateRequired(false);
     if (user) {
       try {
         await deleteUser(user);
@@ -117,11 +195,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const requiresGate = Boolean(user && inviteGateRequired);
+
   return (
-    <AuthContext.Provider value={{ user: requiresInviteGate ? null : user, loading }}>
+    <AuthContext.Provider value={{ user: requiresGate ? null : user, loading }}>
       {!loading &&
-        (requiresInviteGate ? (
-          <div className="flex min-h-screen items-center justify-center p-4 bg-background">
+        (requiresGate ? (
+          <div
+            data-testid="invite-gate-screen"
+            className="flex min-h-screen items-center justify-center p-4 bg-background"
+          >
             <div className="w-full max-w-sm space-y-5 bg-card p-6 rounded-2xl shadow-lg border border-border">
               <div className="text-center">
                 <h2 className="text-xl font-bold text-foreground">Church Invite Code Required</h2>
@@ -134,7 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   {inviteError}
                 </div>
               )}
-              <form onSubmit={handleCompleteGoogleInvite} className="space-y-4">
+              <form onSubmit={handleCompleteInviteGate} className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-sm font-medium text-foreground" htmlFor="google-invite-code">
                     Church Invite Code
@@ -159,7 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 </button>
                 <button
                   type="button"
-                  onClick={handleCancelGoogleInvite}
+                  onClick={handleCancelInviteGate}
                   className="w-full h-9 rounded-md border border-border text-sm font-medium text-muted-foreground hover:bg-muted"
                 >
                   Cancel

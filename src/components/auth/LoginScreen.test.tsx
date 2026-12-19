@@ -9,6 +9,7 @@ const authMocks = vi.hoisted(() => ({
   sendPasswordResetEmail: vi.fn(),
   sendEmailVerification: vi.fn(),
   getAdditionalUserInfo: vi.fn(),
+  deleteUser: vi.fn(),
   GoogleAuthProvider: vi.fn(function GoogleAuthProviderStub() {}),
 }));
 
@@ -19,7 +20,7 @@ const firestoreMocks = vi.hoisted(() => ({
 
 vi.mock('firebase/auth', () => authMocks);
 vi.mock('firebase/firestore', () => firestoreMocks);
-vi.mock('../../lib/firebase', () => ({ auth: { __auth: true }, db: { __db: true } }));
+vi.mock('../../lib/firebase', () => ({ auth: { __auth: true, signOut: vi.fn() }, db: { __db: true } }));
 
 import { LoginScreen } from './LoginScreen';
 
@@ -38,6 +39,7 @@ describe('LoginScreen (invite gate + generic errors)', () => {
     authMocks.sendPasswordResetEmail.mockReset().mockResolvedValue(undefined);
     authMocks.sendEmailVerification.mockReset().mockResolvedValue(undefined);
     authMocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: false });
+    authMocks.deleteUser.mockReset().mockResolvedValue(undefined);
     firestoreMocks.setDoc.mockReset().mockResolvedValue(undefined);
   });
 
@@ -56,7 +58,7 @@ describe('LoginScreen (invite gate + generic errors)', () => {
     await user.click(screen.getByRole('button', { name: 'Sign In' }));
 
     expect(authMocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
-      { __auth: true },
+      expect.objectContaining({ __auth: true }),
       'alice@example.com',
       'secret123',
     );
@@ -82,8 +84,9 @@ describe('LoginScreen (invite gate + generic errors)', () => {
     expect(authMocks.createUserWithEmailAndPassword).not.toHaveBeenCalled();
 
     // Valid invite code succeeds and triggers verification email
+    const validHash = 'a'.repeat(64);
     fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ valid: true }), { status: 200 }),
+      new Response(JSON.stringify({ valid: true, codeHash: validHash }), { status: 200 }),
     );
     const inviteInput = screen.getByLabelText(/Church Invite Code/i);
     await user.clear(inviteInput);
@@ -92,7 +95,7 @@ describe('LoginScreen (invite gate + generic errors)', () => {
 
     await waitFor(() => {
       expect(authMocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
-        { __auth: true },
+        expect.objectContaining({ __auth: true }),
         'new@example.com',
         'newpass123',
       );
@@ -101,6 +104,27 @@ describe('LoginScreen (invite gate + generic errors)', () => {
 
     await user.click(screen.getByRole('button', { name: /Already have an account/i }));
     expect(screen.getByText('Welcome back')).toBeInTheDocument();
+  });
+
+  it('rolls back brand-new Google user on Sign In tab via deleteUser and redirects to Sign Up with prompt', async () => {
+    const newGoogleUser = { uid: 'brand-new-google-1', displayName: 'New Guest' };
+    authMocks.signInWithPopup.mockResolvedValueOnce({ user: newGoogleUser });
+    authMocks.getAdditionalUserInfo.mockReturnValueOnce({ isNewUser: true });
+
+    const user = userEvent.setup();
+    render(<LoginScreen />);
+
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Google/i }));
+
+    await waitFor(() => {
+      expect(authMocks.deleteUser).toHaveBeenCalledWith(newGoogleUser);
+      expect(screen.getByText('Create an account')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Church Invite Code/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/No existing account found for that Google address/i),
+      ).toBeInTheDocument();
+    });
   });
 
   it('requires invite code for Google signup on Sign Up tab, while grandfathering existing Google login', async () => {
@@ -145,7 +169,7 @@ describe('LoginScreen (invite gate + generic errors)', () => {
     await user.click(screen.getByRole('button', { name: 'Send Reset Email' }));
 
     expect(authMocks.sendPasswordResetEmail).toHaveBeenCalledWith(
-      { __auth: true },
+      expect.objectContaining({ __auth: true }),
       'member@church.org',
     );
     expect(await screen.findByText(/If an account exists for that email/i)).toBeInTheDocument();

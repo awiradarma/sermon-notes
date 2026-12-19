@@ -23,6 +23,7 @@ import {
 const PROJECT_ID = 'demo-sermon-notes'
 const RULES_PATH = resolve(process.cwd(), 'firestore.rules')
 const SAMPLE_HASH = 'a'.repeat(64)
+const INACTIVE_HASH = 'b'.repeat(64)
 
 let testEnv: RulesTestEnvironment
 
@@ -72,6 +73,7 @@ beforeEach(async () => {
       themePreference: 'auto',
     })
     await setDoc(doc(db, 'inviteCodes', SAMPLE_HASH), { active: true, label: 'Church 2027' })
+    await setDoc(doc(db, 'inviteCodes', INACTIVE_HASH), { active: false, label: 'Rotated Old Code' })
   })
 })
 
@@ -254,6 +256,72 @@ describe('firestore.rules', () => {
       )
       await assertFails(
         updateDoc(doc(aliceDb, 'userProfiles', 'alice'), { unauthorizedField: true }),
+      )
+    })
+
+    it('prevents clients from forging inviteVerified=true without an active inviteCodeHash proof', async () => {
+      const bobDb = verifiedCtx('bob').firestore()
+
+      // Forgery 1: self-setting inviteVerified=true with no inviteCodeHash
+      await assertFails(
+        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          userId: 'bob',
+          displayName: 'Bob',
+          inviteVerified: true,
+        }),
+      )
+
+      // Forgery 2: self-setting inviteVerified=true with a fake 64-char hash
+      await assertFails(
+        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          userId: 'bob',
+          displayName: 'Bob',
+          inviteVerified: true,
+          inviteCodeHash: 'f'.repeat(64),
+        }),
+      )
+
+      // Forgery 3: self-setting inviteVerified=true with a rotated/inactive code hash
+      await assertFails(
+        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          userId: 'bob',
+          displayName: 'Bob',
+          inviteVerified: true,
+          inviteCodeHash: INACTIVE_HASH,
+        }),
+      )
+
+      // Forgery 4: creating unverified profile then attempting to elevate inviteVerified=true on update
+      await assertSucceeds(
+        setDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          userId: 'bob',
+          displayName: 'Bob',
+          knownPreachers: [],
+          knownTags: [],
+          themePreference: 'auto',
+        }),
+      )
+      await assertFails(
+        updateDoc(doc(bobDb, 'userProfiles', 'bob'), { inviteVerified: true }),
+      )
+      await assertFails(
+        updateDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          inviteVerified: true,
+          inviteCodeHash: INACTIVE_HASH,
+        }),
+      )
+
+      // Legitimate: setting inviteVerified=true WITH active inviteCodeHash proof succeeds
+      await assertSucceeds(
+        updateDoc(doc(bobDb, 'userProfiles', 'bob'), {
+          inviteVerified: true,
+          inviteCodeHash: SAMPLE_HASH,
+        }),
+      )
+
+      // Subsequent normal profile updates by verified user continue to succeed
+      await assertSucceeds(
+        updateDoc(doc(bobDb, 'userProfiles', 'bob'), { displayName: 'Bob Smith' }),
       )
     })
 

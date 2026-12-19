@@ -8,25 +8,50 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   getAdditionalUserInfo,
+  deleteUser,
 } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import {
+  clearVerifiedInviteHash,
   formatGenericAuthError,
+  GOOGLE_SIGNUP_PROMPT_KEY,
   PENDING_INVITE_STORAGE_KEY,
+  setRollingBackNewGoogleUser,
+  setVerifiedInviteHash,
   verifyInviteCode,
 } from '../../lib/authErrors';
 
+const GOOGLE_SIGNUP_REDIRECT_MESSAGE =
+  'No existing account found for that Google address. Enter your church invite code below to create an account.';
+
+function consumeGoogleSignupPrompt(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const msg = window.sessionStorage.getItem(GOOGLE_SIGNUP_PROMPT_KEY) || '';
+    if (msg) window.sessionStorage.removeItem(GOOGLE_SIGNUP_PROMPT_KEY);
+    return msg;
+  } catch {
+    return '';
+  }
+}
+
 export function LoginScreen() {
-  const [isLogin, setIsLogin] = useState(true);
+  const [initialRedirectPrompt] = useState<string>(consumeGoogleSignupPrompt);
+  const [isLogin, setIsLogin] = useState<boolean>(() => !initialRedirectPrompt);
   const [isResetMode, setIsResetMode] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [infoMessage, setInfoMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState(initialRedirectPrompt);
 
-  const initializeNewUserProfile = async (uid: string, displayName: string) => {
+  const initializeNewUserProfile = async (
+    uid: string,
+    displayName: string,
+    codeHash?: string,
+  ) => {
+    if (!codeHash) return;
     try {
       await setDoc(
         doc(db, 'userProfiles', uid),
@@ -37,11 +62,12 @@ export function LoginScreen() {
           knownTags: [],
           themePreference: 'auto',
           inviteVerified: true,
+          inviteCodeHash: codeHash,
         },
         { merge: true },
       );
     } catch {
-      // Non-fatal; profile can be created on first save
+      // If profile write is interrupted, AuthProvider's cutoff+inviteVerified gate catches on return
     }
   };
 
@@ -64,7 +90,6 @@ export function LoginScreen() {
             typeof err === 'object' && err !== null && 'code' in err
               ? (err as { code?: string }).code
               : '';
-          // Prevent email enumeration on user-not-found
           if (code !== 'auth/user-not-found') {
             throw err;
           }
@@ -86,9 +111,22 @@ export function LoginScreen() {
           return;
         }
 
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        // Hand off verified hash to AuthProvider so onAuthStateChanged never races profile creation
+        setVerifiedInviteHash(inviteCheck.codeHash ?? null);
+        let cred;
+        try {
+          cred = await createUserWithEmailAndPassword(auth, email, password);
+        } catch (signupErr) {
+          clearVerifiedInviteHash();
+          throw signupErr;
+        }
+
         if (cred?.user) {
-          await initializeNewUserProfile(cred.user.uid, cred.user.displayName || '');
+          await initializeNewUserProfile(
+            cred.user.uid,
+            cred.user.displayName || '',
+            inviteCheck.codeHash,
+          );
           try {
             await sendEmailVerification(cred.user);
           } catch {
@@ -114,9 +152,9 @@ export function LoginScreen() {
     setSubmitting(true);
 
     try {
-      // On the Sign Up tab, require & verify the invite code before opening Google OAuth
-      let verifiedUpfront = false;
+      let verifiedCodeHash: string | undefined;
       if (!isLogin) {
+        // Sign Up tab: verify invite code server-side BEFORE opening Google OAuth
         const inviteCheck = await verifyInviteCode(inviteCode);
         if (!inviteCheck.valid) {
           setError(
@@ -124,11 +162,19 @@ export function LoginScreen() {
           );
           return;
         }
-        verifiedUpfront = true;
+        verifiedCodeHash = inviteCheck.codeHash;
+        setVerifiedInviteHash(verifiedCodeHash ?? null);
       }
 
       const provider = new GoogleAuthProvider();
-      const cred = await signInWithPopup(auth, provider);
+      let cred;
+      try {
+        cred = await signInWithPopup(auth, provider);
+      } catch (popupErr) {
+        clearVerifiedInviteHash();
+        throw popupErr;
+      }
+
       const additionalInfo =
         cred && typeof getAdditionalUserInfo === 'function'
           ? getAdditionalUserInfo(cred)
@@ -136,17 +182,47 @@ export function LoginScreen() {
       const isNewUser = additionalInfo?.isNewUser === true;
 
       if (cred?.user && isNewUser) {
-        if (verifiedUpfront) {
-          await initializeNewUserProfile(cred.user.uid, cred.user.displayName || '');
+        if (verifiedCodeHash) {
+          await initializeNewUserProfile(
+            cred.user.uid,
+            cred.user.displayName || '',
+            verifiedCodeHash,
+          );
         } else {
-          // Brand-new Google user clicked Google from Sign In tab without entering an invite code:
-          // hold them at AuthProvider's invite code gate until verified
+          // Layer 1: Brand-new Google account clicked Google from the Sign In tab without an invite code.
+          // Immediately roll back (delete) the just-created Firebase user and redirect to Sign Up.
+          setRollingBackNewGoogleUser(true);
           try {
-            window.sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, cred.user.uid);
-          } catch {
-            // Ignore storage errors
+            try {
+              window.sessionStorage.setItem(
+                GOOGLE_SIGNUP_PROMPT_KEY,
+                GOOGLE_SIGNUP_REDIRECT_MESSAGE,
+              );
+            } catch {
+              // Ignore storage errors
+            }
+
+            try {
+              await deleteUser(cred.user);
+            } catch {
+              // If network drops before deleteUser completes, mark pending + sign out;
+              // Layer 2 (AuthProvider cutoff + inviteVerified gate) catches any retry.
+              try {
+                window.sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, cred.user.uid);
+              } catch {
+                // Ignore storage errors
+              }
+              await auth.signOut().catch(() => {});
+            }
+
+            setIsLogin(false);
+            setInfoMessage(GOOGLE_SIGNUP_REDIRECT_MESSAGE);
+          } finally {
+            setRollingBackNewGoogleUser(false);
           }
         }
+      } else {
+        clearVerifiedInviteHash();
       }
     } catch (err: unknown) {
       setError(formatGenericAuthError(err, 'google'));

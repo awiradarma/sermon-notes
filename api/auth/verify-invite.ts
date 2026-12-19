@@ -136,7 +136,7 @@ export async function handleVerifyInviteRequest(
 
   // 1. Check optional server-side env hash(es)
   if (matchesEnvInviteHash(candidateHash)) {
-    return jsonResponse({ valid: true }, 200);
+    return jsonResponse({ valid: true, codeHash: candidateHash }, 200);
   }
 
   // 2. Check rotatable Firestore hashed code doc `inviteCodes/{sha256}`
@@ -148,7 +148,7 @@ export async function handleVerifyInviteRequest(
   try {
     const active = await matchesFirestoreInviteDoc(candidateHash, projectId);
     if (active) {
-      return jsonResponse({ valid: true }, 200);
+      return jsonResponse({ valid: true, codeHash: candidateHash }, 200);
     }
     return jsonResponse(
       { valid: false, error: 'Invalid invite code. Ask your group leader for the current code.' },

@@ -76,6 +76,14 @@ service cloud.firestore {
         && data.completedDays.size() <= 731;
     }
 
+    function hasValidInviteProof(data) {
+      return 'inviteCodeHash' in data
+        && data.inviteCodeHash is string
+        && data.inviteCodeHash.size() == 64
+        && exists(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash))
+        && get(/databases/$(database)/documents/inviteCodes/$(data.inviteCodeHash)).data.active == true;
+    }
+
     function isValidUserProfileShape(data, userId) {
       return data.keys().hasOnly([
           'userId',
@@ -85,7 +93,8 @@ service cloud.firestore {
           'themePreference',
           'defaultReflectionPublic',
           'advancedViews',
-          'inviteVerified'
+          'inviteVerified',
+          'inviteCodeHash'
         ])
         && data.userId == userId
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
@@ -94,7 +103,21 @@ service cloud.firestore {
         && (!('themePreference' in data) || data.themePreference in ['light', 'dark', 'auto'])
         && (!('defaultReflectionPublic' in data) || data.defaultReflectionPublic is bool)
         && (!('advancedViews' in data) || data.advancedViews is bool)
-        && (!('inviteVerified' in data) || data.inviteVerified is bool);
+        && (!('inviteVerified' in data) || data.inviteVerified is bool)
+        && (!('inviteCodeHash' in data) || (data.inviteCodeHash is string && data.inviteCodeHash.size() == 64));
+    }
+
+    function canSetInviteVerifiedOnCreate(data) {
+      return !('inviteVerified' in data)
+        || data.inviteVerified == false
+        || (data.inviteVerified == true && hasValidInviteProof(data));
+    }
+
+    function canSetInviteVerifiedOnUpdate(existing, incoming) {
+      return !('inviteVerified' in incoming)
+        || incoming.inviteVerified == false
+        || (('inviteVerified' in existing) && existing.inviteVerified == true && incoming.inviteVerified == true)
+        || (incoming.inviteVerified == true && hasValidInviteProof(incoming));
     }
 
     function isPublicHeartIncrement() {
@@ -148,10 +171,13 @@ service cloud.firestore {
 
     match /userProfiles/{userId} {
       allow read, delete: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidUserProfileShape(request.resource.data, userId);
+      allow create: if isOwner(userId)
+        && isValidUserProfileShape(request.resource.data, userId)
+        && canSetInviteVerifiedOnCreate(request.resource.data);
       allow update: if isOwner(userId)
         && request.resource.data.userId == resource.data.userId
-        && isValidUserProfileShape(request.resource.data, userId);
+        && isValidUserProfileShape(request.resource.data, userId)
+        && canSetInviteVerifiedOnUpdate(resource.data, request.resource.data);
     }
 
     match /inviteCodes/{codeHash} {

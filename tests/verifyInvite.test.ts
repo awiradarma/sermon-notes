@@ -48,7 +48,7 @@ describe('/api/auth/verify-invite', () => {
     const res = await handleVerifyInviteRequest(makePost({ code: '  grace-2027  ' }));
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(await res.json()).toEqual({ valid: true });
+    expect(await res.json()).toEqual({ valid: true, codeHash: expectedHash });
     expect(fetchMock.mock.calls[0][0]).toContain(`/documents/inviteCodes/${expectedHash}`);
   });
 

@@ -38,4 +38,5 @@ export interface UserProfile {
   defaultReflectionPublic?: boolean;
   advancedViews?: boolean;
   inviteVerified?: boolean;
+  inviteCodeHash?: string;
 }
