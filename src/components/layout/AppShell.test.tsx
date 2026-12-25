@@ -181,4 +181,29 @@ describe('AppShell', () => {
       unmount();
     }
   });
+
+  it('hides global header and removes bottom nav padding when hideHeader is enabled for focus mode', () => {
+    const { container, rerender } = render(
+      <ThemeProvider defaultTheme="light">
+        <AppShell activeTab="write" hideHeader={false}>
+          <div>Editor</div>
+        </AppShell>
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('app-shell-header')).toBeInTheDocument();
+    expect(container.querySelector('main')!.className).toContain('pb-20');
+
+    rerender(
+      <ThemeProvider defaultTheme="light">
+        <AppShell activeTab="write" hideHeader={true}>
+          <div>Editor</div>
+        </AppShell>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByTestId('app-shell-header')).not.toBeInTheDocument();
+    expect(container.querySelector('main')!.className).toContain('pb-0');
+    expect(screen.getByRole('navigation', { name: 'Mobile navigation' }).className).toContain(
+      'translate-y-full',
+    );
+  });
 });

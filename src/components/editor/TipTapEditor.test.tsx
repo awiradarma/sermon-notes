@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
+import { createRef } from 'react'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { TipTapEditor } from './TipTapEditor'
+import { TipTapEditor, type TipTapEditorHandle } from './TipTapEditor'
 
 describe('TipTapEditor', () => {
   it('renders initial HTML content and toolbar buttons', async () => {
@@ -116,5 +117,66 @@ describe('TipTapEditor', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
     }
+  })
+
+  it('renders slim 40px bottom toolbar in phoneFocusMode with Passage, overflow formatting, Done, >=16px floor, and caret/scroll snapshot restore', async () => {
+    const user = userEvent.setup()
+    const onPassageClick = vi.fn()
+    const onDone = vi.fn()
+    const editorRef = createRef<TipTapEditorHandle>()
+
+    const { container } = render(
+      <TipTapEditor
+        ref={editorRef}
+        content="<p>Hello Christmas Eve</p>"
+        onChange={vi.fn()}
+        phoneFocusMode={true}
+        isPhoneViewport={true}
+        passageAction={{ label: 'Passage', hasPassage: true, onClick: onPassageClick }}
+        onDone={onDone}
+      />,
+    )
+    await screen.findByText('Hello Christmas Eve')
+
+    const toolbar = screen.getByTestId('formatting-toolbar')
+    expect(toolbar).toHaveAttribute('data-sticky-mode', 'keyboard')
+    expect(toolbar.className).toContain('h-10')
+    expect(toolbar.className).toContain('order-2')
+
+    // Writing area uses flex-1 min-h-0 overflow-y-auto without min-h-[55vh]
+    const writingArea = screen.getByTestId('editor-writing-area')
+    expect(writingArea.className).toContain('flex-1')
+    expect(writingArea.className).toContain('min-h-0')
+    expect(writingArea.className).not.toContain('min-h-[55vh]')
+    expect(writingArea.className).toContain('prose-base')
+
+    // Passage button invokes callback
+    await user.click(screen.getByTestId('toolbar-passage-btn'))
+    expect(onPassageClick).toHaveBeenCalledTimes(1)
+
+    // More formatting popover reveals Heading 1, Heading 2, Numbered List, Quote, Font Size
+    await user.click(screen.getByRole('button', { name: 'More formatting' }))
+    expect(screen.getByTestId('more-formatting-popover')).toBeInTheDocument()
+    // Cycling font size on phone never drops below prose-base (16px)
+    const fontBtn = screen.getByRole('button', { name: 'Change Font Size' })
+    await user.click(fontBtn)
+    expect(writingArea.className).toContain('prose-lg')
+    await user.click(fontBtn)
+    expect(writingArea.className).toContain('prose-xl')
+    await user.click(fontBtn)
+    expect(writingArea.className).toContain('prose-base')
+
+    // Capture & restore state preserves scrollTop and selection without remounting ProseMirror
+    writingArea.scrollTop = 140
+    const snap = editorRef.current?.captureState()
+    expect(snap).toMatchObject({ scrollTop: 140 })
+    writingArea.scrollTop = 0
+    editorRef.current?.restoreState(snap!)
+    expect(writingArea.scrollTop).toBe(140)
+    expect(container.querySelector('.ProseMirror')).toBeInTheDocument()
+
+    // Done calls onDone
+    await user.click(screen.getByTestId('keyboard-done-btn'))
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 })

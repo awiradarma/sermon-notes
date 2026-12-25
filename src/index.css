@@ -65,3 +65,24 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Keep caret comfortably visible while typing near bottom of writing canvas */
+.ProseMirror > * {
+  scroll-margin-top: 16px;
+  scroll-margin-bottom: 36px;
+}
+
+/* Phone focus-mode writing canvas: fill available visual viewport without bloated min-h/pb */
+[data-focus-mode='true'] .ProseMirror {
+  min-height: 100%;
+  padding-bottom: 24px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* Prevent iOS Safari auto-zoom on phone editor prose */
+@media (max-width: 639px) {
+  .sanctuary-editor-prose .ProseMirror {
+    font-size: max(16px, 1em);
+  }
+}

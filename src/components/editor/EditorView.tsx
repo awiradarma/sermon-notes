@@ -8,13 +8,18 @@ import {
   normalizeBibleVersion,
   normalizeStoredBibleVersion,
   reportFums,
+  type BibleVersionCode,
   type ScriptureResult,
 } from '../../lib/bibleApi';
 import {
   ScriptureCopyrightFooter,
   ScriptureFallbackBanner,
 } from '../common/ScriptureFooter';
-import { TipTapEditor } from './TipTapEditor';
+import {
+  TipTapEditor,
+  type EditorViewportSnapshot,
+  type TipTapEditorHandle,
+} from './TipTapEditor';
 import { BIBLE_BOOKS } from '../../lib/bibleBooks';
 import { findPlanDayNote } from '../../lib/readingPlan';
 import { sanitizeHtml } from '../../lib/sanitize';
@@ -37,6 +42,9 @@ import {
   Globe,
   Lock,
   Check,
+  X,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 
 export interface PlanReflectionPrefill {
@@ -64,6 +72,39 @@ function hasVisibleBodyText(html: string): boolean {
   return html.replace(/<[^>]+>/g, '').trim().length > 0;
 }
 
+function parseVerseReferences(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function isPhoneWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 640 || (window.innerWidth < 900 && window.innerHeight < 500);
+}
+
+interface ViewportMetrics {
+  width: number;
+  height: number;
+  offsetTop: number;
+  keyboardOpen: boolean;
+}
+
+function readViewportMetrics(): ViewportMetrics {
+  if (typeof window === 'undefined') {
+    return { width: 1024, height: 768, offsetTop: 0, keyboardOpen: false };
+  }
+  const vv = window.visualViewport;
+  const width = Math.round(vv?.width ?? window.innerWidth);
+  const height = Math.round(vv?.height ?? window.innerHeight);
+  const offsetTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+  const keyboardOpen = vv ? vv.height < window.innerHeight * 0.85 : false;
+  return { width, height, offsetTop, keyboardOpen };
+}
+
+type ScriptureStatus = 'idle' | 'loading' | 'loaded' | 'error';
+
 const AUTOSAVE_DEBOUNCE_MS = 2500;
 
 export function EditorView({
@@ -71,6 +112,7 @@ export function EditorView({
   preferredBibleId: preferredBibleIdProp,
   planPrefill,
   todayReflectionPrefill,
+  onFocusModeChange,
   onSaved,
   onCancel,
   onNoteCreated,
@@ -79,6 +121,7 @@ export function EditorView({
   preferredBibleId?: string | null;
   planPrefill?: PlanReflectionPrefill;
   todayReflectionPrefill?: PlanReflectionPrefill;
+  onFocusModeChange?: (active: boolean) => void;
   onSaved?: (savedNoteId?: string) => void;
   onCancel?: () => void;
   onNoteCreated?: (id: string) => void;
@@ -102,18 +145,35 @@ export function EditorView({
   const [localNoteId] = useState(() => existingNoteId || generateNoteId());
   const [resolvedExistingId, setResolvedExistingId] = useState<string | undefined>(existingNoteId);
   const persistedNoteIdRef = useRef<string | undefined>(existingNoteId);
+  const hydratedNoteIdRef = useRef<string | null>(null);
+  const createdInSessionRef = useRef(false);
   const notesRef = useRef<Note[]>(notes);
   notesRef.current = notes;
 
-  const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  // Viewport & phone focus mode metrics
+  const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() => isPhoneWindow());
+  const [viewportMetrics, setViewportMetrics] = useState<ViewportMetrics>(() =>
+    readViewportMetrics(),
   );
+  const [isBodyFocused, setIsBodyFocused] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onResize = () => setIsPhoneViewport(window.innerWidth < 640);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const update = () => {
+      setIsPhoneViewport(isPhoneWindow());
+      setViewportMetrics(readViewportMetrics());
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+    };
   }, []);
 
   // Composer kind for notes:
@@ -141,13 +201,34 @@ export function EditorView({
   const [planId, setPlanId] = useState<string | undefined>(initialPrefill?.planId);
   const [planDay, setPlanDay] = useState<number | undefined>(initialPrefill?.planDay);
 
+  // Preferred translation
+  const preferredVersion: BibleVersionCode = preferredBibleIdProp
+    ? normalizeBibleVersion(preferredBibleIdProp)
+    : getPreferredBibleVersion();
+
+  // Scripture display & fetch state (decoupled from persistence/autosave)
   const [fetchedVerses, setFetchedVerses] = useState<string | null>(null);
   const [fetchedScripture, setFetchedScripture] = useState<ScriptureResult | null>(null);
   const [isStoredScripture, setIsStoredScripture] = useState(false);
-  // Lock prefilled verses so plan reflections do NOT auto-fetch/save scriptureContent (stays on-demand)
-  const [scriptureRefLoaded, setScriptureRefLoaded] = useState(prefillVersesString);
+  const [scriptureStatus, setScriptureStatus] = useState<ScriptureStatus>('idle');
+  const [scriptureError, setScriptureError] = useState<string | null>(null);
+  const [currentBibleId, setCurrentBibleId] = useState<BibleVersionCode>(() => preferredVersion);
+
+  // Editing-session in-memory scripture cache (keyed by `${version}::${normalizedQuery}`)
+  // Never persisted to Firestore or localStorage (keeps ESV strictly display-only).
+  const sessionScriptureCacheRef = useRef<Map<string, ScriptureResult>>(new Map());
+  const lastFetchedKeyRef = useRef<string>('');
+  const inFlightKeyRef = useRef<string>('');
+  const scriptureFetchSeqRef = useRef<number>(0);
+  // Skip debounced auto-fetch only for untouched prefilled/hydrated refs; View/expand always fetches on demand
+  const skipDebouncedAutoFetchKeyRef = useRef<string>(
+    prefillVersesString
+      ? `${preferredVersion}::${parseVerseReferences(prefillVersesString).join('; ').toLowerCase()}`
+      : '',
+  );
+
+  // Desktop inline collapsible Scripture panel preference (never hides the passage affordance)
   const [isVersesCollapsed, setIsVersesCollapsed] = useState<boolean>(() => {
-    const phone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
     if (typeof window !== 'undefined' && user?.uid) {
       try {
         const stored = window.localStorage.getItem(
@@ -159,13 +240,16 @@ export function EditorView({
         // Ignore storage errors
       }
     }
-    // Default collapsed on mobile (<640px) so writing area stays >=50% on open, and for prefilled reflections
-    return phone || Boolean(initialPrefill);
+    return Boolean(initialPrefill);
   });
-  const preferredVersion = preferredBibleIdProp
-    ? normalizeBibleVersion(preferredBibleIdProp)
-    : getPreferredBibleVersion();
-  const [currentBibleId, setCurrentBibleId] = useState<string>(() => preferredVersion);
+
+  // Phone sheets
+  const [isScriptureSheetOpen, setIsScriptureSheetOpen] = useState(false);
+  const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
+  const focusVersesOnOpenRef = useRef(false);
+  const returnToFocusModeRef = useRef(false);
+  const savedEditorSnapshotRef = useRef<EditorViewportSnapshot | null>(null);
+  const savedOuterScrollTopRef = useRef<number>(0);
 
   // UI state
   const [isSaving, setIsSaving] = useState(false);
@@ -175,21 +259,51 @@ export function EditorView({
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  // Default state on phones (<640px): collapsed with slim bar so writing area is >=50% on open
-  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
-    const phone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
-    return phone;
-  });
+  // Desktop inline collapsible Details panel
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => isPhoneWindow());
   const [isHeaderFocused, setIsHeaderFocused] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const versesInputRef = useRef<HTMLInputElement>(null);
+  const editorHandleRef = useRef<TipTapEditorHandle>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDirty = useRef(false);
   const userEditedRef = useRef(false);
   const suppressDirtyCountRef = useRef(0);
   const isInitialLoad = useRef(true);
   const skipAutoSaveOnUnmount = useRef(false);
+
+  // Derived passage values
+  const parsedVerses = parseVerseReferences(versesText);
+  const normalizedVersesQuery = parsedVerses.join('; ');
+  const hasPassage = parsedVerses.length > 0;
+  const desiredFetchKey = normalizedVersesQuery
+    ? `${preferredVersion}::${normalizedVersesQuery.toLowerCase()}`
+    : '';
+
+  // Active phone keyboard-open focus mode
+  const isPhoneFocusMode =
+    isPhoneViewport &&
+    !isDetailsSheetOpen &&
+    (isBodyFocused || (isScriptureSheetOpen && returnToFocusModeRef.current));
+
+  // Notify parent (App) to hide AppShell header & EmailVerificationBanner in focus mode
+  useEffect(() => {
+    onFocusModeChange?.(isPhoneFocusMode);
+  }, [isPhoneFocusMode, onFocusModeChange]);
+
+  useEffect(() => {
+    return () => {
+      onFocusModeChange?.(false);
+    };
+  }, [onFocusModeChange]);
+
+  // Keep latest sheet/panel visibility in a ref for async fetch completion FUMS reporting
+  const isScriptureVisibleRef = useRef(false);
+  isScriptureVisibleRef.current = isPhoneViewport
+    ? isScriptureSheetOpen
+    : !isVersesCollapsed;
 
   // Close overflow menu on outside click
   useEffect(() => {
@@ -203,7 +317,23 @@ export function EditorView({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isMenuOpen]);
 
-  // Track genuine user changes for auto-save (never mark dirty on programmatic prefill / hydration)
+  // Focus Verses input when requested on Details open
+  useEffect(() => {
+    if (!focusVersesOnOpenRef.current) return;
+    const isOpen = isPhoneViewport ? isDetailsSheetOpen : !isHeaderCollapsed;
+    if (!isOpen) return;
+    focusVersesOnOpenRef.current = false;
+    const focusInput = () => {
+      versesInputRef.current?.focus();
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(focusInput);
+    } else {
+      focusInput();
+    }
+  }, [isDetailsSheetOpen, isHeaderCollapsed, isPhoneViewport]);
+
+  // Track genuine user changes for auto-save (never mark dirty on scripture display fetches or hydration)
   useEffect(() => {
     if (loading) return;
     if (isInitialLoad.current) {
@@ -216,7 +346,7 @@ export function EditorView({
     }
     if (!userEditedRef.current) return;
     isDirty.current = true;
-  }, [title, preacher, sermonDate, seriesTitle, versesText, tags, content, isPublic, loading, fetchedVerses]);
+  }, [title, preacher, sermonDate, seriesTitle, versesText, tags, content, isPublic, loading]);
 
   const markUserEdited = () => {
     userEditedRef.current = true;
@@ -234,41 +364,46 @@ export function EditorView({
       verses: string[];
       tags: string[];
       fetchedVerses: string | null;
+      isFallback?: boolean;
       bibleVersion: string | null;
       planId?: string;
       planDay?: number;
       authorName?: string;
-    }) => ({
-      title: state.title,
-      ...(state.authorName && state.authorName !== 'Church Member'
-        ? { authorName: state.authorName }
-        : {}),
-      preacher: state.preacher,
-      sermonDate: new Date(
-        Number(state.sermonDate.split('-')[0]),
-        Number(state.sermonDate.split('-')[1]) - 1,
-        Number(state.sermonDate.split('-')[2]),
-        12,
-        0,
-        0,
-      ),
-      seriesTitle: state.seriesTitle,
-      isPublic: state.isPublic,
-      content: state.content,
-      verses: state.verses,
-      scriptureContent:
-        state.fetchedVerses &&
-        state.fetchedVerses !== 'Loading...' &&
-        !state.fetchedVerses.startsWith('<i>Failed') &&
-        normalizeBibleVersion(state.bibleVersion) !== 'ESV'
-          ? state.fetchedVerses
-          : null,
-      bibleVersion: state.bibleVersion ? normalizeBibleVersion(state.bibleVersion) : null,
-      tags: state.tags,
-      imageUrls: [],
-      ...(state.planId ? { planId: state.planId } : {}),
-      ...(state.planDay != null ? { planDay: state.planDay } : {}),
-    }),
+    }) => {
+      const normalizedVersion = state.bibleVersion
+        ? normalizeBibleVersion(state.bibleVersion)
+        : null;
+      return {
+        title: state.title,
+        ...(state.authorName && state.authorName !== 'Church Member'
+          ? { authorName: state.authorName }
+          : {}),
+        preacher: state.preacher,
+        sermonDate: new Date(
+          Number(state.sermonDate.split('-')[0]),
+          Number(state.sermonDate.split('-')[1]) - 1,
+          Number(state.sermonDate.split('-')[2]),
+          12,
+          0,
+          0,
+        ),
+        seriesTitle: state.seriesTitle,
+        isPublic: state.isPublic,
+        content: state.content,
+        verses: state.verses,
+        scriptureContent:
+          state.fetchedVerses &&
+          !state.isFallback &&
+          normalizedVersion !== 'ESV'
+            ? state.fetchedVerses
+            : null,
+        bibleVersion: normalizedVersion,
+        tags: state.tags,
+        imageUrls: [],
+        ...(state.planId ? { planId: state.planId } : {}),
+        ...(state.planDay != null ? { planDay: state.planDay } : {}),
+      };
+    },
     [],
   );
 
@@ -280,13 +415,11 @@ export function EditorView({
     seriesTitle,
     isPublic,
     content,
-    verses: versesText
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean),
+    verses: parsedVerses,
     tags,
     localNoteId,
     fetchedVerses,
+    isFallback: Boolean(fetchedScripture?.fallback),
     bibleVersion: currentBibleId || null,
     planId,
     planDay,
@@ -302,13 +435,11 @@ export function EditorView({
       seriesTitle,
       isPublic,
       content,
-      verses: versesText
-        .split(',')
-        .map((v) => v.trim())
-        .filter(Boolean),
+      verses: parseVerseReferences(versesText),
       tags,
       localNoteId,
       fetchedVerses,
+      isFallback: Boolean(fetchedScripture?.fallback),
       bibleVersion: currentBibleId || null,
       planId,
       planDay,
@@ -326,6 +457,7 @@ export function EditorView({
     tags,
     localNoteId,
     fetchedVerses,
+    fetchedScripture,
     currentBibleId,
     planId,
     planDay,
@@ -344,7 +476,7 @@ export function EditorView({
     return true;
   }, []);
 
-  // Debounced live autosave while editing (never autosaves blank/untouched reflections)
+  // Debounced live autosave while editing (never autosaves blank/untouched reflections or ESV fetches)
   useEffect(() => {
     if (loading || isSaving) return;
     if (!canAutosaveSnapshot(lastState.current)) return;
@@ -371,6 +503,7 @@ export function EditorView({
           await updateNote(persistedNoteIdRef.current, payload);
         } else {
           persistedNoteIdRef.current = snapshot.localNoteId;
+          createdInSessionRef.current = true;
           setResolvedExistingId(snapshot.localNoteId);
           await addNote(payload, snapshot.localNoteId);
           onNoteCreated?.(snapshot.localNoteId);
@@ -400,7 +533,6 @@ export function EditorView({
     tags,
     content,
     isPublic,
-    fetchedVerses,
     loading,
     isSaving,
     addNote,
@@ -426,48 +558,86 @@ export function EditorView({
     }
   }, [user]);
 
-  const hydrateFromExistingNote = useCallback((note: Note) => {
-    suppressDirtyCountRef.current += 1;
-    userEditedRef.current = false;
-    isDirty.current = false;
-    persistedNoteIdRef.current = note.docId;
-    setResolvedExistingId(note.docId);
-    setHasSavedOnce(true);
-    setTitle(note.title);
-    setPreacher(note.preacher);
-    setSermonDate(
-      `${note.sermonDate.getFullYear()}-${String(note.sermonDate.getMonth() + 1).padStart(
-        2,
-        '0',
-      )}-${String(note.sermonDate.getDate()).padStart(2, '0')}`,
-    );
-    setSeriesTitle(note.seriesTitle || '');
-    setVersesText(note.verses.join(', '));
-    setTags(note.tags);
-    setContent(note.content);
-    setIsPublic(note.isPublic);
-    setPlanId(note.planId);
-    setPlanDay(note.planDay);
-    setLastSavedAt(note.updatedAt);
-    if (note.planId) {
-      setComposerKind('reflection');
-    }
+  const hydrateFromExistingNote = useCallback(
+    (note: Note) => {
+      suppressDirtyCountRef.current += 1;
+      userEditedRef.current = false;
+      isDirty.current = false;
+      persistedNoteIdRef.current = note.docId;
+      hydratedNoteIdRef.current = note.docId ?? null;
+      setResolvedExistingId(note.docId);
+      setHasSavedOnce(true);
+      setTitle(note.title);
+      setPreacher(note.preacher);
+      setSermonDate(
+        `${note.sermonDate.getFullYear()}-${String(note.sermonDate.getMonth() + 1).padStart(
+          2,
+          '0',
+        )}-${String(note.sermonDate.getDate()).padStart(2, '0')}`,
+      );
+      setSeriesTitle(note.seriesTitle || '');
+      const joinedVerses = note.verses.join(', ');
+      const normalizedQuery = note.verses
+        .map((v) => v.trim())
+        .filter(Boolean)
+        .join('; ');
+      setVersesText(joinedVerses);
+      setTags(note.tags);
+      setContent(note.content);
+      setIsPublic(note.isPublic);
+      setPlanId(note.planId);
+      setPlanDay(note.planDay);
+      setLastSavedAt(note.updatedAt);
+      if (note.planId) {
+        setComposerKind('reflection');
+      }
 
-    // Lock the initial loaded reference so we don't auto-fetch old notes
-    setScriptureRefLoaded(note.verses.join(', '));
-    setFetchedScripture(null);
-    if (note.scriptureContent) {
-      setFetchedVerses(note.scriptureContent);
-      setIsStoredScripture(true);
-      setCurrentBibleId(normalizeStoredBibleVersion(note.bibleVersion));
-    } else if (note.verses.length > 0) {
-      setFetchedVerses(null);
-      setIsStoredScripture(false);
-    }
-  }, []);
+      // Reset live fetch state cleanly WITHOUT locking out future fetches for scriptureContent: null
+      scriptureFetchSeqRef.current += 1;
+      inFlightKeyRef.current = '';
+      setFetchedScripture(null);
+      setScriptureError(null);
+
+      if (note.scriptureContent) {
+        const storedVersion = normalizeStoredBibleVersion(note.bibleVersion);
+        setFetchedVerses(note.scriptureContent);
+        setIsStoredScripture(true);
+        setScriptureStatus('loaded');
+        setCurrentBibleId(storedVersion);
+        // Avoid redundant auto-fetch for already-stored non-ESV text (user can still click Load <preferred>)
+        const hydratedKey = normalizedQuery
+          ? `${preferredVersion}::${normalizedQuery.toLowerCase()}`
+          : '';
+        lastFetchedKeyRef.current = hydratedKey;
+        skipDebouncedAutoFetchKeyRef.current = hydratedKey;
+      } else {
+        // Hydrating an existing note with scriptureContent: null (e.g. ESV) MUST still allow fetching
+        setFetchedVerses(null);
+        setIsStoredScripture(false);
+        setScriptureStatus('idle');
+        setCurrentBibleId(
+          note.bibleVersion ? normalizeBibleVersion(note.bibleVersion) : preferredVersion,
+        );
+        lastFetchedKeyRef.current = '';
+        // Allow View/expand to fetch immediately without waiting, and avoid unsolicited fetch when collapsed
+        skipDebouncedAutoFetchKeyRef.current = normalizedQuery
+          ? `${preferredVersion}::${normalizedQuery.toLowerCase()}`
+          : '';
+      }
+    },
+    [preferredVersion],
+  );
 
   useEffect(() => {
     if (existingNoteId && notes.length > 0) {
+      // Never overwrite in-progress session edits when autosave triggers onNoteCreated / snapshot update
+      if (
+        hydratedNoteIdRef.current === existingNoteId ||
+        (createdInSessionRef.current && persistedNoteIdRef.current === existingNoteId)
+      ) {
+        setLoading(false);
+        return;
+      }
       const note = notes.find((n) => n.docId === existingNoteId);
       if (note) {
         hydrateFromExistingNote(note);
@@ -502,7 +672,7 @@ export function EditorView({
       if (existingDay?.docId) {
         hydrateFromExistingNote(existingDay);
         if (isPhoneViewport) {
-          setIsHeaderCollapsed(true);
+          setIsDetailsSheetOpen(false);
         }
         return;
       }
@@ -511,27 +681,35 @@ export function EditorView({
       userEditedRef.current = false;
       isDirty.current = false;
       const versesJoined = activeReflectionPrefill.verses.join(', ');
+      const normalized = parseVerseReferences(versesJoined).join('; ').toLowerCase();
       setTitle(activeReflectionPrefill.title);
       setPreacher('');
       setSermonDate(activeReflectionPrefill.sermonDate);
       setSeriesTitle(activeReflectionPrefill.seriesTitle);
       setVersesText(versesJoined);
-      setScriptureRefLoaded(versesJoined);
+      lastFetchedKeyRef.current = '';
+      skipDebouncedAutoFetchKeyRef.current = normalized
+        ? `${preferredVersion}::${normalized}`
+        : '';
       setIsVersesCollapsed(true);
       setFetchedVerses(null);
+      setFetchedScripture(null);
+      setIsStoredScripture(false);
+      setScriptureStatus('idle');
+      setScriptureError(null);
       setTags(activeReflectionPrefill.tags);
       setPlanId(activeReflectionPrefill.planId);
       setPlanDay(activeReflectionPrefill.planDay);
       setIsPublic(defaultReflectionPublic);
-      // On phones, collapse metadata after Reflection is chosen (all details are prefilled)
       if (isPhoneViewport) {
-        setIsHeaderCollapsed(true);
+        setIsDetailsSheetOpen(false);
       }
     } else if (kind === 'sermon') {
       suppressDirtyCountRef.current += 1;
       userEditedRef.current = false;
       isDirty.current = false;
       persistedNoteIdRef.current = existingNoteId;
+      hydratedNoteIdRef.current = null;
       setResolvedExistingId(existingNoteId);
       setHasSavedOnce(Boolean(existingNoteId));
       setLastSavedAt(null);
@@ -540,10 +718,13 @@ export function EditorView({
       setSermonDate(formatTodayIso());
       setSeriesTitle('');
       setVersesText('');
-      setScriptureRefLoaded('');
+      lastFetchedKeyRef.current = '';
+      skipDebouncedAutoFetchKeyRef.current = '';
       setFetchedVerses(null);
       setFetchedScripture(null);
       setIsStoredScripture(false);
+      setScriptureStatus('idle');
+      setScriptureError(null);
       setTags([]);
       setPlanId(undefined);
       setPlanDay(undefined);
@@ -565,65 +746,150 @@ export function EditorView({
     }
   }, [versesText]);
 
-  // Debounced Verse Fetching for Editor
-  const handleManualFetch = async () => {
-    const versesArr = versesText
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean);
-    if (versesArr.length === 0) return;
-    setFetchedVerses('Loading...');
-    setFetchedScripture(null);
-    setIsStoredScripture(false);
-    const result = await fetchBibleText(versesArr.join('; '));
-    if (result) {
-      setFetchedScripture(result);
-      setFetchedVerses(result.html);
-      setCurrentBibleId(result.version);
-    } else {
-      setFetchedScripture(null);
-      setFetchedVerses('<i>Failed to load scripture right now.</i>');
-      setCurrentBibleId(getPreferredBibleVersion());
+  // Display-only scripture fetcher (deduplicated via lastFetchedKeyRef + inFlightKeyRef + session cache)
+  const fetchScriptureNow = useCallback(
+    async (
+      query: string,
+      version: BibleVersionCode,
+      options?: { force?: boolean; reportIfVisible?: boolean },
+    ) => {
+      const trimmed = query.trim();
+      if (!trimmed) return;
+      const key = `${version}::${trimmed.toLowerCase()}`;
+      const force = options?.force ?? false;
+
+      if (!force) {
+        const cached = sessionScriptureCacheRef.current.get(key);
+        if (cached) {
+          lastFetchedKeyRef.current = key;
+          setFetchedScripture(cached);
+          setFetchedVerses(cached.html);
+          setCurrentBibleId(cached.version);
+          setIsStoredScripture(false);
+          setScriptureStatus('loaded');
+          setScriptureError(null);
+          if ((options?.reportIfVisible || isScriptureVisibleRef.current) && cached.fumsToken) {
+            reportFums(cached.fumsToken);
+          }
+          return;
+        }
+        if (inFlightKeyRef.current === key) {
+          return;
+        }
+      }
+
+      const seq = ++scriptureFetchSeqRef.current;
+      inFlightKeyRef.current = key;
+      setScriptureStatus('loading');
+      setScriptureError(null);
+      setIsStoredScripture(false);
+
+      try {
+        const result = preferredBibleIdProp
+          ? await fetchBibleText(trimmed, { version })
+          : await fetchBibleText(trimmed);
+
+        if (seq !== scriptureFetchSeqRef.current) return;
+        inFlightKeyRef.current = '';
+
+        if (result) {
+          sessionScriptureCacheRef.current.set(key, result);
+          lastFetchedKeyRef.current = key;
+          setFetchedScripture(result);
+          setFetchedVerses(result.html);
+          setCurrentBibleId(result.version);
+          setScriptureStatus('loaded');
+          setScriptureError(null);
+          if ((options?.reportIfVisible || isScriptureVisibleRef.current) && result.fumsToken) {
+            reportFums(result.fumsToken);
+          }
+        } else {
+          lastFetchedKeyRef.current = '';
+          setFetchedScripture(null);
+          setFetchedVerses(null);
+          setScriptureStatus('error');
+          setScriptureError('Failed to load scripture right now.');
+          setCurrentBibleId(version);
+        }
+      } catch {
+        if (seq !== scriptureFetchSeqRef.current) return;
+        inFlightKeyRef.current = '';
+        lastFetchedKeyRef.current = '';
+        setFetchedScripture(null);
+        setFetchedVerses(null);
+        setScriptureStatus('error');
+        setScriptureError('Failed to load scripture right now.');
+        setCurrentBibleId(version);
+      }
+    },
+    [preferredBibleIdProp],
+  );
+
+  const handleManualFetch = () => {
+    if (!normalizedVersesQuery) return;
+    skipDebouncedAutoFetchKeyRef.current = '';
+    if (!isPhoneViewport && isVersesCollapsed) {
+      setIsVersesCollapsed(false);
     }
-    setScriptureRefLoaded('');
+    void fetchScriptureNow(normalizedVersesQuery, preferredVersion, {
+      force: true,
+      reportIfVisible: true,
+    });
   };
 
+  // Debounced scripture fetch when references are entered or changed
   useEffect(() => {
     if (loading) return;
-    const versesArr = versesText
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean);
-    if (versesArr.length === 0) {
+    if (!normalizedVersesQuery) {
+      scriptureFetchSeqRef.current += 1;
+      inFlightKeyRef.current = '';
+      lastFetchedKeyRef.current = '';
+      skipDebouncedAutoFetchKeyRef.current = '';
       setFetchedVerses(null);
       setFetchedScripture(null);
       setIsStoredScripture(false);
+      setScriptureStatus('idle');
+      setScriptureError(null);
       return;
     }
 
-    if (versesText === scriptureRefLoaded) {
+    // Already fetched (or satisfied by stored scripture) for this reference + version
+    if (desiredFetchKey === lastFetchedKeyRef.current) {
+      return;
+    }
+
+    // If hydrated/prefilled without stored text, fetch immediately if desktop panel is open;
+    // otherwise wait for user View/expand tap (or user edit of versesText)
+    if (desiredFetchKey === skipDebouncedAutoFetchKeyRef.current) {
+      if (!isPhoneViewport && !isVersesCollapsed && !fetchedVerses && scriptureStatus === 'idle') {
+        void fetchScriptureNow(normalizedVersesQuery, preferredVersion, {
+          reportIfVisible: true,
+        });
+      }
       return;
     }
 
     const timer = setTimeout(() => {
-      fetchBibleText(versesArr.join('; ')).then((result) => {
-        setIsStoredScripture(false);
-        if (result) {
-          setFetchedScripture(result);
-          setFetchedVerses(result.html);
-          setCurrentBibleId(result.version);
-        } else {
-          setFetchedScripture(null);
-          setFetchedVerses('<i>Failed to load scripture right now.</i>');
-          setCurrentBibleId(getPreferredBibleVersion());
-        }
+      void fetchScriptureNow(normalizedVersesQuery, preferredVersion, {
+        reportIfVisible: isScriptureVisibleRef.current,
       });
     }, 1000);
     return () => clearTimeout(timer);
-  }, [versesText, scriptureRefLoaded, loading]);
+  }, [
+    normalizedVersesQuery,
+    desiredFetchKey,
+    preferredVersion,
+    loading,
+    isPhoneViewport,
+    isVersesCollapsed,
+    fetchedVerses,
+    scriptureStatus,
+    fetchScriptureNow,
+  ]);
 
-  // Scroll handler for distraction free
+  // Scroll handler for desktop distraction-free collapse
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (isPhoneViewport) return;
     if (e.currentTarget.scrollTop > 100 && !isHeaderCollapsed && !isHeaderFocused) {
       setIsHeaderCollapsed(true);
     }
@@ -641,7 +907,7 @@ export function EditorView({
 
       const payload = buildNotePayload({
         ...state,
-        bibleVersion: getPreferredBibleVersion(),
+        bibleVersion: state.bibleVersion || getPreferredBibleVersion(),
       });
 
       let targetId = persistedNoteIdRef.current;
@@ -701,14 +967,12 @@ export function EditorView({
         preacher,
         sermonDate,
         seriesTitle,
-        verses: versesText
-          .split(',')
-          .map((v) => v.trim())
-          .filter(Boolean),
+        verses: parseVerseReferences(versesText),
         tags,
         content,
         isPublic,
         fetchedVerses,
+        isFallback: Boolean(fetchedScripture?.fallback),
         bibleVersion: currentBibleId || null,
         planId,
         planDay,
@@ -728,6 +992,7 @@ export function EditorView({
         await updateNote(persistedNoteIdRef.current, noteData);
       } else {
         persistedNoteIdRef.current = localNoteId;
+        createdInSessionRef.current = true;
         setResolvedExistingId(localNoteId);
         if (onNoteCreated) onNoteCreated(localNoteId);
         await addNote(noteData, localNoteId);
@@ -759,34 +1024,149 @@ export function EditorView({
     }
   };
 
-  const handleToggleScripture = () => {
-    setIsVersesCollapsed((prev) => {
-      const next = !prev;
-      if (!next && fetchedScripture?.fumsToken) {
+  // Phone Scripture Sheet open/close — preserves selection, caret, and scroll without saving/reloading
+  const openScriptureSheet = useCallback(() => {
+    savedEditorSnapshotRef.current = editorHandleRef.current?.captureState() ?? null;
+    savedOuterScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    returnToFocusModeRef.current = isPhoneFocusMode;
+    setIsScriptureSheetOpen(true);
+
+    if (!normalizedVersesQuery) return;
+
+    const alreadyLoadedForCurrent =
+      Boolean(fetchedVerses) && lastFetchedKeyRef.current === desiredFetchKey;
+
+    if (alreadyLoadedForCurrent) {
+      if (fetchedScripture?.fumsToken) {
         reportFums(fetchedScripture.fumsToken);
       }
-      if (typeof window !== 'undefined' && user?.uid) {
-        try {
-          window.localStorage.setItem(
-            `sanctuary_editor_scripture_collapsed_${user.uid}`,
-            String(next),
-          );
-        } catch {
-          // Ignore storage errors
-        }
-      }
-      return next;
+      return;
+    }
+
+    skipDebouncedAutoFetchKeyRef.current = '';
+    void fetchScriptureNow(normalizedVersesQuery, preferredVersion, {
+      force: scriptureStatus === 'error',
+      reportIfVisible: true,
     });
+  }, [
+    isPhoneFocusMode,
+    normalizedVersesQuery,
+    fetchedVerses,
+    desiredFetchKey,
+    fetchedScripture,
+    preferredVersion,
+    scriptureStatus,
+    fetchScriptureNow,
+  ]);
+
+  const closeScriptureSheet = useCallback(() => {
+    const snapshot = savedEditorSnapshotRef.current;
+    const savedOuterScroll = savedOuterScrollTopRef.current;
+    const shouldReturnFocus = returnToFocusModeRef.current || Boolean(snapshot?.wasFocused);
+    returnToFocusModeRef.current = false;
+    setIsScriptureSheetOpen(false);
+    if (shouldReturnFocus) {
+      setIsBodyFocused(true);
+    }
+
+    const restore = () => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = savedOuterScroll;
+      }
+      if (snapshot) {
+        editorHandleRef.current?.restoreState(snapshot);
+      }
+    };
+    restore();
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(restore);
+    }
+  }, []);
+
+  // Desktop inline Scripture panel toggle
+  const handleToggleDesktopScripture = () => {
+    const nextCollapsed = !isVersesCollapsed;
+    setIsVersesCollapsed(nextCollapsed);
+
+    if (typeof window !== 'undefined' && user?.uid) {
+      try {
+        window.localStorage.setItem(
+          `sanctuary_editor_scripture_collapsed_${user.uid}`,
+          String(nextCollapsed),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    if (!nextCollapsed && hasPassage) {
+      const alreadyLoadedForCurrent =
+        Boolean(fetchedVerses) && lastFetchedKeyRef.current === desiredFetchKey;
+      if (alreadyLoadedForCurrent) {
+        if (fetchedScripture?.fumsToken) {
+          reportFums(fetchedScripture.fumsToken);
+        }
+      } else {
+        skipDebouncedAutoFetchKeyRef.current = '';
+        void fetchScriptureNow(normalizedVersesQuery, preferredVersion, {
+          force: scriptureStatus === 'error',
+          reportIfVisible: true,
+        });
+      }
+    }
   };
 
-  const handleEditorFocusChange = (focused: boolean) => {
-    if (!focused) return;
-    if (!hasStartedTyping && hasVisibleBodyText(content)) {
-      setHasStartedTyping(true);
+  // Open Details (sheet on phone, inline panel on desktop), optionally focused on Verses
+  const openDetails = (options?: { focusVerses?: boolean }) => {
+    if (options?.focusVerses) {
+      focusVersesOnOpenRef.current = true;
     }
-    // On phones, once title or passage is filled and user taps into writing body, collapse details automatically
-    if (isPhoneViewport && !isHeaderCollapsed && (title.trim() || versesText.trim())) {
-      setIsHeaderCollapsed(true);
+    if (isPhoneViewport) {
+      setIsScriptureSheetOpen(false);
+      setIsDetailsSheetOpen(true);
+    } else {
+      setIsHeaderCollapsed(false);
+    }
+  };
+
+  // Close active sheets on Escape key
+  useEffect(() => {
+    if (!isScriptureSheetOpen && !isDetailsSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isScriptureSheetOpen) closeScriptureSheet();
+        else if (isDetailsSheetOpen) setIsDetailsSheetOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isScriptureSheetOpen, isDetailsSheetOpen, closeScriptureSheet]);
+
+  const handleEditorFocusChange = (focused: boolean) => {
+    if (focused) {
+      setIsBodyFocused(true);
+      if (!hasStartedTyping && hasVisibleBodyText(content)) {
+        setHasStartedTyping(true);
+      }
+      if (isPhoneViewport && isDetailsSheetOpen) {
+        setIsDetailsSheetOpen(false);
+      }
+    } else {
+      // While the Scripture sheet is open, keep returnToFocusModeRef intact without jarring layout jump
+      if (!isScriptureSheetOpen) {
+        setIsBodyFocused(false);
+      }
+    }
+  };
+
+  const handleKeyboardDone = () => {
+    returnToFocusModeRef.current = false;
+    setIsBodyFocused(false);
+  };
+
+  const preventFocusLoss = (e: React.MouseEvent) => {
+    if (isPhoneFocusMode) {
+      e.preventDefault();
     }
   };
 
@@ -794,40 +1174,485 @@ export function EditorView({
   const showTypeSwitcher = !existingNoteId && Boolean(activeReflectionPrefill);
   const useCompactTypeRow = hasSavedOnce || hasStartedTyping;
   const isNewReflection = !existingNoteId && composerKind === 'reflection';
+  const displayedVersion = getBibleVersionShortLabel(
+    fetchedScripture?.version || (isStoredScripture ? currentBibleId : preferredVersion),
+  );
+  const compactPassageRef = parsedVerses.join(', ');
+
+  // Visual viewport dimensions for focus mode and sheets
+  const focusContainerStyle = isPhoneFocusMode
+    ? {
+        top: `${viewportMetrics.offsetTop}px`,
+        height: `${viewportMetrics.height}px`,
+      }
+    : undefined;
+
+  const scriptureSheetHeightPx = Math.max(240, Math.round(viewportMetrics.height * 0.7));
+  const detailsSheetMaxHeightPx = Math.max(280, Math.round(viewportMetrics.height * 0.85));
+
+  // Shared metadata fields renderer (used inside Desktop inline panel AND Phone Details sheet)
+  const renderMetadataFields = (forPhoneSheet: boolean) => {
+    const inputSizeClass = forPhoneSheet ? 'text-base' : 'text-sm';
+    return (
+      <div className="space-y-3">
+        {forPhoneSheet && (
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+              Title
+            </label>
+            <input
+              type="text"
+              placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
+              value={title}
+              onChange={(e) => {
+                markUserEdited();
+                setTitle(e.target.value);
+              }}
+              className="w-full px-3 py-2 rounded-lg bg-muted/50 border border-border text-base font-semibold text-foreground outline-none focus:border-primary"
+            />
+          </div>
+        )}
+
+        {/* Sermon / Reflection Type Switcher */}
+        {showTypeSwitcher && activeReflectionPrefill && (
+          <div data-testid="new-note-type-chooser">
+            {useCompactTypeRow ? (
+              <div
+                data-testid="compact-type-toggle"
+                role="group"
+                aria-label="Note type"
+                className="grid grid-cols-2 h-9 p-0.5 rounded-lg bg-muted border border-border"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectComposerKind('sermon')}
+                  aria-pressed={composerKind === 'sermon'}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    composerKind === 'sermon'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-primary" /> Sermon note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectComposerKind('reflection')}
+                  aria-pressed={composerKind === 'reflection'}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    composerKind === 'reflection'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <CalendarCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />{' '}
+                  Reflection
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectComposerKind('sermon')}
+                  aria-pressed={composerKind === 'sermon'}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                    composerKind === 'sermon'
+                      ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
+                      : 'bg-card border-border hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
+                      Sermon note
+                    </p>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      Preacher, series &amp; passage
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectComposerKind('reflection')}
+                  aria-pressed={composerKind === 'reflection'}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                    composerKind === 'reflection'
+                      ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
+                      : 'bg-card border-border hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="w-7 h-7 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <CalendarCheck className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
+                      Reflection
+                    </p>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      Day {activeReflectionPrefill.planDay} ·{' '}
+                      {activeReflectionPrefill.verses.join(', ') || 'Today’s reading'}
+                    </p>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Metadata Card */}
+        <div
+          className={
+            forPhoneSheet
+              ? 'space-y-3'
+              : 'space-y-2.5 bg-card p-3 sm:p-4 rounded-xl border border-border shadow-sm'
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            {!isNewReflection && (
+              <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                <div className="p-2 sm:p-1.5 bg-muted rounded-l-lg">
+                  <User className="w-3.5 h-3.5 text-muted-foreground" />
+                </div>
+                <input
+                  type="text"
+                  list="preachers-list"
+                  placeholder="Preacher"
+                  value={preacher}
+                  onChange={(e) => {
+                    markUserEdited();
+                    setPreacher(e.target.value);
+                  }}
+                  className={`bg-transparent border-none outline-none focus:ring-0 py-1.5 sm:py-1 px-1 ${inputSizeClass} w-full min-w-0`}
+                />
+                <datalist id="preachers-list">
+                  {knownPreachers.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+              <div className="p-2 sm:p-1.5 bg-muted rounded-l-lg">
+                <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+              </div>
+              <input
+                type="date"
+                value={sermonDate}
+                onChange={(e) => {
+                  markUserEdited();
+                  setSermonDate(e.target.value);
+                }}
+                className={`bg-transparent border-none outline-none focus:ring-0 py-1.5 sm:py-1 px-1 ${inputSizeClass} w-full min-w-0`}
+              />
+            </div>
+
+            {!isNewReflection ? (
+              <>
+                <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                  <div className="p-2 sm:p-1.5 bg-muted rounded-l-lg">
+                    <FolderOpen className="w-3.5 h-3.5 text-muted-foreground" />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Series"
+                    value={seriesTitle}
+                    onChange={(e) => {
+                      markUserEdited();
+                      setSeriesTitle(e.target.value);
+                    }}
+                    className={`bg-transparent border-none outline-none focus:ring-0 py-1.5 sm:py-1 px-1 ${inputSizeClass} w-full min-w-0`}
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
+                  <div className="p-2 sm:p-1.5 bg-muted rounded-l-lg">
+                    <BookIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                  </div>
+                  <input
+                    ref={versesInputRef}
+                    type="text"
+                    list="bible-books-list"
+                    placeholder="Verses (e.g. John 3:16)"
+                    value={versesText}
+                    onChange={(e) => {
+                      markUserEdited();
+                      skipDebouncedAutoFetchKeyRef.current = '';
+                      setVersesText(e.target.value);
+                    }}
+                    className={`bg-transparent border-none outline-none focus:ring-0 py-1.5 sm:py-1 px-1 ${inputSizeClass} w-full min-w-0`}
+                  />
+                  <datalist id="bible-books-list">
+                    {BIBLE_BOOKS.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                  <button
+                    type="button"
+                    className="p-1.5 hover:bg-muted-foreground/10 rounded transition-colors shrink-0"
+                    title="Fetch Scripture"
+                    onClick={handleManualFetch}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-muted-foreground hover:text-primary" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              versesText && (
+                <div
+                  data-testid="reflection-readings-summary"
+                  className="inline-flex items-center gap-2 bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                >
+                  <BookIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{versesText}</span>
+                </div>
+              )
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/70">
+            <div className="flex items-center gap-1.5 flex-wrap min-h-[1.75rem] flex-1 min-w-[160px]">
+              <Hash className="w-3.5 h-3.5 text-muted-foreground" />
+              {tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[11px] flex items-center gap-1 group"
+                >
+                  #{tag}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markUserEdited();
+                      setTags(tags.filter((t) => t !== tag));
+                    }}
+                    className="opacity-60 hover:opacity-100"
+                  >
+                    &times;
+                  </button>
+                </span>
+              ))}
+              <input
+                type="text"
+                list="tags-list"
+                placeholder="Add tag..."
+                className={`bg-transparent ${
+                  forPhoneSheet ? 'text-base' : 'text-xs'
+                } border-none outline-none min-w-[80px] flex-1`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const val = e.currentTarget.value.trim().replace(/^#/, '');
+                    if (val && !tags.includes(val)) {
+                      markUserEdited();
+                      setTags([...tags, val]);
+                      e.currentTarget.value = '';
+                    }
+                  }
+                }}
+              />
+              <datalist id="tags-list">
+                {knownTags
+                  .filter((t) => !tags.includes(t))
+                  .map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+              </datalist>
+            </div>
+
+            <label
+              title={
+                isPublic
+                  ? 'Shared with group — visible in Community'
+                  : 'Private — only visible to you'
+              }
+              className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer font-medium shrink-0 py-1"
+            >
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => {
+                  markUserEdited();
+                  setIsPublic(e.target.checked);
+                }}
+                className="rounded border-border text-primary focus:ring-primary w-4 h-4 sm:w-3.5 sm:h-3.5"
+              />
+              {isPublic ? (
+                <Globe className="w-3.5 h-3.5 text-primary" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+              )}
+              <span>Share with group</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Shared scripture body renderer (used in Phone Scripture Sheet AND Desktop inline panel)
+  const renderScriptureBody = () => {
+    if (scriptureStatus === 'loading') {
+      return (
+        <div
+          data-testid="scripture-loading"
+          className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
+        >
+          <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+          <span>Loading {preferredVersion} scripture…</span>
+        </div>
+      );
+    }
+
+    if (scriptureStatus === 'error' && !fetchedVerses) {
+      return (
+        <div
+          role="alert"
+          data-testid="scripture-error-state"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 text-sm text-muted-foreground"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-destructive shrink-0" />
+            <span>{scriptureError || 'Failed to load scripture right now.'}</span>
+          </div>
+          <button
+            type="button"
+            data-testid="scripture-retry-btn"
+            onClick={handleManualFetch}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors shrink-0 min-h-[40px] sm:min-h-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
+          </button>
+        </div>
+      );
+    }
+
+    if (fetchedVerses) {
+      return (
+        <div>
+          <ScriptureFallbackBanner
+            fallback={fetchedScripture?.fallback}
+            fallbackReason={fetchedScripture?.fallbackReason}
+          />
+          <div
+            data-testid="scripture-passage-text"
+            className="prose dark:prose-invert prose-sm sm:prose-base max-w-none text-foreground/90 leading-relaxed"
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }}
+          />
+          {fetchedScripture && <ScriptureCopyrightFooter scripture={fetchedScripture} compact />}
+        </div>
+      );
+    }
+
+    return (
+      <div className="py-4 text-sm text-muted-foreground flex items-center justify-between gap-3">
+        <span>Passage not loaded yet.</span>
+        <button
+          type="button"
+          data-testid="scripture-retry-btn"
+          onClick={handleManualFetch}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 min-h-[40px] sm:min-h-0"
+        >
+          <RefreshCw className="w-3.5 h-3.5" /> Load {preferredVersion}
+        </button>
+      </div>
+    );
+  };
+
+  const focusHeaderLabel = title.trim() || compactPassageRef || modeLabel;
 
   return (
     <div
-      className="flex flex-col flex-1 min-h-0 bg-background overflow-y-auto"
+      data-testid="editor-root"
+      data-phone-focus-mode={String(isPhoneFocusMode)}
+      style={focusContainerStyle}
+      className={
+        isPhoneFocusMode
+          ? 'fixed inset-x-0 z-40 flex flex-col bg-background overflow-hidden'
+          : 'flex flex-col flex-1 min-h-0 bg-background overflow-y-auto'
+      }
       onScroll={handleScroll}
       ref={scrollRef}
     >
-      {/* Sticky Top Action Bar: ALWAYS visible — [←] [Sermon note ▾ / Hide details ▴] [Autosave] [Save] [⋮] */}
+      {/* Sticky Top Action Bar: 40px in phone focus mode, 48px otherwise */}
       <div
         data-testid="editor-sticky-bar"
-        className="sticky top-0 z-30 shrink-0 w-full border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm"
+        className={`shrink-0 w-full border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm ${
+          isPhoneFocusMode
+            ? `z-30 ${viewportMetrics.offsetTop === 0 ? 'pt-[env(safe-area-inset-top)]' : ''}`
+            : 'sticky top-0 z-30'
+        }`}
       >
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-12 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div
+          className={`max-w-3xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2 ${
+            isPhoneFocusMode ? 'h-10 px-1.5' : 'h-12 px-3 sm:px-4'
+          }`}
+        >
+          <div className="flex items-center gap-1 min-w-0 flex-1">
             <button
               type="button"
+              onMouseDown={preventFocusLoss}
               onClick={handleBack}
               aria-label="Back"
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors shrink-0"
+              className={
+                isPhoneFocusMode
+                  ? 'inline-flex items-center justify-center min-w-[40px] h-10 rounded-lg text-foreground hover:bg-muted transition-colors shrink-0'
+                  : 'inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors shrink-0'
+              }
             >
               <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Back</span>
+              {!isPhoneFocusMode && <span className="hidden sm:inline">Back</span>}
             </button>
 
             <button
               type="button"
               data-testid="details-toggle-btn"
-              onClick={() => setIsHeaderCollapsed((c) => !c)}
-              aria-expanded={!isHeaderCollapsed}
-              aria-label={isHeaderCollapsed ? `${modeLabel} — Show details` : 'Hide details'}
-              title={isHeaderCollapsed ? 'Show details' : 'Hide details'}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted/70 hover:bg-muted text-xs font-semibold text-foreground transition-colors min-w-0 truncate"
+              onMouseDown={preventFocusLoss}
+              onClick={() => {
+                if (isPhoneViewport) {
+                  setIsDetailsSheetOpen((open) => !open);
+                } else {
+                  setIsHeaderCollapsed((c) => !c);
+                }
+              }}
+              aria-expanded={isPhoneViewport ? isDetailsSheetOpen : !isHeaderCollapsed}
+              aria-label={
+                isPhoneViewport
+                  ? isDetailsSheetOpen
+                    ? 'Hide details'
+                    : `${modeLabel} — Show details`
+                  : isHeaderCollapsed
+                    ? `${modeLabel} — Show details`
+                    : 'Hide details'
+              }
+              title={
+                isPhoneViewport
+                  ? 'Note details'
+                  : isHeaderCollapsed
+                    ? 'Show details'
+                    : 'Hide details'
+              }
+              className={
+                isPhoneFocusMode
+                  ? 'inline-flex items-center gap-1 h-10 px-2 rounded-lg hover:bg-muted text-xs font-semibold text-foreground transition-colors min-w-0 flex-1 text-left'
+                  : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-muted/70 hover:bg-muted text-xs font-semibold text-foreground transition-colors min-w-0 truncate'
+              }
             >
-              {isHeaderCollapsed ? (
+              {isPhoneFocusMode ? (
+                <>
+                  <span data-testid="focus-bar-title" className="truncate">
+                    {focusHeaderLabel}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                </>
+              ) : isPhoneViewport ? (
+                <>
+                  <span className="truncate">{modeLabel}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                </>
+              ) : isHeaderCollapsed ? (
                 <>
                   <span className="truncate">{modeLabel}</span>
                   <span className="hidden sm:inline text-muted-foreground font-normal">
@@ -844,20 +1669,31 @@ export function EditorView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <span
               data-testid="last-saved-indicator"
               className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
             >
               {isSaving || isAutoSaving ? (
-                <span>Saving…</span>
+                isPhoneFocusMode ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" aria-label="Saving" />
+                ) : (
+                  <span>Saving…</span>
+                )
               ) : lastSavedAt ? (
-                <>
-                  <Check className="w-3 h-3 text-emerald-600 shrink-0" />
-                  <span className="sm:hidden">Saved</span>
-                  <span className="hidden sm:inline">Saved {formatSavedTime(lastSavedAt)}</span>
-                </>
-              ) : (
+                isPhoneFocusMode ? (
+                  <Check
+                    className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                    aria-label="Saved"
+                  />
+                ) : (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span className="sm:hidden">Saved</span>
+                    <span className="hidden sm:inline">Saved {formatSavedTime(lastSavedAt)}</span>
+                  </>
+                )
+              ) : isPhoneFocusMode ? null : (
                 <span className="hidden xs:inline sm:inline">Draft</span>
               )}
             </span>
@@ -865,10 +1701,15 @@ export function EditorView({
             <button
               type="button"
               data-testid="sticky-save-btn"
+              onMouseDown={preventFocusLoss}
               onClick={handleSave}
               disabled={isSaving}
               aria-label="Save notes"
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 bg-primary text-primary-foreground rounded-lg shadow-sm text-xs sm:text-sm font-semibold hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-60"
+              className={
+                isPhoneFocusMode
+                  ? 'inline-flex items-center justify-center gap-1 px-2.5 h-8 bg-primary text-primary-foreground rounded-lg shadow-sm text-xs font-semibold hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-60'
+                  : 'inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 bg-primary text-primary-foreground rounded-lg shadow-sm text-xs sm:text-sm font-semibold hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-60'
+              }
             >
               <Save className="w-3.5 h-3.5" />
               <span>{isSaving ? 'Saving...' : 'Save'}</span>
@@ -881,8 +1722,13 @@ export function EditorView({
                   type="button"
                   aria-label="Note options"
                   aria-expanded={isMenuOpen}
+                  onMouseDown={preventFocusLoss}
                   onClick={() => setIsMenuOpen((v) => !v)}
-                  className="p-1.5 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  className={
+                    isPhoneFocusMode
+                      ? 'inline-flex items-center justify-center min-w-[36px] h-10 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors'
+                      : 'p-1.5 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors'
+                  }
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -890,7 +1736,7 @@ export function EditorView({
                 {isMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 mt-1.5 w-44 bg-card border border-border rounded-xl shadow-lg py-1 z-40"
+                    className="absolute right-0 mt-1.5 w-44 bg-card border border-border rounded-xl shadow-lg py-1 z-50"
                   >
                     <button
                       type="button"
@@ -908,369 +1754,354 @@ export function EditorView({
         </div>
       </div>
 
-      {/* Collapsible Details Panel (includes Type Toggle + Metadata so collapsing leaves ONLY the single slim sticky bar) */}
-      <div
-        data-testid="editor-metadata-panel"
-        data-collapsed={String(isHeaderCollapsed)}
-        onFocus={() => setIsHeaderFocused(true)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-            setIsHeaderFocused(false);
-          }
-        }}
-        className={`transition-all duration-200 ease-in-out shrink-0 overflow-hidden ${
-          isHeaderCollapsed
-            ? 'max-h-0 opacity-0 pointer-events-none'
-            : 'max-h-[520px] opacity-100'
-        }`}
-      >
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-1 space-y-2.5">
-          {/* Sermon / Reflection Type Switcher: big cards on fresh creation -> slim ~36px segmented row once typing starts or after first save */}
-          {showTypeSwitcher && activeReflectionPrefill && (
-            <div data-testid="new-note-type-chooser">
-              {useCompactTypeRow ? (
-                <div
-                  data-testid="compact-type-toggle"
-                  role="group"
-                  aria-label="Note type"
-                  className="grid grid-cols-2 h-9 p-0.5 rounded-lg bg-muted border border-border"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSelectComposerKind('sermon')}
-                    aria-pressed={composerKind === 'sermon'}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
-                      composerKind === 'sermon'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-primary" /> Sermon note
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectComposerKind('reflection')}
-                    aria-pressed={composerKind === 'reflection'}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
-                      composerKind === 'reflection'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <CalendarCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" /> Reflection
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectComposerKind('sermon')}
-                    aria-pressed={composerKind === 'sermon'}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
-                      composerKind === 'sermon'
-                        ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
-                        : 'bg-card border-border hover:bg-muted/50'
-                    }`}
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                      <BookOpen className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
-                        Sermon note
-                      </p>
-                      <p className="text-[10px] text-muted-foreground truncate">
-                        Preacher, series &amp; passage
-                      </p>
-                    </div>
-                  </button>
+      {/* Desktop-only Inline Collapsible Details Panel (phones use the Details Bottom Sheet instead) */}
+      {!isPhoneViewport && (
+        <div
+          data-testid="editor-metadata-panel"
+          data-collapsed={String(isHeaderCollapsed)}
+          onFocus={() => setIsHeaderFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setIsHeaderFocused(false);
+            }
+          }}
+          className={`transition-all duration-200 ease-in-out shrink-0 overflow-hidden ${
+            isHeaderCollapsed
+              ? 'max-h-0 opacity-0 pointer-events-none'
+              : 'max-h-[520px] opacity-100'
+          }`}
+        >
+          <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-1">
+            {renderMetadataFields(false)}
+          </div>
+        </div>
+      )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleSelectComposerKind('reflection')}
-                    aria-pressed={composerKind === 'reflection'}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
-                      composerKind === 'reflection'
-                        ? 'bg-primary/10 border-primary ring-1 ring-primary shadow-sm'
-                        : 'bg-card border-border hover:bg-muted/50'
-                    }`}
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                      <CalendarCheck className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-foreground leading-tight">
-                        Reflection
-                      </p>
-                      <p className="text-[10px] text-muted-foreground truncate">
-                        Day {activeReflectionPrefill.planDay} ·{' '}
-                        {activeReflectionPrefill.verses.join(', ') || 'Today’s reading'}
-                      </p>
-                    </div>
-                  </button>
-                </div>
-              )}
+      {/* Main Writing Canvas Container */}
+      <div
+        className={
+          isPhoneFocusMode
+            ? 'w-full max-w-3xl mx-auto flex-1 min-h-0 flex flex-col relative z-10'
+            : 'max-w-3xl w-full mx-auto flex-1 flex flex-col relative z-10 pt-2.5 pb-16 sm:pb-24 px-3 sm:px-4'
+        }
+      >
+        {/* Phone pre-typing quick type switcher (disappears once typing starts, saved, or in focus mode) */}
+        {isPhoneViewport &&
+          !isPhoneFocusMode &&
+          showTypeSwitcher &&
+          activeReflectionPrefill &&
+          !useCompactTypeRow && (
+            <div
+              data-testid="phone-pretype-switcher"
+              role="group"
+              aria-label="Note type"
+              className="grid grid-cols-2 h-9 p-0.5 mb-2 rounded-lg bg-muted border border-border shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectComposerKind('sermon')}
+                aria-pressed={composerKind === 'sermon'}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  composerKind === 'sermon'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 text-primary" /> Sermon note
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectComposerKind('reflection')}
+                aria-pressed={composerKind === 'reflection'}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  composerKind === 'reflection'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <CalendarCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />{' '}
+                Reflection
+              </button>
             </div>
           )}
 
-          {/* Metadata Card */}
-          <div className="space-y-2.5 bg-card p-3 sm:p-4 rounded-xl border border-border shadow-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-              {/* Hide Preacher / Series / Passage inputs when writing a new Reading Plan Reflection */}
-              {!isNewReflection && (
-                <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
-                  <div className="p-1.5 bg-muted rounded-l-lg">
-                    <User className="w-3.5 h-3.5 text-muted-foreground" />
-                  </div>
-                  <input
-                    type="text"
-                    list="preachers-list"
-                    placeholder="Preacher"
-                    value={preacher}
-                    onChange={(e) => {
-                      markUserEdited();
-                      setPreacher(e.target.value);
-                    }}
-                    className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
-                  />
-                  <datalist id="preachers-list">
-                    {knownPreachers.map((p) => (
-                      <option key={p} value={p} />
-                    ))}
-                  </datalist>
-                </div>
-              )}
+        {/* Title input — collapsed into sticky bar during phone focus mode */}
+        {!isPhoneFocusMode && (
+          <input
+            type="text"
+            placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
+            value={title}
+            onChange={(e) => {
+              markUserEdited();
+              setTitle(e.target.value);
+            }}
+            className="w-full text-xl sm:text-2xl font-bold bg-transparent border-b border-border/70 pb-1.5 sm:pb-2 mb-2 sm:mb-2.5 outline-none placeholder:text-muted-foreground focus:border-primary transition-colors shrink-0"
+          />
+        )}
 
-              <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
-                <div className="p-1.5 bg-muted rounded-l-lg">
-                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-                </div>
-                <input
-                  type="date"
-                  value={sermonDate}
-                  onChange={(e) => {
-                    markUserEdited();
-                    setSermonDate(e.target.value);
-                  }}
-                  className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
-                />
-              </div>
-
-              {!isNewReflection ? (
-                <>
-                  <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
-                    <div className="p-1.5 bg-muted rounded-l-lg">
-                      <FolderOpen className="w-3.5 h-3.5 text-muted-foreground" />
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="Series"
-                      value={seriesTitle}
-                      onChange={(e) => {
-                        markUserEdited();
-                        setSeriesTitle(e.target.value);
-                      }}
-                      className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg pr-2 border border-border">
-                    <div className="p-1.5 bg-muted rounded-l-lg">
-                      <BookIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                    </div>
-                    <input
-                      type="text"
-                      list="bible-books-list"
-                      placeholder="Verses (e.g. John 3:16)"
-                      value={versesText}
-                      onChange={(e) => {
-                        markUserEdited();
-                        setVersesText(e.target.value);
-                      }}
-                      className="bg-transparent border-none outline-none focus:ring-0 py-1 px-1 text-sm w-full min-w-0"
-                    />
-                    <datalist id="bible-books-list">
-                      {BIBLE_BOOKS.map((b) => (
-                        <option key={b} value={b} />
-                      ))}
-                    </datalist>
-                    <button
-                      type="button"
-                      className="p-1 hover:bg-muted-foreground/10 rounded transition-colors shrink-0"
-                      title="Fetch Scripture"
-                      onClick={handleManualFetch}
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-muted-foreground hover:text-primary" />
-                    </button>
-                  </div>
-                </>
-              ) : (
-                versesText && (
-                  <div
-                    data-testid="reflection-readings-summary"
-                    className="inline-flex items-center gap-2 bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25 rounded-lg px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <BookIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{versesText}</span>
-                  </div>
-                )
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/70">
-              <div className="flex items-center gap-1.5 flex-wrap min-h-[1.5rem] flex-1 min-w-[160px]">
-                <Hash className="w-3.5 h-3.5 text-muted-foreground" />
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-[11px] flex items-center gap-1 group"
-                  >
-                    #{tag}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markUserEdited();
-                        setTags(tags.filter((t) => t !== tag));
-                      }}
-                      className="opacity-60 hover:opacity-100"
-                    >
-                      &times;
-                    </button>
-                  </span>
-                ))}
-                <input
-                  type="text"
-                  list="tags-list"
-                  placeholder="Add tag..."
-                  className="bg-transparent text-xs border-none outline-none min-w-[80px] flex-1"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const val = e.currentTarget.value.trim().replace(/^#/, '');
-                      if (val && !tags.includes(val)) {
-                        markUserEdited();
-                        setTags([...tags, val]);
-                        e.currentTarget.value = '';
-                      }
-                    }
-                  }}
-                />
-                <datalist id="tags-list">
-                  {knownTags
-                    .filter((t) => !tags.includes(t))
-                    .map((t) => (
-                      <option key={t} value={t} />
-                    ))}
-                </datalist>
-              </div>
-
-              <label
-                title={
-                  isPublic
-                    ? 'Shared with group — visible in Community'
-                    : 'Private — only visible to you'
-                }
-                className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer font-medium shrink-0"
+        {/* Phone non-focus compact Passage Affordance (in focus mode, Passage moves into the 40px keyboard toolbar) */}
+        {isPhoneViewport && !isPhoneFocusMode && (
+          <div className="mb-2 shrink-0">
+            {hasPassage ? (
+              <div
+                data-testid="passage-affordance"
+                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-card border border-border shadow-sm min-h-[40px]"
               >
-                <input
-                  type="checkbox"
-                  checked={isPublic}
-                  onChange={(e) => {
-                    markUserEdited();
-                    setIsPublic(e.target.checked);
-                  }}
-                  className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5"
-                />
-                {isPublic ? (
-                  <Globe className="w-3.5 h-3.5 text-primary" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-muted-foreground" />
-                )}
-                <span>Share with group</span>
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Title + Writing Canvas — always visible on first screen (>=50% SE viewport) */}
-      <div className="max-w-3xl w-full mx-auto flex-1 min-h-[55vh] relative z-10 pt-2.5 pb-24 px-3 sm:px-4">
-        <input
-          type="text"
-          placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
-          value={title}
-          onChange={(e) => {
-            markUserEdited();
-            setTitle(e.target.value);
-          }}
-          className="w-full text-xl sm:text-2xl font-bold bg-transparent border-b border-border/70 pb-2 mb-2.5 outline-none placeholder:text-muted-foreground focus:border-primary transition-colors"
-        />
-
-        {fetchedVerses && (
-          <div className="mb-3 bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2">
-            <div className="flex items-center justify-between bg-muted/40 border-b border-transparent">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookIcon className="w-4 h-4 text-primary shrink-0" />
+                  <span className="text-xs font-semibold text-foreground truncate">
+                    {compactPassageRef}
+                  </span>
+                  <span className="text-[11px] font-medium text-muted-foreground shrink-0">
+                    · {displayedVersion}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="passage-view-btn"
+                  onClick={openScriptureSheet}
+                  className="inline-flex items-center justify-center px-3 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors shrink-0 min-h-[32px]"
+                >
+                  View
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                data-testid="scripture-ref-toggle"
-                aria-expanded={!isVersesCollapsed}
-                onClick={handleToggleScripture}
-                className="flex-1 flex items-center justify-between p-2.5 sm:p-3 hover:bg-muted text-xs sm:text-sm font-semibold transition-colors text-left"
+                data-testid="add-passage-btn"
+                onClick={() => openDetails({ focusVerses: true })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-border bg-card/60 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors min-h-[40px]"
               >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <BookIcon className="w-4 h-4 text-primary" />
-                  <span>
-                    Scripture Reference (
-                    {getBibleVersionShortLabel(fetchedScripture?.version || currentBibleId)}
-                    )
-                  </span>
-                  {isStoredScripture && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                      saved
-                    </span>
-                  )}
-                </div>
-                {isVersesCollapsed ? (
-                  <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-                ) : (
-                  <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
-                )}
+                <BookIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>+ Passage</span>
               </button>
-              {isStoredScripture &&
-                getBibleVersionShortLabel(currentBibleId) !== preferredVersion &&
-                versesText.trim() && (
-                  <button
-                    type="button"
-                    onClick={handleManualFetch}
-                    className="mr-2.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-semibold transition-colors shrink-0"
-                  >
-                    Load {preferredVersion}
-                  </button>
-                )}
-            </div>
-            {!isVersesCollapsed && (
-              <div className="p-4 bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto">
-                <ScriptureFallbackBanner
-                  fallback={fetchedScripture?.fallback}
-                  fallbackReason={fetchedScripture?.fallbackReason}
-                />
-                <div
-                  className="prose dark:prose-invert prose-sm max-w-none text-muted-foreground"
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }}
-                />
-                {fetchedScripture && (
-                  <ScriptureCopyrightFooter scripture={fetchedScripture} compact />
-                )}
-              </div>
             )}
           </div>
         )}
 
+        {/* Desktop inline collapsible Scripture Reference panel (always shown when versesText is non-empty, independent of fetchedVerses) */}
+        {!isPhoneViewport && (
+          <div className="mb-3 shrink-0">
+            {hasPassage || fetchedVerses ? (
+              <div
+                data-testid="passage-affordance"
+                className="bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2"
+              >
+                <div className="flex items-center justify-between bg-muted/40 border-b border-transparent">
+                  <button
+                    type="button"
+                    data-testid="scripture-ref-toggle"
+                    aria-expanded={!isVersesCollapsed}
+                    onClick={handleToggleDesktopScripture}
+                    className="flex-1 flex items-center justify-between p-2.5 sm:p-3 hover:bg-muted text-xs sm:text-sm font-semibold transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <BookIcon className="w-4 h-4 text-primary shrink-0" />
+                      <span>Scripture Reference ({displayedVersion})</span>
+                      {compactPassageRef && (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          · {compactPassageRef}
+                        </span>
+                      )}
+                      {isStoredScripture && (
+                        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                          saved
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isVersesCollapsed && (
+                        <span className="text-xs font-semibold text-primary">View</span>
+                      )}
+                      {isVersesCollapsed ? (
+                        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+                      ) : (
+                        <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
+                      )}
+                    </div>
+                  </button>
+                  {isStoredScripture &&
+                    getBibleVersionShortLabel(currentBibleId) !== preferredVersion &&
+                    hasPassage && (
+                      <button
+                        type="button"
+                        onClick={handleManualFetch}
+                        className="mr-2.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-semibold transition-colors shrink-0"
+                      >
+                        Load {preferredVersion}
+                      </button>
+                    )}
+                </div>
+                {!isVersesCollapsed && (
+                  <div className="p-4 bg-background/50 border-t border-border max-h-[40vh] overflow-y-auto">
+                    {renderScriptureBody()}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="add-passage-btn"
+                onClick={() => openDetails({ focusVerses: true })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-border bg-card/60 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <BookIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>+ Passage</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* TipTap Rich Text Editor — stable keyed slot so focus/caret/scroll survive all mode transitions */}
         <TipTapEditor
+          key="main-body-editor"
+          ref={editorHandleRef}
           content={content}
           onChange={handleContentChange}
           onFocusChange={handleEditorFocusChange}
+          phoneFocusMode={isPhoneFocusMode}
+          isPhoneViewport={isPhoneViewport}
+          passageAction={
+            isPhoneFocusMode
+              ? {
+                  label: hasPassage ? 'Passage' : '+ Passage',
+                  hasPassage,
+                  onClick: hasPassage
+                    ? openScriptureSheet
+                    : () => openDetails({ focusVerses: true }),
+                }
+              : undefined
+          }
+          onDone={isPhoneFocusMode ? handleKeyboardDone : undefined}
         />
       </div>
+
+      {/* Phone Scripture Peek Bottom Sheet (~70% of current visual viewport) */}
+      {isScriptureSheetOpen && (
+        <div
+          className="fixed inset-x-0 z-[60] flex flex-col justify-end"
+          style={{
+            top: `${viewportMetrics.offsetTop}px`,
+            height: `${viewportMetrics.height}px`,
+          }}
+        >
+          <div
+            data-testid="scripture-sheet-backdrop"
+            onClick={closeScriptureSheet}
+            className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Scripture passage"
+            data-testid="scripture-sheet"
+            style={{ height: `${scriptureSheetHeightPx}px` }}
+            className="relative z-10 flex flex-col w-full bg-card border-t border-border rounded-t-2xl shadow-2xl overflow-hidden"
+          >
+            {/* Sheet Header */}
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-muted/30">
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className="w-4 h-4 text-primary shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground truncate">
+                    {compactPassageRef || 'Scripture Reference'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground font-medium">
+                    {displayedVersion}
+                    {isStoredScripture ? ' · saved' : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isStoredScripture &&
+                  getBibleVersionShortLabel(currentBibleId) !== preferredVersion &&
+                  hasPassage && (
+                    <button
+                      type="button"
+                      onClick={handleManualFetch}
+                      className="px-2.5 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20"
+                    >
+                      Load {preferredVersion}
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  data-testid="scripture-sheet-close"
+                  onClick={closeScriptureSheet}
+                  aria-label="Close scripture"
+                  className="inline-flex items-center justify-center min-w-[40px] h-10 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Internally Scrollable Scripture Content */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
+              {renderScriptureBody()}
+            </div>
+
+            {/* Clear Back to Writing Action */}
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-t border-border bg-background/95 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => openDetails({ focusVerses: true })}
+                className="h-10 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                Change passage
+              </button>
+              <button
+                type="button"
+                data-testid="scripture-sheet-back-btn"
+                onClick={closeScriptureSheet}
+                className="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 active:scale-95 transition-all"
+              >
+                Back to writing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Phone Details Bottom Sheet (never stacked inline above writing area) */}
+      {isPhoneViewport && isDetailsSheetOpen && (
+        <div
+          className="fixed inset-x-0 z-[60] flex flex-col justify-end"
+          style={{
+            top: `${viewportMetrics.offsetTop}px`,
+            height: `${viewportMetrics.height}px`,
+          }}
+        >
+          <div
+            data-testid="details-sheet-backdrop"
+            onClick={() => setIsDetailsSheetOpen(false)}
+            className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Note details"
+            data-testid="details-sheet"
+            style={{ maxHeight: `${detailsSheetMaxHeightPx}px` }}
+            className="relative z-10 flex flex-col w-full bg-card border-t border-border rounded-t-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-muted/30">
+              <h2 className="text-sm font-bold text-foreground">Note Details</h2>
+              <button
+                type="button"
+                data-testid="details-sheet-close"
+                onClick={() => setIsDetailsSheetOpen(false)}
+                className="inline-flex items-center justify-center h-10 px-3 rounded-lg bg-primary/10 text-primary text-xs font-bold hover:bg-primary/20 transition-colors"
+              >
+                Done
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {renderMetadataFields(true)}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

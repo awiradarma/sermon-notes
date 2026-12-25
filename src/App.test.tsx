@@ -147,11 +147,13 @@ vi.mock('./components/editor/EditorView', () => ({
   EditorView: ({
     existingNoteId,
     planPrefill,
+    onFocusModeChange,
     onSaved,
     onNoteCreated,
   }: {
     existingNoteId?: string;
     planPrefill?: { planDay: number };
+    onFocusModeChange?: (active: boolean) => void;
     onSaved?: () => void;
     onNoteCreated?: (id: string) => void;
   }) => (
@@ -160,6 +162,8 @@ vi.mock('./components/editor/EditorView', () => ({
       data-note-id={existingNoteId ?? 'new'}
       data-plan-day={planPrefill ? String(planPrefill.planDay) : ''}
     >
+      <button onClick={() => onFocusModeChange?.(true)}>Enter Focus</button>
+      <button onClick={() => onFocusModeChange?.(false)}>Exit Focus</button>
       <button onClick={() => onNoteCreated?.('created-7')}>Trigger Created</button>
       <button onClick={() => onSaved?.()}>Finish Save</button>
     </div>
@@ -374,5 +378,30 @@ describe('App', () => {
     expect(authState.removeNote).toHaveBeenCalledWith('day1-blank-1');
     expect(authState.removeNote).toHaveBeenCalledWith('day1-blank-2');
     expect(authState.removeNote).not.toHaveBeenCalledWith('day1-edited');
+  });
+
+  it('hides AppShell header and email verification banner while EditorView is in phone focus mode, and restores them on exit', async () => {
+    const user = userEvent.setup();
+    authState.user = {
+      uid: 'u1',
+      email: 'member@church.org',
+      emailVerified: false,
+      providerData: [{ providerId: 'password' }],
+    } as unknown as { uid: string; email: string };
+    renderApp();
+
+    const desktopNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    await user.click(within(desktopNav).getByRole('button', { name: 'New note' }));
+
+    expect(screen.getByTestId('app-shell-header')).toBeInTheDocument();
+    expect(screen.getByTestId('soft-email-verification-banner')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Enter Focus' }));
+    expect(screen.queryByTestId('app-shell-header')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('soft-email-verification-banner')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Exit Focus' }));
+    expect(screen.getByTestId('app-shell-header')).toBeInTheDocument();
+    expect(screen.getByTestId('soft-email-verification-banner')).toBeInTheDocument();
   });
 });

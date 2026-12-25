@@ -74,6 +74,8 @@ function AppContent() {
   const [editingNoteId, setEditingNoteId] = useState<string | undefined>(
     initialLink.editingNoteId || undefined,
   );
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
+  const [isEditorFocusMode, setIsEditorFocusMode] = useState(false);
   const [planPrefill, setPlanPrefill] = useState<PlanReflectionPrefill | undefined>();
   const [returnTabAfterSave, setReturnTabAfterSave] = useState<string>('home');
   const [returnTabAfterRead, setReturnTabAfterRead] = useState<string>('home');
@@ -125,8 +127,11 @@ function AppContent() {
       setGraphNodeId(parsed.graphNodeId);
       setViewingNoteId(parsed.viewingNoteId);
       setEditingNoteId(parsed.editingNoteId || undefined);
-      if (nextTab !== 'write') {
+      if (nextTab === 'write') {
+        setEditorSessionKey((k) => k + 1);
+      } else {
         setPlanPrefill(undefined);
+        setIsEditorFocusMode(false);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -159,6 +164,8 @@ function AppContent() {
     setPlanPrefill(undefined);
     setViewingNoteId(null);
     setEditingNoteId(noteId);
+    setEditorSessionKey((k) => k + 1);
+    setIsEditorFocusMode(false);
     setReturnTabAfterSave(returnTab);
     setActiveTab('write');
     pushUrl(`/notes/${encodeURIComponent(noteId)}/edit`);
@@ -173,6 +180,8 @@ function AppContent() {
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(prefill);
+    setEditorSessionKey((k) => k + 1);
+    setIsEditorFocusMode(false);
     setReturnTabAfterSave('plan');
     setActiveTab('write');
     pushUrl('/notes/new');
@@ -182,6 +191,8 @@ function AppContent() {
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(undefined);
+    setEditorSessionKey((k) => k + 1);
+    setIsEditorFocusMode(false);
     setReturnTabAfterSave(activeTab === 'write' ? 'home' : activeTab);
     setActiveTab('write');
     pushUrl('/notes/new');
@@ -195,6 +206,7 @@ function AppContent() {
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(undefined);
+    setIsEditorFocusMode(false);
     setActiveTab(tab);
     pushUrl(getPathForTab(tab));
   };
@@ -248,9 +260,16 @@ function AppContent() {
     return user ? component : <LoginScreen />;
   };
 
+  const hideGlobalChrome = activeTab === 'write' && isEditorFocusMode;
+
   return (
-    <AppShell activeTab={activeTab} setActiveTab={handleTabChange} advancedViews={advancedViews}>
-      <EmailVerificationBanner />
+    <AppShell
+      activeTab={activeTab}
+      setActiveTab={handleTabChange}
+      advancedViews={advancedViews}
+      hideHeader={hideGlobalChrome}
+    >
+      {!hideGlobalChrome && <EmailVerificationBanner />}
       {activeTab === 'plan' && (
         <PlanView
           initialDateIso={deepLinkDateIso}
@@ -316,17 +335,19 @@ function AppContent() {
       {activeTab === 'write' &&
         requireAuth(
           <EditorView
-            key={editingNoteId || (planPrefill ? `plan-${planPrefill.planDay}` : 'new')}
+            key={editorSessionKey}
             existingNoteId={editingNoteId}
             preferredBibleId={preferredBibleId}
             planPrefill={planPrefill}
             todayReflectionPrefill={todayReflectionPrefill}
+            onFocusModeChange={setIsEditorFocusMode}
             onNoteCreated={(id) => setEditingNoteId(id)}
             onCancel={() => {
               const targetTab = returnTabAfterSave;
               const prevId = editingNoteId;
               setEditingNoteId(undefined);
               setPlanPrefill(undefined);
+              setIsEditorFocusMode(false);
               if (prevId && targetTab === 'home') {
                 setViewingNoteId(prevId);
                 setActiveTab('home');
@@ -339,6 +360,7 @@ function AppContent() {
             onSaved={() => {
               setEditingNoteId(undefined);
               setPlanPrefill(undefined);
+              setIsEditorFocusMode(false);
               setViewingNoteId(null);
               setActiveTab(returnTabAfterSave);
               pushUrl(getPathForTab(returnTabAfterSave));

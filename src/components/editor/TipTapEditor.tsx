@@ -1,219 +1,536 @@
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold, Italic, List, ListOrdered, Heading1, Heading2, Quote, Type } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Bold,
+  Italic,
+  List,
+  ListOrdered,
+  Heading1,
+  Heading2,
+  Quote,
+  Type,
+  BookOpen,
+  MoreHorizontal,
+} from 'lucide-react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 
 const FONT_SIZES = ['prose-sm', 'prose-base', 'prose-lg', 'prose-xl'];
 
-export function TipTapEditor({
-  content,
-  onChange,
-  onFocusChange,
-}: {
+export interface EditorViewportSnapshot {
+  from: number;
+  to: number;
+  wasFocused: boolean;
+  scrollTop: number;
+}
+
+export interface TipTapEditorHandle {
+  captureState: () => EditorViewportSnapshot | null;
+  restoreState: (snapshot: EditorViewportSnapshot | null) => void;
+  focus: () => void;
+  blur: () => void;
+}
+
+export interface TipTapPassageAction {
+  label: string;
+  hasPassage: boolean;
+  onClick: () => void;
+}
+
+export interface TipTapEditorProps {
   content: string;
   onChange: (html: string) => void;
   onFocusChange?: (focused: boolean) => void;
-}) {
-  const [fontSizeIndex, setFontSizeIndex] = useState(1); // default 'prose-base'
-  const [isEditorFocused, setIsEditorFocused] = useState(false);
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
-  );
-  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  phoneFocusMode?: boolean;
+  isPhoneViewport?: boolean;
+  passageAction?: TipTapPassageAction;
+  onDone?: () => void;
+}
 
-  const editor = useEditor({
-    extensions: [StarterKit],
-    content,
-    onUpdate: ({ editor }) => {
-      onChange(editor.getHTML());
+export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
+  function TipTapEditor(
+    {
+      content,
+      onChange,
+      onFocusChange,
+      phoneFocusMode = false,
+      isPhoneViewport = false,
+      passageAction,
+      onDone,
     },
-    onFocus: () => {
-      setIsEditorFocused(true);
-      onFocusChange?.(true);
-    },
-    onBlur: () => {
-      setIsEditorFocused(false);
-      onFocusChange?.(false);
-    },
-    editorProps: {
-      attributes: {
-        class: 'focus:outline-none min-h-[50vh] pb-32 h-full',
+    ref,
+  ) {
+    const [fontSizeIndex, setFontSizeIndex] = useState(1); // default 'prose-base' (16px)
+    const [isEditorFocused, setIsEditorFocused] = useState(false);
+    const [isMoreFormatOpen, setIsMoreFormatOpen] = useState(false);
+    const [isMobile, setIsMobile] = useState<boolean>(() =>
+      typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+    );
+    const [keyboardOffset, setKeyboardOffset] = useState(0);
+    const bodyScrollRef = useRef<HTMLDivElement>(null);
+
+    const editor = useEditor({
+      extensions: [StarterKit],
+      content,
+      onUpdate: ({ editor }) => {
+        onChange(editor.getHTML());
       },
-    },
-  });
+      onFocus: () => {
+        setIsEditorFocused(true);
+        onFocusChange?.(true);
+      },
+      onBlur: () => {
+        setIsEditorFocused(false);
+        setIsMoreFormatOpen(false);
+        onFocusChange?.(false);
+      },
+      editorProps: {
+        attributes: {
+          class: 'focus:outline-none min-h-[240px] sm:min-h-[50vh] pb-8 sm:pb-32 h-full',
+        },
+      },
+    });
 
-  useEffect(() => {
-    if (editor && content !== editor.getHTML() && !editor.isFocused) {
-      editor.commands.setContent(content);
-    }
-  }, [content, editor]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        captureState: () => {
+          if (!editor) return null;
+          return {
+            from: editor.state.selection.from,
+            to: editor.state.selection.to,
+            wasFocused: editor.isFocused,
+            scrollTop: bodyScrollRef.current?.scrollTop ?? 0,
+          };
+        },
+        restoreState: (snapshot) => {
+          if (!editor || !snapshot) return;
+          const docSize = editor.state.doc.content.size;
+          const safeFrom = Math.max(0, Math.min(snapshot.from, docSize));
+          const safeTo = Math.max(0, Math.min(snapshot.to, docSize));
+          if (snapshot.wasFocused) {
+            editor.chain().focus().setTextSelection({ from: safeFrom, to: safeTo }).run();
+          } else {
+            editor.commands.setTextSelection({ from: safeFrom, to: safeTo });
+          }
+          if (bodyScrollRef.current) {
+            bodyScrollRef.current.scrollTop = snapshot.scrollTop;
+          }
+        },
+        focus: () => {
+          editor?.commands.focus();
+        },
+        blur: () => {
+          editor?.commands.blur();
+        },
+      }),
+      [editor],
+    );
 
-  // Track viewport width & mobile virtual keyboard offset so toolbar docks cleanly above keyboard while focused
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const updateViewport = () => {
-      setIsMobile(window.innerWidth < 768);
-      if (window.visualViewport) {
-        const vv = window.visualViewport;
-        const offset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
-        setKeyboardOffset(offset);
-      } else {
-        setKeyboardOffset(0);
+    useEffect(() => {
+      if (editor && content !== editor.getHTML() && !editor.isFocused) {
+        editor.commands.setContent(content);
       }
+    }, [content, editor]);
+
+    // Close overflow formatting popover automatically when not in focus mode
+    const showMoreFormatPopover = phoneFocusMode && isMoreFormatOpen;
+
+    // Track viewport width & mobile virtual keyboard offset for standalone mobile usage
+    useEffect(() => {
+      if (typeof window === 'undefined') return;
+      const updateViewport = () => {
+        setIsMobile(window.innerWidth < 768);
+        if (window.visualViewport) {
+          const vv = window.visualViewport;
+          const offset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+          setKeyboardOffset(offset);
+        } else {
+          setKeyboardOffset(0);
+        }
+      };
+
+      updateViewport();
+      window.addEventListener('resize', updateViewport);
+      window.visualViewport?.addEventListener('resize', updateViewport);
+      window.visualViewport?.addEventListener('scroll', updateViewport);
+      return () => {
+        window.removeEventListener('resize', updateViewport);
+        window.visualViewport?.removeEventListener('resize', updateViewport);
+        window.visualViewport?.removeEventListener('scroll', updateViewport);
+      };
+    }, []);
+
+    if (!editor) {
+      return null;
+    }
+
+    const cycleFontSize = () => {
+      if (isPhoneViewport || phoneFocusMode) {
+        // Never drop below prose-base (16px) on phones so iOS never auto-zooms
+        setFontSizeIndex((prev) => (prev < 1 ? 1 : prev >= 3 ? 1 : prev + 1));
+        return;
+      }
+      setFontSizeIndex((prev) => (prev + 1) % FONT_SIZES.length);
     };
 
-    updateViewport();
-    window.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('scroll', updateViewport);
-    return () => {
-      window.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('scroll', updateViewport);
+    const dockAboveKeyboard = !phoneFocusMode && isMobile && isEditorFocused;
+    const effectiveFontClass =
+      (isPhoneViewport || phoneFocusMode) && fontSizeIndex === 0
+        ? 'prose-base'
+        : FONT_SIZES[fontSizeIndex];
+
+    // Prevent toolbar button mousedown from blurring the editor on touch/mouse devices
+    const keepFocus = (e: React.MouseEvent) => {
+      e.preventDefault();
     };
-  }, []);
 
-  if (!editor) {
-    return null;
-  }
+    const handleDoneClick = () => {
+      setIsMoreFormatOpen(false);
+      editor.commands.blur();
+      onDone?.();
+    };
 
-  const cycleFontSize = () => {
-    setFontSizeIndex((prev) => (prev + 1) % FONT_SIZES.length);
-  };
-
-  const dockAboveKeyboard = isMobile && isEditorFocused;
-
-  // Prevent toolbar button mousedown from blurring the editor on touch/mouse devices
-  const keepFocus = (e: React.MouseEvent) => {
-    e.preventDefault();
-  };
-
-  return (
-    <div className="w-full relative block">
+    return (
       <div
-        data-testid="formatting-toolbar"
-        data-sticky-mode={dockAboveKeyboard ? 'keyboard' : 'inline'}
-        style={dockAboveKeyboard ? { bottom: `${keyboardOffset}px` } : undefined}
+        data-focus-mode={phoneFocusMode ? 'true' : 'false'}
         className={
-          dockAboveKeyboard
-            ? 'fixed left-0 right-0 z-50 flex items-center gap-1 px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] bg-background/95 dark:bg-card/95 backdrop-blur-sm border-t border-border shadow-[0_-2px_12px_rgba(0,0,0,0.08)] overflow-x-auto no-scrollbar'
-            : 'relative md:sticky md:top-12 md:z-20 flex flex-wrap items-center gap-1 p-1.5 sm:p-2 bg-background/95 supports-[backdrop-filter]:bg-background/80 backdrop-blur border border-border rounded-t-xl shadow-sm w-full transition-all duration-200'
+          phoneFocusMode
+            ? 'w-full flex-1 min-h-0 flex flex-col relative'
+            : 'w-full flex flex-col flex-1 relative'
         }
       >
-        <button
-          type="button"
-          title="Bold"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleBold().run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('bold')
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <Bold className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          title="Italic"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('italic')
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <Italic className="w-4 h-4" />
-        </button>
-        <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
-        <button
-          type="button"
-          title="Heading 1"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('heading', { level: 1 })
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <Heading1 className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          title="Heading 2"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('heading', { level: 2 })
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <Heading2 className="w-4 h-4" />
-        </button>
-        <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
-        <button
-          type="button"
-          title="Bullet List"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleBulletList().run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('bulletList')
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <List className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          title="Numbered List"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('orderedList')
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <ListOrdered className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          title="Quote"
-          onMouseDown={keepFocus}
-          onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          className={`p-2 rounded-md transition-colors shrink-0 ${
-            editor.isActive('blockquote')
-              ? 'bg-primary/20 text-primary'
-              : 'hover:bg-muted text-muted-foreground'
-          }`}
-        >
-          <Quote className="w-4 h-4" />
-        </button>
+        {/* Formatting Toolbar: bottom 40px flex bar in phone focus mode, top bar otherwise */}
+        {phoneFocusMode ? (
+          <div
+            data-testid="formatting-toolbar"
+            data-sticky-mode="keyboard"
+            className="order-2 shrink-0 relative h-10 z-30 flex items-center gap-0.5 px-1.5 bg-background/95 dark:bg-card/95 backdrop-blur-sm border-t border-border shadow-[0_-2px_10px_rgba(0,0,0,0.06)]"
+          >
+            {passageAction && (
+              <button
+                type="button"
+                data-testid={
+                  passageAction.hasPassage ? 'toolbar-passage-btn' : 'toolbar-add-passage-btn'
+                }
+                onMouseDown={keepFocus}
+                onClick={passageAction.onClick}
+                aria-label={
+                  passageAction.hasPassage ? `View passage: ${passageAction.label}` : 'Add passage'
+                }
+                className="h-10 px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-semibold text-primary hover:bg-primary/10 active:bg-primary/15 transition-colors shrink-0 max-w-[116px]"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="truncate">{passageAction.label}</span>
+              </button>
+            )}
 
-        <div className="flex-1" />
+            <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
 
-        <button
-          type="button"
-          title="Change Font Size"
-          onMouseDown={keepFocus}
-          onClick={cycleFontSize}
-          className="p-2 flex items-center justify-center rounded-md transition-colors hover:bg-muted text-primary shrink-0"
+            <button
+              type="button"
+              title="Bold"
+              aria-label="Bold"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
+                editor.isActive('bold')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Bold className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              title="Italic"
+              aria-label="Italic"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
+                editor.isActive('italic')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Italic className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              title="Bullet List"
+              aria-label="Bullet List"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
+                editor.isActive('bulletList')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <List className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              title="More formatting"
+              aria-label="More formatting"
+              aria-expanded={showMoreFormatPopover}
+              onMouseDown={keepFocus}
+              onClick={() => setIsMoreFormatOpen((v) => !v)}
+              className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
+                showMoreFormatPopover ||
+                editor.isActive('heading') ||
+                editor.isActive('orderedList') ||
+                editor.isActive('blockquote')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+
+            <div className="flex-1 min-w-0" />
+
+            <button
+              type="button"
+              data-testid="keyboard-done-btn"
+              onMouseDown={keepFocus}
+              onClick={handleDoneClick}
+              className="h-10 px-2.5 inline-flex items-center justify-center rounded-md text-xs font-bold text-primary hover:bg-primary/10 active:bg-primary/15 transition-colors shrink-0"
+            >
+              Done
+            </button>
+
+            {/* Compact overflow formatting strip directly above the 40px toolbar */}
+            {showMoreFormatPopover && (
+              <div
+                data-testid="more-formatting-popover"
+                className="absolute bottom-full left-2 right-2 mb-1.5 flex items-center justify-around gap-1 px-2 py-1 rounded-xl border border-border bg-card shadow-lg z-40"
+              >
+                <button
+                  type="button"
+                  title="Heading 1"
+                  aria-label="Heading 1"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 1 }).run();
+                    setIsMoreFormatOpen(false);
+                  }}
+                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
+                    editor.isActive('heading', { level: 1 })
+                      ? 'bg-primary/20 text-primary'
+                      : 'hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Heading1 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Heading 2"
+                  aria-label="Heading 2"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 2 }).run();
+                    setIsMoreFormatOpen(false);
+                  }}
+                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
+                    editor.isActive('heading', { level: 2 })
+                      ? 'bg-primary/20 text-primary'
+                      : 'hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Heading2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Numbered List"
+                  aria-label="Numbered List"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    editor.chain().focus().toggleOrderedList().run();
+                    setIsMoreFormatOpen(false);
+                  }}
+                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
+                    editor.isActive('orderedList')
+                      ? 'bg-primary/20 text-primary'
+                      : 'hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <ListOrdered className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Quote"
+                  aria-label="Quote"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    editor.chain().focus().toggleBlockquote().run();
+                    setIsMoreFormatOpen(false);
+                  }}
+                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
+                    editor.isActive('blockquote')
+                      ? 'bg-primary/20 text-primary'
+                      : 'hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Quote className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Change Font Size"
+                  aria-label="Change Font Size"
+                  onMouseDown={keepFocus}
+                  onClick={cycleFontSize}
+                  className="h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors hover:bg-muted text-primary"
+                >
+                  <Type className="w-4 h-4 font-bold" />
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            data-testid="formatting-toolbar"
+            data-sticky-mode={dockAboveKeyboard ? 'keyboard' : 'inline'}
+            style={dockAboveKeyboard ? { bottom: `${keyboardOffset}px` } : undefined}
+            className={
+              dockAboveKeyboard
+                ? 'order-1 fixed left-0 right-0 z-50 flex items-center gap-1 px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] bg-background/95 dark:bg-card/95 backdrop-blur-sm border-t border-border shadow-[0_-2px_12px_rgba(0,0,0,0.08)] overflow-x-auto no-scrollbar'
+                : 'order-1 relative md:sticky md:top-12 md:z-20 flex flex-wrap items-center gap-1 p-1.5 sm:p-2 bg-background/95 supports-[backdrop-filter]:bg-background/80 backdrop-blur border border-border rounded-t-xl shadow-sm w-full transition-all duration-200'
+            }
+          >
+            <button
+              type="button"
+              title="Bold"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('bold')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Bold className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              title="Italic"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('italic')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Italic className="w-4 h-4" />
+            </button>
+            <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
+            <button
+              type="button"
+              title="Heading 1"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('heading', { level: 1 })
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Heading1 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              title="Heading 2"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('heading', { level: 2 })
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Heading2 className="w-4 h-4" />
+            </button>
+            <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
+            <button
+              type="button"
+              title="Bullet List"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('bulletList')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              title="Numbered List"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('orderedList')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <ListOrdered className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              title="Quote"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('blockquote')
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Quote className="w-4 h-4" />
+            </button>
+
+            <div className="flex-1" />
+
+            <button
+              type="button"
+              title="Change Font Size"
+              onMouseDown={keepFocus}
+              onClick={cycleFontSize}
+              className="p-2 flex items-center justify-center rounded-md transition-colors hover:bg-muted text-primary shrink-0"
+            >
+              <Type className="w-4 h-4 font-bold" />
+            </button>
+          </div>
+        )}
+
+        {/* Writing Canvas — stable DOM position so focus/caret/scroll are never lost on mode change */}
+        <div
+          ref={bodyScrollRef}
+          data-testid="editor-writing-area"
+          className={
+            phoneFocusMode
+              ? `order-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-2.5 bg-background sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full`
+              : `order-2 px-3.5 py-3.5 md:px-8 md:py-6 bg-card shadow-sm border-x border-b border-border ${
+                  dockAboveKeyboard ? 'border-t rounded-xl' : 'rounded-b-xl'
+                } ${
+                  isPhoneViewport ? 'flex-1 min-h-[240px]' : 'min-h-[55vh]'
+                } sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full transition-all duration-200`
+          }
         >
-          <Type className="w-4 h-4 font-bold" />
-        </button>
+          <EditorContent editor={editor} />
+        </div>
       </div>
-
-      <div
-        className={`px-3.5 py-4 md:px-8 md:py-6 bg-card shadow-sm border-x border-b border-border ${
-          dockAboveKeyboard ? 'border-t rounded-xl' : 'rounded-b-xl'
-        } min-h-[55vh] prose dark:prose-invert ${FONT_SIZES[fontSizeIndex]} max-w-full transition-all duration-200`}
-      >
-        <EditorContent editor={editor} />
-      </div>
-    </div>
-  );
-}
+    );
+  },
+);

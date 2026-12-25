@@ -17,11 +17,13 @@ export function AppShell({
   activeTab = 'plan',
   setActiveTab = () => {},
   advancedViews = false,
+  hideHeader = false,
 }: {
   children: React.ReactNode;
   activeTab?: string;
   setActiveTab?: (tab: string) => void;
   advancedViews?: boolean;
+  hideHeader?: boolean;
 }) {
   const { theme, setTheme } = useTheme();
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -67,7 +69,20 @@ export function AppShell({
 
     const handleResize = () => {
       const isVisible = window.visualViewport!.height < window.innerHeight * 0.85;
-      if (isVisible) setIsKeyboardVisible(true);
+      if (isVisible) {
+        setIsKeyboardVisible(true);
+      } else {
+        const activeEl = document.activeElement;
+        const isEditableFocused = Boolean(
+          activeEl &&
+            (activeEl.tagName === 'INPUT' ||
+              activeEl.tagName === 'TEXTAREA' ||
+              (activeEl as HTMLElement).contentEditable === 'true'),
+        );
+        if (!isEditableFocused) {
+          setIsKeyboardVisible(false);
+        }
+      }
     };
 
     window.visualViewport.addEventListener('resize', handleResize);
@@ -91,8 +106,12 @@ export function AppShell({
 
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden bg-background text-foreground">
-      {/* Top Navbar */}
-      <header className="shrink-0 sticky top-0 z-40 border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm shadow-sm pt-[env(safe-area-inset-top)]">
+      {/* Top Navbar — hidden during phone keyboard-open writing focus mode */}
+      {!hideHeader && (
+        <header
+          data-testid="app-shell-header"
+          className="shrink-0 sticky top-0 z-40 border-b border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm shadow-sm pt-[env(safe-area-inset-top)]"
+        >
         <div className="flex h-14 items-center gap-3 px-4 md:px-6">
           <div className="flex items-center gap-2 mr-2 md:mr-6 text-foreground">
             <BookOpen className="w-6 h-6 text-primary shrink-0" />
@@ -206,12 +225,13 @@ export function AppShell({
             </button>
           </div>
         </div>
-      </header>
+        </header>
+      )}
 
       {/* Main Content Area: always full-width so desktop scrollbars sit flush at the window edge */}
       <main
         className={`flex-1 flex flex-col min-h-0 w-full bg-background ${
-          isKeyboardVisible ? 'pb-0' : 'pb-20'
+          isKeyboardVisible || hideHeader ? 'pb-0' : 'pb-20'
         } md:pb-0 relative`}
       >
         {children}
@@ -221,7 +241,7 @@ export function AppShell({
       <nav
         aria-label="Mobile navigation"
         className={`md:hidden fixed bottom-0 w-full border-t border-border bg-background/95 dark:bg-card/95 backdrop-blur-sm z-50 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ${
-          isKeyboardVisible
+          isKeyboardVisible || hideHeader
             ? 'translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
         }`}

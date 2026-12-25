@@ -8,6 +8,13 @@ const useNotesMock = vi.hoisted(() => vi.fn());
 const useUserProfileMock = vi.hoisted(() => vi.fn());
 const fetchUserProfileMock = vi.hoisted(() => vi.fn());
 const fetchBibleTextMock = vi.hoisted(() => vi.fn());
+const reportFumsMock = vi.hoisted(() => vi.fn());
+const mockEditorState = vi.hoisted(() => ({
+  captureState: vi.fn(),
+  restoreState: vi.fn(),
+  focus: vi.fn(),
+  blur: vi.fn(),
+}));
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: useAuthMock }));
 vi.mock('../../lib/hooks', async (importOriginal) => {
@@ -24,28 +31,87 @@ vi.mock('../../lib/bibleApi', async (importOriginal) => {
   return {
     ...actual,
     fetchBibleText: fetchBibleTextMock,
-    reportFums: vi.fn(),
+    reportFums: reportFumsMock,
   };
 });
-vi.mock('./TipTapEditor', () => ({
-  TipTapEditor: ({
-    content,
-    onChange,
-    onFocusChange,
-  }: {
-    content: string;
-    onChange: (html: string) => void;
-    onFocusChange?: (focused: boolean) => void;
-  }) => (
-    <textarea
-      aria-label="Sermon Body"
-      value={content}
-      onFocus={() => onFocusChange?.(true)}
-      onBlur={() => onFocusChange?.(false)}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ),
-}));
+vi.mock('./TipTapEditor', async () => {
+  const React = await import('react');
+  return {
+    TipTapEditor: React.forwardRef(function MockTipTapEditor(
+      {
+        content,
+        onChange,
+        onFocusChange,
+        phoneFocusMode,
+        passageAction,
+        onDone,
+      }: {
+        content: string;
+        onChange: (html: string) => void;
+        onFocusChange?: (focused: boolean) => void;
+        phoneFocusMode?: boolean;
+        passageAction?: { label: string; hasPassage: boolean; onClick: () => void };
+        onDone?: () => void;
+      },
+      ref: React.Ref<unknown>,
+    ) {
+      const focusedRef = React.useRef(false);
+      React.useImperativeHandle(ref, () => ({
+        captureState: () => {
+          const custom = mockEditorState.captureState();
+          return custom ?? { from: 12, to: 18, wasFocused: focusedRef.current, scrollTop: 95 };
+        },
+        restoreState: mockEditorState.restoreState,
+        focus: mockEditorState.focus,
+        blur: mockEditorState.blur,
+      }));
+      return (
+        <div data-focus-mode={phoneFocusMode ? 'true' : 'false'}>
+          <textarea
+            aria-label="Sermon Body"
+            value={content}
+            onFocus={() => {
+              focusedRef.current = true;
+              onFocusChange?.(true);
+            }}
+            onBlur={() => {
+              focusedRef.current = false;
+              onFocusChange?.(false);
+            }}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          {phoneFocusMode && (
+            <div data-testid="formatting-toolbar" data-sticky-mode="keyboard">
+              {passageAction && (
+                <button
+                  type="button"
+                  data-testid={
+                    passageAction.hasPassage ? 'toolbar-passage-btn' : 'toolbar-add-passage-btn'
+                  }
+                  onClick={passageAction.onClick}
+                >
+                  {passageAction.label}
+                </button>
+              )}
+              {onDone && (
+                <button
+                  type="button"
+                  data-testid="keyboard-done-btn"
+                  onClick={() => {
+                    mockEditorState.blur();
+                    onDone();
+                  }}
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }),
+  };
+});
 
 import { EditorView } from './EditorView';
 
@@ -84,7 +150,14 @@ describe('EditorView', () => {
   let generateNoteId: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    vi.useRealTimers();
     window.localStorage.clear();
+    reportFumsMock.mockReset();
+    fetchBibleTextMock.mockReset();
+    mockEditorState.captureState.mockReset().mockReturnValue(undefined);
+    mockEditorState.restoreState.mockReset();
+    mockEditorState.focus.mockReset();
+    mockEditorState.blur.mockReset();
     addNote = vi.fn().mockResolvedValue({ id: 'gen-1' });
     updateNote = vi.fn().mockResolvedValue(undefined);
     removeNote = vi.fn().mockResolvedValue(undefined);
@@ -176,52 +249,375 @@ describe('EditorView', () => {
     expect(screen.getByPlaceholderText(/Verses/i)).toBeInTheDocument();
   });
 
-  it('on phones (SE 375px): defaults metadata & Scripture Reference collapsed (remembering per-user preference), keeps sticky Save reachable, and switches type in <=2 taps', async () => {
+  it('on phones (SE 375px): uses bottom sheets for Scripture & Details instead of stacking inline, keeps Save reachable, and switches type cleanly', async () => {
     const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
     try {
       const user = userEvent.setup();
 
-      // 1. Existing note on phone opens with BOTH metadata and Scripture Reference collapsed (writing area >=50%)
+      // 1. Existing note on phone never stacks inline metadata or inline full Scripture panel
       const first = render(<EditorView existingNoteId="existing-1" />);
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
-      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByTestId('editor-metadata-panel')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('scripture-ref-toggle')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passage-affordance')).toHaveTextContent('Ephesians 2:8');
+      expect(screen.getByTestId('passage-affordance')).toHaveTextContent('ASV');
       expect(screen.queryByText('For by grace...')).not.toBeInTheDocument();
       expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
       expect(screen.getByLabelText('Sermon Body')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Grace Alone')).toBeInTheDocument();
 
-      // User expands Scripture Reference -> preference remembered per user on next open
-      await user.click(screen.getByTestId('scripture-ref-toggle'));
-      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'true');
+      // Tapping View opens the Scripture bottom sheet (internally scrollable, ~70% viewport)
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(screen.getByTestId('scripture-sheet')).toBeInTheDocument();
       expect(screen.getByText('For by grace...')).toBeInTheDocument();
+      await user.click(screen.getByTestId('scripture-sheet-back-btn'));
+      expect(screen.queryByTestId('scripture-sheet')).not.toBeInTheDocument();
       first.unmount();
 
-      const reopened = render(<EditorView existingNoteId="existing-1" />);
-      expect(screen.getByTestId('scripture-ref-toggle')).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByText('For by grace...')).toBeInTheDocument();
-      reopened.unmount();
-
-      // 2. Brand-new Sermon note on phone defaults collapsed with slim bar so writing area is >=50% initially
+      // 2. Brand-new Sermon note on phone opens Details as a sheet (never stacked inline)
       render(<EditorView todayReflectionPrefill={todayPrefill} />);
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.queryByTestId('editor-metadata-panel')).not.toBeInTheDocument();
       expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Sermon note/i);
+      expect(screen.getByTestId('add-passage-btn')).toHaveTextContent('+ Passage');
       expect(screen.getByTestId('sticky-save-btn')).toBeInTheDocument();
 
-      // Expanding Details + filling title + focusing writing body auto-collapses Details
+      // 1 tap opens Details sheet; closing it returns cleanly
       await user.click(screen.getByTestId('details-toggle-btn'));
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'false');
-      await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Sunday Hope');
-      fireEvent.focus(screen.getByLabelText('Sermon Body'));
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
+      expect(screen.getByTestId('details-sheet')).toBeInTheDocument();
+      await user.click(screen.getByTestId('details-sheet-close'));
+      expect(screen.queryByTestId('details-sheet')).not.toBeInTheDocument();
 
-      // Switch type from collapsed state in 2 taps: tap 1 expands details, tap 2 switches to Reflection (auto-collapses)
-      await user.click(screen.getByTestId('details-toggle-btn'));
+      // Pre-typing quick switcher switches to Reflection in 1 tap (or via Details sheet)
       await user.click(screen.getByRole('button', { name: /Reflection/i }));
-      expect(screen.getByTestId('editor-metadata-panel')).toHaveAttribute('data-collapsed', 'true');
       expect(screen.getByTestId('details-toggle-btn')).toHaveTextContent(/Reflection/i);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+    }
+  });
+
+  it('P0: existing ESV note with scriptureContent: null shows passage affordance even if collapsed pref stored, fetches on View without saving, and never persists ESV text', async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    window.localStorage.setItem('sanctuary_editor_scripture_collapsed_u1', 'true');
+    window.localStorage.setItem('preferredBibleId', 'ESV');
+
+    const esvNote: Note = {
+      ...existingNote,
+      docId: 'esv-christmas-eve',
+      title: 'Christmas Eve Service',
+      verses: ['Luke 2:1-20'],
+      scriptureContent: null,
+      bibleVersion: 'ESV',
+      content: '<p>Unto you is born this day</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [esvNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+    fetchBibleTextMock.mockResolvedValueOnce({
+      ref: 'Luke 2:1-20',
+      version: 'ESV',
+      html: '<p>In those days a decree went out from Caesar Augustus...</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(<EditorView existingNoteId="esv-christmas-eve" preferredBibleId="ESV" />);
+
+      // Passage affordance is ALWAYS visible despite scriptureContent: null and stored collapsed preference
+      const affordance = screen.getByTestId('passage-affordance');
+      expect(affordance).toHaveTextContent('Luke 2:1-20');
+      expect(affordance).toHaveTextContent('ESV');
+
+      // Tapping View fetches and displays verses WITHOUT saving first
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(await screen.findByText(/Caesar Augustus/)).toBeInTheDocument();
+      expect(screen.getByTestId('scripture-copyright-footer')).toBeInTheDocument();
+      expect(addNote).not.toHaveBeenCalled();
+      expect(updateNote).not.toHaveBeenCalled();
+
+      // ESV text is never written to localStorage
+      const storageDump = JSON.stringify(window.localStorage);
+      expect(storageDump).not.toContain('Caesar Augustus');
+
+      // Closing sheet restores selection/caret/scroll without saving or resetting
+      await user.click(screen.getByTestId('scripture-sheet-back-btn'));
+      expect(screen.queryByTestId('scripture-sheet')).not.toBeInTheDocument();
+      expect(mockEditorState.captureState).toHaveBeenCalledTimes(1);
+      expect(mockEditorState.restoreState).toHaveBeenCalledWith({
+        from: 12,
+        to: 18,
+        wasFocused: false,
+        scrollTop: 95,
+      });
+      expect(addNote).not.toHaveBeenCalled();
+      expect(updateNote).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue('<p>Unto you is born this day</p>')).toBeInTheDocument();
+
+      // Re-opening View uses in-memory session cache without duplicate network fetch
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(screen.getByText(/Caesar Augustus/)).toBeInTheDocument();
+      expect(fetchBibleTextMock).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByTestId('scripture-sheet-close'));
+
+      // Saving the ESV note MUST still persist scriptureContent: null
+      await user.click(screen.getByTestId('sticky-save-btn'));
+      await waitFor(() => expect(updateNote).toHaveBeenCalledTimes(1));
+      expect(updateNote.mock.calls[0][1].scriptureContent).toBeNull();
+      expect(updateNote.mock.calls[0][1].bibleVersion).toBe('ESV');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+    }
+  });
+
+  it('P0: new sermon note supports + Passage -> Verses focus -> View before save -> refetch on change -> clear back to + Passage', async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    fetchBibleTextMock
+      .mockResolvedValueOnce({
+        ref: 'Luke 2:1-7',
+        version: 'ESV',
+        html: '<p>She gave birth to her firstborn son</p>',
+        copyright: 'ESV Copyright',
+      })
+      .mockResolvedValueOnce({
+        ref: 'Luke 2:8-14',
+        version: 'ESV',
+        html: '<p>Glory to God in the highest</p>',
+        copyright: 'ESV Copyright',
+      });
+
+    try {
+      const user = userEvent.setup();
+      render(<EditorView preferredBibleId="ESV" />);
+
+      // No reference yet -> + Passage opens Details sheet focused on Verses
+      await user.click(screen.getByTestId('add-passage-btn'));
+      expect(screen.getByTestId('details-sheet')).toBeInTheDocument();
+      const versesInput = screen.getByPlaceholderText(/Verses/i);
+      await waitFor(() => expect(document.activeElement).toBe(versesInput));
+
+      // Enter reference and close Details -> affordance shows immediately; View fetches before first save
+      await user.type(versesInput, 'Luke 2:1-7');
+      await user.click(screen.getByTestId('details-sheet-close'));
+      expect(screen.getByTestId('passage-affordance')).toHaveTextContent('Luke 2:1-7');
+
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(await screen.findByText(/firstborn son/)).toBeInTheDocument();
+      expect(addNote).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId('scripture-sheet-close'));
+
+      // Change reference -> refetches updated passage
+      await user.click(screen.getByTestId('details-toggle-btn'));
+      const versesInputAgain = screen.getByPlaceholderText(/Verses/i);
+      await user.clear(versesInputAgain);
+      await user.type(versesInputAgain, 'Luke 2:8-14');
+      await user.click(screen.getByTestId('details-sheet-close'));
+
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(await screen.findByText(/Glory to God in the highest/)).toBeInTheDocument();
+      await user.click(screen.getByTestId('scripture-sheet-close'));
+
+      // Clearing reference returns to + Passage
+      await user.click(screen.getByTestId('details-toggle-btn'));
+      await user.clear(screen.getByPlaceholderText(/Verses/i));
+      await user.click(screen.getByTestId('details-sheet-close'));
+      expect(screen.getByTestId('add-passage-btn')).toHaveTextContent('+ Passage');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+    }
+  });
+
+  it('P0: fetch failure shows Retry without removing passage affordance or losing note text, and reports FUMS for non-ESV sheet display', async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    const webNote: Note = {
+      ...existingNote,
+      docId: 'web-1',
+      title: 'Peace on Earth',
+      verses: ['Luke 2:14'],
+      scriptureContent: null,
+      bibleVersion: 'WEB',
+      content: '<p>My sermon notes</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [webNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+    fetchBibleTextMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        ref: 'Luke 2:14',
+        version: 'WEB',
+        html: '<p>Glory to God in the highest, on earth peace</p>',
+        copyright: 'WEB Public Domain',
+        fumsToken: 'fums-web-token-123',
+      });
+
+    try {
+      const user = userEvent.setup();
+      render(<EditorView existingNoteId="web-1" preferredBibleId="WEB" />);
+
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(await screen.findByTestId('scripture-error-state')).toBeInTheDocument();
+      expect(screen.getByTestId('scripture-retry-btn')).toBeInTheDocument();
+      // Note body & passage affordance preserved
+      expect(screen.getByDisplayValue('<p>My sermon notes</p>')).toBeInTheDocument();
+
+      // Retry succeeds and reports FUMS when displayed from the sheet
+      await user.click(screen.getByTestId('scripture-retry-btn'));
+      expect(await screen.findByText(/on earth peace/)).toBeInTheDocument();
+      expect(reportFumsMock).toHaveBeenCalledWith('fums-web-token-123');
+
+      // Closing and reopening from session cache still reports FUMS on display
+      await user.click(screen.getByTestId('scripture-sheet-close'));
+      expect(screen.getByTestId('passage-affordance')).toHaveTextContent('Luke 2:14');
+      reportFumsMock.mockClear();
+      await user.click(screen.getByTestId('passage-view-btn'));
+      expect(reportFumsMock).toHaveBeenCalledWith('fums-web-token-123');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+    }
+  });
+
+  it('P1: enters phone keyboard-open focus mode on SE viewport, collapses chrome to slim bars sized to visualViewport, and restores cleanly on Done', async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    const origVV = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    const vvListeners: Record<string, Set<() => void>> = {
+      resize: new Set(),
+      scroll: new Set(),
+    };
+    const vv = {
+      width: 375,
+      height: 370,
+      offsetTop: 0,
+      addEventListener: vi.fn((ev: string, fn: () => void) => vvListeners[ev]?.add(fn)),
+      removeEventListener: vi.fn((ev: string, fn: () => void) => vvListeners[ev]?.delete(fn)),
+    };
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+
+    const onFocusModeChange = vi.fn();
+    const esvNote: Note = {
+      ...existingNote,
+      docId: 'esv-focus',
+      title: 'Christmas Eve Candlelight',
+      verses: ['Luke 2:1-20'],
+      scriptureContent: null,
+      bibleVersion: 'ESV',
+      content: '<p>Light shines in the darkness</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [esvNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(
+        <EditorView
+          existingNoteId="esv-focus"
+          preferredBibleId="ESV"
+          onFocusModeChange={onFocusModeChange}
+        />,
+      );
+
+      expect(screen.getByTestId('editor-root')).toHaveAttribute('data-phone-focus-mode', 'false');
+      expect(screen.getByPlaceholderText('Sermon Title *')).toBeInTheDocument();
+      expect(screen.getByTestId('passage-affordance')).toBeInTheDocument();
+
+      // Focusing body enters phone focus mode
+      fireEvent.focus(screen.getByLabelText('Sermon Body'));
+
+      const root = screen.getByTestId('editor-root');
+      expect(root).toHaveAttribute('data-phone-focus-mode', 'true');
+      expect(root.style.height).toBe('370px');
+      expect(onFocusModeChange).toHaveBeenCalledWith(true);
+
+      // Large title input collapsed into slim 40px bar; no stacked passage row above body
+      expect(screen.queryByPlaceholderText('Sermon Title *')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passage-affordance')).not.toBeInTheDocument();
+      expect(screen.getByTestId('focus-bar-title')).toHaveTextContent('Christmas Eve Candlelight');
+
+      // Slim toolbar has 1-tap Passage button and Done button
+      expect(screen.getByTestId('toolbar-passage-btn')).toHaveTextContent('Passage');
+      expect(screen.getByTestId('keyboard-done-btn')).toBeInTheDocument();
+
+      // 1-tap Passage from focus mode opens Scripture sheet and Back to writing restores focus/caret/scroll
+      fetchBibleTextMock.mockResolvedValueOnce({
+        ref: 'Luke 2:1-20',
+        version: 'ESV',
+        html: '<p>Good news of great joy</p>',
+        copyright: 'ESV Copyright',
+      });
+      await user.click(screen.getByTestId('toolbar-passage-btn'));
+      expect(await screen.findByText(/Good news of great joy/)).toBeInTheDocument();
+      await user.click(screen.getByTestId('scripture-sheet-back-btn'));
+      expect(screen.queryByTestId('scripture-sheet')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-root')).toHaveAttribute('data-phone-focus-mode', 'true');
+      expect(mockEditorState.restoreState).toHaveBeenCalledWith({
+        from: 12,
+        to: 18,
+        wasFocused: true,
+        scrollTop: 95,
+      });
+
+      // VisualViewport resize updates height dynamically
+      act(() => {
+        vv.height = 385;
+        vvListeners.resize.forEach((fn) => fn());
+      });
+      expect(root.style.height).toBe('385px');
+
+      // 1-tap Details opens bottom sheet without stacking inline
+      await user.click(screen.getByTestId('details-toggle-btn'));
+      expect(screen.getByTestId('details-sheet')).toBeInTheDocument();
+      await user.click(screen.getByTestId('details-sheet-close'));
+
+      // Re-focus and tap Done to exit focus mode cleanly preserving note content
+      fireEvent.focus(screen.getByLabelText('Sermon Body'));
+      expect(screen.getByTestId('editor-root')).toHaveAttribute('data-phone-focus-mode', 'true');
+      await user.click(screen.getByTestId('keyboard-done-btn'));
+      expect(screen.getByTestId('editor-root')).toHaveAttribute('data-phone-focus-mode', 'false');
+      expect(onFocusModeChange).toHaveBeenLastCalledWith(false);
+      expect(screen.getByDisplayValue('<p>Light shines in the darkness</p>')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+      if (origVV) {
+        Object.defineProperty(window, 'visualViewport', origVV);
+      } else {
+        // @ts-expect-error cleanup
+        delete window.visualViewport;
+      }
     }
   });
 
@@ -557,5 +953,47 @@ describe('EditorView', () => {
       title: 'Shared By Unverified User',
       isPublic: true,
     });
+  });
+
+  it('P0 (desktop): existing ESV note with scriptureContent: null keeps collapsible Scripture panel visible even when collapsed preference stored, and fetches on expand without saving', async () => {
+    window.localStorage.setItem('sanctuary_editor_scripture_collapsed_u1', 'true');
+    const esvNote: Note = {
+      ...existingNote,
+      docId: 'esv-desktop-1',
+      title: 'Desktop ESV Note',
+      verses: ['Luke 2:1-20'],
+      scriptureContent: null,
+      bibleVersion: 'ESV',
+      content: '<p>Notes body</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [esvNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+    fetchBibleTextMock.mockResolvedValueOnce({
+      ref: 'Luke 2:1-20',
+      version: 'ESV',
+      html: '<p>And in the same region there were shepherds...</p>',
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
+
+    const user = userEvent.setup();
+    render(<EditorView existingNoteId="esv-desktop-1" preferredBibleId="ESV" />);
+
+    const toggle = screen.getByTestId('scripture-ref-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Scripture Reference (ESV)');
+    expect(toggle).toHaveTextContent('Luke 2:1-20');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByText(/there were shepherds/)).toBeInTheDocument();
+    expect(addNote).not.toHaveBeenCalled();
+    expect(updateNote).not.toHaveBeenCalled();
   });
 });
