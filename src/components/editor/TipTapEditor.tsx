@@ -5,8 +5,8 @@ import {
   Italic,
   List,
   ListOrdered,
-  Heading1,
   Heading2,
+  Heading3,
   Quote,
   Type,
   BookOpen,
@@ -316,23 +316,6 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
               >
                 <button
                   type="button"
-                  title="Heading 1"
-                  aria-label="Heading 1"
-                  onMouseDown={keepFocus}
-                  onClick={() => {
-                    editor.chain().focus().toggleHeading({ level: 1 }).run();
-                    setIsMoreFormatOpen(false);
-                  }}
-                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
-                    editor.isActive('heading', { level: 1 })
-                      ? 'bg-primary/20 text-primary'
-                      : 'hover:bg-muted text-muted-foreground'
-                  }`}
-                >
-                  <Heading1 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
                   title="Heading 2"
                   aria-label="Heading 2"
                   onMouseDown={keepFocus}
@@ -347,6 +330,23 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
                   }`}
                 >
                   <Heading2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Heading 3"
+                  aria-label="Heading 3"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    editor.chain().focus().toggleHeading({ level: 3 }).run();
+                    setIsMoreFormatOpen(false);
+                  }}
+                  className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
+                    editor.isActive('heading', { level: 3 })
+                      ? 'bg-primary/20 text-primary'
+                      : 'hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Heading3 className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -435,19 +435,6 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
             <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
             <button
               type="button"
-              title="Heading 1"
-              onMouseDown={keepFocus}
-              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-              className={`p-2 rounded-md transition-colors shrink-0 ${
-                editor.isActive('heading', { level: 1 })
-                  ? 'bg-primary/20 text-primary'
-                  : 'hover:bg-muted text-muted-foreground'
-              }`}
-            >
-              <Heading1 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
               title="Heading 2"
               onMouseDown={keepFocus}
               onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
@@ -458,6 +445,19 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
               }`}
             >
               <Heading2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              title="Heading 3"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+              className={`p-2 rounded-md transition-colors shrink-0 ${
+                editor.isActive('heading', { level: 3 })
+                  ? 'bg-primary/20 text-primary'
+                  : 'hover:bg-muted text-muted-foreground'
+              }`}
+            >
+              <Heading3 className="w-4 h-4" />
             </button>
             <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
             <button

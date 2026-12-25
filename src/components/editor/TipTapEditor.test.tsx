@@ -12,8 +12,8 @@ describe('TipTapEditor', () => {
     for (const title of [
       'Bold',
       'Italic',
-      'Heading 1',
       'Heading 2',
+      'Heading 3',
       'Bullet List',
       'Numbered List',
       'Quote',
@@ -51,12 +51,12 @@ describe('TipTapEditor', () => {
     render(<TipTapEditor content="<p>Hello</p>" onChange={onChange} />)
     await screen.findByText('Hello')
 
-    await user.click(screen.getByTitle('Heading 1'))
-    expect(onChange).toHaveBeenCalled()
-    expect(onChange.mock.calls.at(-1)?.[0]).toContain('<h1>')
-
     await user.click(screen.getByTitle('Heading 2'))
+    expect(onChange).toHaveBeenCalled()
     expect(onChange.mock.calls.at(-1)?.[0]).toContain('<h2>')
+
+    await user.click(screen.getByTitle('Heading 3'))
+    expect(onChange.mock.calls.at(-1)?.[0]).toContain('<h3>')
 
     await user.click(screen.getByTitle('Bullet List'))
     expect(onChange.mock.calls.at(-1)?.[0]).toContain('<ul>')
@@ -154,9 +154,12 @@ describe('TipTapEditor', () => {
     await user.click(screen.getByTestId('toolbar-passage-btn'))
     expect(onPassageClick).toHaveBeenCalledTimes(1)
 
-    // More formatting popover reveals Heading 1, Heading 2, Numbered List, Quote, Font Size
+    // More formatting popover reveals Heading 2, Heading 3, Numbered List, Quote, Font Size
     await user.click(screen.getByRole('button', { name: 'More formatting' }))
     expect(screen.getByTestId('more-formatting-popover')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Heading 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Heading 3' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Heading 1' })).not.toBeInTheDocument()
     // Cycling font size on phone never drops below prose-base (16px)
     const fontBtn = screen.getByRole('button', { name: 'Change Font Size' })
     await user.click(fontBtn)
