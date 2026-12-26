@@ -148,13 +148,17 @@ vi.mock('./components/editor/EditorView', () => ({
     existingNoteId,
     planPrefill,
     onFocusModeChange,
+    onDirtyChange,
     onSaved,
+    onCancel,
     onNoteCreated,
   }: {
     existingNoteId?: string;
     planPrefill?: { planDay: number };
     onFocusModeChange?: (active: boolean) => void;
+    onDirtyChange?: (dirty: boolean) => void;
     onSaved?: () => void;
+    onCancel?: () => void;
     onNoteCreated?: (id: string) => void;
   }) => (
     <div
@@ -164,14 +168,21 @@ vi.mock('./components/editor/EditorView', () => ({
     >
       <button onClick={() => onFocusModeChange?.(true)}>Enter Focus</button>
       <button onClick={() => onFocusModeChange?.(false)}>Exit Focus</button>
+      <button onClick={() => onDirtyChange?.(true)}>Mark Dirty</button>
       <button onClick={() => onNoteCreated?.('created-7')}>Trigger Created</button>
       <button onClick={() => onSaved?.()}>Finish Save</button>
+      <button onClick={() => onCancel?.()}>Cancel Edit</button>
     </div>
   ),
 }));
 
 import App from './App';
 import { ThemeProvider } from './components/theme-provider';
+import {
+  initPwaUpdates,
+  resetPwaUpdatesForTests,
+  type RegisterSWCallbackOptions,
+} from './lib/pwaUpdates';
 
 const renderApp = () =>
   render(
@@ -191,6 +202,7 @@ describe('App', () => {
     authState.updateUserProfile.mockReset().mockResolvedValue(undefined);
     authState.removeNote.mockReset().mockResolvedValue(undefined);
     authState.extraNotes = [];
+    resetPwaUpdatesForTests();
     window.history.replaceState(null, '', '/');
   });
 
@@ -403,5 +415,59 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Exit Focus' }));
     expect(screen.getByTestId('app-shell-header')).toBeInTheDocument();
     expect(screen.getByTestId('soft-email-verification-banner')).toBeInTheDocument();
+  });
+
+  it('defers PWA update banner and never auto-reloads while note editor is open/dirty, then shows banner after save/close', async () => {
+    const user = userEvent.setup();
+    authState.user = { uid: 'u1', email: 'member@church.org' };
+    const reload = vi.fn();
+    const updateSW = vi.fn().mockResolvedValue(undefined);
+    let capturedOpts: RegisterSWCallbackOptions | undefined;
+
+    initPwaUpdates(
+      (opts) => {
+        capturedOpts = opts;
+        return updateSW;
+      },
+      {
+        reload,
+        nav: {
+          onLine: true,
+          serviceWorker: {
+            controller: {} as ServiceWorker,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        } as unknown as Navigator,
+      },
+    );
+
+    renderApp();
+
+    // Open New Note editor and mark unsaved edits
+    const desktopNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    await user.click(within(desktopNav).getByRole('button', { name: 'New note' }));
+    await user.click(screen.getByRole('button', { name: 'Mark Dirty' }));
+
+    // Waiting SW arrives while editor is open & dirty -> NO banner, NO auto-reload
+    act(() => {
+      capturedOpts?.onNeedRefresh?.();
+    });
+    expect(screen.queryByTestId('pwa-update-banner')).not.toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+
+    // Saving closes the editor -> deferred banner appears immediately
+    await user.click(screen.getByRole('button', { name: 'Finish Save' }));
+    expect(screen.getByTestId('pwa-update-banner')).toHaveTextContent(
+      'A new version of SanctuaryNotes is ready.',
+    );
+
+    // Update now triggers skipWaiting + reload once
+    await user.click(screen.getByTestId('pwa-update-now-btn'));
+    expect(updateSW).toHaveBeenCalledWith(true);
+    act(() => {
+      capturedOpts?.onNeedReload?.();
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

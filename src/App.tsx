@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { EmailVerificationBanner } from './components/common/EmailVerificationBanner';
+import { PwaUpdateBanner } from './components/common/PwaUpdateBanner';
 import { AuthProvider, useAuth } from './components/auth/AuthProvider';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { LibraryView } from './components/library/LibraryView';
@@ -76,6 +77,7 @@ function AppContent() {
   );
   const [editorSessionKey, setEditorSessionKey] = useState(0);
   const [isEditorFocusMode, setIsEditorFocusMode] = useState(false);
+  const [isEditorDirty, setIsEditorDirty] = useState(false);
   const [planPrefill, setPlanPrefill] = useState<PlanReflectionPrefill | undefined>();
   const [returnTabAfterSave, setReturnTabAfterSave] = useState<string>('home');
   const [returnTabAfterRead, setReturnTabAfterRead] = useState<string>('home');
@@ -132,6 +134,7 @@ function AppContent() {
       } else {
         setPlanPrefill(undefined);
         setIsEditorFocusMode(false);
+        setIsEditorDirty(false);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -166,6 +169,7 @@ function AppContent() {
     setEditingNoteId(noteId);
     setEditorSessionKey((k) => k + 1);
     setIsEditorFocusMode(false);
+    setIsEditorDirty(false);
     setReturnTabAfterSave(returnTab);
     setActiveTab('write');
     pushUrl(`/notes/${encodeURIComponent(noteId)}/edit`);
@@ -182,6 +186,7 @@ function AppContent() {
     setPlanPrefill(prefill);
     setEditorSessionKey((k) => k + 1);
     setIsEditorFocusMode(false);
+    setIsEditorDirty(false);
     setReturnTabAfterSave('plan');
     setActiveTab('write');
     pushUrl('/notes/new');
@@ -193,6 +198,7 @@ function AppContent() {
     setPlanPrefill(undefined);
     setEditorSessionKey((k) => k + 1);
     setIsEditorFocusMode(false);
+    setIsEditorDirty(false);
     setReturnTabAfterSave(activeTab === 'write' ? 'home' : activeTab);
     setActiveTab('write');
     pushUrl('/notes/new');
@@ -207,6 +213,7 @@ function AppContent() {
     setEditingNoteId(undefined);
     setPlanPrefill(undefined);
     setIsEditorFocusMode(false);
+    setIsEditorDirty(false);
     setActiveTab(tab);
     pushUrl(getPathForTab(tab));
   };
@@ -261,6 +268,7 @@ function AppContent() {
   };
 
   const hideGlobalChrome = activeTab === 'write' && isEditorFocusMode;
+  const deferPwaUpdateBanner = activeTab === 'write' || isEditorDirty;
 
   return (
     <AppShell
@@ -269,6 +277,7 @@ function AppContent() {
       advancedViews={advancedViews}
       hideHeader={hideGlobalChrome}
     >
+      {!hideGlobalChrome && <PwaUpdateBanner defer={deferPwaUpdateBanner} />}
       {!hideGlobalChrome && <EmailVerificationBanner />}
       {activeTab === 'plan' && (
         <PlanView
@@ -341,6 +350,7 @@ function AppContent() {
             planPrefill={planPrefill}
             todayReflectionPrefill={todayReflectionPrefill}
             onFocusModeChange={setIsEditorFocusMode}
+            onDirtyChange={setIsEditorDirty}
             onNoteCreated={(id) => setEditingNoteId(id)}
             onCancel={() => {
               const targetTab = returnTabAfterSave;
@@ -348,6 +358,7 @@ function AppContent() {
               setEditingNoteId(undefined);
               setPlanPrefill(undefined);
               setIsEditorFocusMode(false);
+              setIsEditorDirty(false);
               if (prevId && targetTab === 'home') {
                 setViewingNoteId(prevId);
                 setActiveTab('home');
@@ -361,6 +372,7 @@ function AppContent() {
               setEditingNoteId(undefined);
               setPlanPrefill(undefined);
               setIsEditorFocusMode(false);
+              setIsEditorDirty(false);
               setViewingNoteId(null);
               setActiveTab(returnTabAfterSave);
               pushUrl(getPathForTab(returnTabAfterSave));

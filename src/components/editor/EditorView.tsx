@@ -113,6 +113,7 @@ export function EditorView({
   planPrefill,
   todayReflectionPrefill,
   onFocusModeChange,
+  onDirtyChange,
   onSaved,
   onCancel,
   onNoteCreated,
@@ -122,6 +123,7 @@ export function EditorView({
   planPrefill?: PlanReflectionPrefill;
   todayReflectionPrefill?: PlanReflectionPrefill;
   onFocusModeChange?: (active: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved?: (savedNoteId?: string) => void;
   onCancel?: () => void;
   onNoteCreated?: (id: string) => void;
@@ -296,8 +298,9 @@ export function EditorView({
   useEffect(() => {
     return () => {
       onFocusModeChange?.(false);
+      onDirtyChange?.(false);
     };
-  }, [onFocusModeChange]);
+  }, [onFocusModeChange, onDirtyChange]);
 
   // Keep latest sheet/panel visibility in a ref for async fetch completion FUMS reporting
   const isScriptureVisibleRef = useRef(false);
@@ -351,6 +354,7 @@ export function EditorView({
   const markUserEdited = () => {
     userEditedRef.current = true;
     isDirty.current = true;
+    onDirtyChange?.(true);
   };
 
   const buildNotePayload = useCallback(
@@ -509,6 +513,7 @@ export function EditorView({
           onNoteCreated?.(snapshot.localNoteId);
         }
         isDirty.current = false;
+        onDirtyChange?.(false);
         setHasSavedOnce(true);
         setLastSavedAt(new Date());
       } catch (err) {
@@ -538,6 +543,7 @@ export function EditorView({
     addNote,
     updateNote,
     onNoteCreated,
+    onDirtyChange,
     buildNotePayload,
     canAutosaveSnapshot,
   ]);
@@ -1002,6 +1008,7 @@ export function EditorView({
       setLastSavedAt(new Date());
       isDirty.current = false;
       userEditedRef.current = false;
+      onDirtyChange?.(false);
       if (onSaved) onSaved(savedId);
     } catch (err) {
       console.error(err);
