@@ -111,4 +111,27 @@ describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
     expect(localStorage.getItem('sanctuary_display_name_u1')).toBeNull();
     expect(localStorage.getItem('sanctuary_advanced_views_u1')).toBeNull();
   });
+
+  it('clears the in-memory ESV & non-ESV session scripture cache on sign-out', async () => {
+    const firebaseMod = await import('./firebase');
+    const bibleApi = await import('./bibleApi');
+
+    bibleApi.setCachedScripture(
+      'Luke 2:1-20',
+      {
+        ref: 'Luke 2:1-20',
+        version: 'ESV',
+        html: '<p>In those days a decree went out...</p>',
+        copyright: 'ESV Copyright',
+      },
+      'ESV',
+    );
+    expect(bibleApi.getCachedScripture('Luke 2:1-20', 'ESV')).not.toBeNull();
+    expect(bibleApi.getEsvSessionCacheSize()).toBe(1);
+
+    await firebaseMod.signOutAndClearLocalData();
+
+    expect(bibleApi.getCachedScripture('Luke 2:1-20', 'ESV')).toBeNull();
+    expect(bibleApi.getEsvSessionCacheSize()).toBe(0);
+  });
 });

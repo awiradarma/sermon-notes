@@ -29,6 +29,19 @@ export const db = initializeFirestore(app, {
 
 export const AUTH_SYNC_CHANNEL = "sanctuary_auth_sync";
 
+const signOutCleanupCallbacks = new Set<() => void>();
+
+/**
+ * Registers an in-memory cleanup callback to run on sign-out (e.g. clearing
+ * session-only scripture caches without introducing circular imports).
+ */
+export function registerSignOutCleanup(callback: () => void): () => void {
+  signOutCleanupCallbacks.add(callback);
+  return () => {
+    signOutCleanupCallbacks.delete(callback);
+  };
+}
+
 function clearUserScopedLocalStorage(): void {
   if (typeof window === "undefined") return;
   try {
@@ -36,6 +49,11 @@ function clearUserScopedLocalStorage(): void {
       "sanctuary_display_name_",
       "sanctuary_advanced_views_",
       "sanctuary_editor_scripture_collapsed_",
+      "sanctuary_known_preachers_",
+      "sanctuary_known_tags_",
+      "sanctuary_draft_",
+      "sanctuary_active_new_draft_",
+      "sanctuary_pending_writes_",
     ];
     for (let i = window.localStorage.length - 1; i >= 0; i--) {
       const key = window.localStorage.key(i);
@@ -69,8 +87,15 @@ export async function signOutAndClearLocalData(): Promise<void> {
   // 2. Sign out from Firebase Auth
   await auth.signOut();
 
-  // 3. Clear user-scoped browser storage
+  // 3. Clear user-scoped browser storage & in-memory session caches
   clearUserScopedLocalStorage();
+  signOutCleanupCallbacks.forEach((cleanup) => {
+    try {
+      cleanup();
+    } catch {
+      // Never block sign-out on cache cleanup
+    }
+  });
 
   // 4. Clear Firestore IndexedDB persistence (safe in multi-tab & test environments)
   try {

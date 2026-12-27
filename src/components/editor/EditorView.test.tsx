@@ -113,7 +113,11 @@ vi.mock('./TipTapEditor', async () => {
   };
 });
 
-import { EditorView } from './EditorView';
+import { EditorView, LOCAL_DRAFT_DEBOUNCE_MS, ONLINE_AUTOSAVE_DEBOUNCE_MS } from './EditorView';
+import { clearBiblePassageCache } from '../../lib/bibleApi';
+import { loadActiveNewDraft, loadEditorDraft, readPendingWrites } from '../../lib/draftStorage';
+import { resetNetworkControllerForTests } from '../../lib/networkStatus';
+import { resetWriteQueueForTests } from '../../lib/writeQueue';
 
 const existingNote: Note = {
   docId: 'existing-1',
@@ -152,6 +156,10 @@ describe('EditorView', () => {
   beforeEach(() => {
     vi.useRealTimers();
     window.localStorage.clear();
+    clearBiblePassageCache();
+    resetNetworkControllerForTests();
+    resetWriteQueueForTests();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     reportFumsMock.mockReset();
     fetchBibleTextMock.mockReset();
     mockEditorState.captureState.mockReset().mockReturnValue(undefined);
@@ -683,7 +691,7 @@ describe('EditorView', () => {
     );
   });
 
-  it('auto-saves dirty titled drafts after debounce and updates indicator & compact toggle', async () => {
+  it('persists local draft at 500ms without 2.5s Firestore churn, then autosaves online after 15s idle debounce', async () => {
     vi.useFakeTimers();
     const onNoteCreated = vi.fn();
 
@@ -697,11 +705,33 @@ describe('EditorView', () => {
 
     expect(addNote).not.toHaveBeenCalled();
 
+    // Local-first draft saves after ~500ms without hitting Firestore
+    await act(async () => {
+      vi.advanceTimersByTime(LOCAL_DRAFT_DEBOUNCE_MS + 50);
+    });
+    expect(loadActiveNewDraft('u1')?.title).toBe('Debounced Draft');
+    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(
+      /Saved on this phone — will sync/i,
+    );
+    expect(addNote).not.toHaveBeenCalled();
+
+    // Still zero Firestore writes at 2.6s (old 2.5s churn removed)
     await act(async () => {
       vi.advanceTimersByTime(2600);
     });
+    expect(addNote).not.toHaveBeenCalled();
+
+    // After full online idle debounce (15s), queues one autosave with isAutosave: true
+    await act(async () => {
+      vi.advanceTimersByTime(ONLINE_AUTOSAVE_DEBOUNCE_MS);
+    });
 
     expect(addNote).toHaveBeenCalledTimes(1);
+    expect(addNote).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Debounced Draft' }),
+      'gen-1',
+      { isAutosave: true },
+    );
     expect(onNoteCreated).toHaveBeenCalledWith('gen-1');
     expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(/Saved/i);
     // After first save, toggle cards collapse to the slim segmented row
@@ -756,7 +786,7 @@ describe('EditorView', () => {
     });
   });
 
-  it('alerts and logs when saving fails', async () => {
+  it('never alerts "Failed to save" on cloud sync error; keeps local draft intact with honest status and manual Sync now', async () => {
     addNote.mockRejectedValueOnce(new Error('network error'));
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -764,10 +794,21 @@ describe('EditorView', () => {
 
     render(<EditorView />);
     await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Failing Note');
+    await user.type(screen.getByLabelText('Sermon Body'), '<p>Keep my sermon notes safe</p>');
     await user.click(screen.getByTestId('sticky-save-btn'));
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Failed to save'));
-    expect(errSpy).toHaveBeenCalled();
+    await waitFor(() => expect(errSpy).toHaveBeenCalled());
+    expect(alertSpy).not.toHaveBeenCalledWith('Failed to save');
+    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(
+      /Saved on this phone — will sync/i,
+    );
+    expect(screen.getByTestId('editor-sync-now-btn')).toBeInTheDocument();
+    // Draft remains safely persisted locally independent of Firestore
+    const storedDraft = loadEditorDraft('u1', 'gen-1');
+    expect(storedDraft).toMatchObject({
+      title: 'Failing Note',
+      content: '<p>Keep my sermon notes safe</p>',
+    });
   });
 
   it('loads an existing note with saved scripture and last-saved indicator without redundant auto-fetch', async () => {
@@ -995,5 +1036,168 @@ describe('EditorView', () => {
     expect(await screen.findByText(/there were shepherds/)).toBeInTheDocument();
     expect(addNote).not.toHaveBeenCalled();
     expect(updateNote).not.toHaveBeenCalled();
+  });
+
+  it('persists local draft on pagehide/visibilitychange and restores it verbatim after reload/crash (without storing ESV text)', async () => {
+    const user = userEvent.setup();
+    const first = render(<EditorView />);
+
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Sunday Morning Sermon');
+    await user.type(screen.getByPlaceholderText('Preacher'), 'Pastor Mark');
+    await user.type(screen.getByPlaceholderText('Series'), 'Romans');
+    await user.type(screen.getByPlaceholderText(/Verses/i), 'Romans 8:1-11');
+    await user.type(screen.getByLabelText('Sermon Body'), '<p>No condemnation in Christ Jesus</p>');
+
+    // Simulate pagehide before crash/reload (bypass unmount autosave by clearing title? No: simulate sudden crash)
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    const savedDraft = loadActiveNewDraft('u1');
+    expect(savedDraft).toMatchObject({
+      noteId: 'gen-1',
+      title: 'Sunday Morning Sermon',
+      preacher: 'Pastor Mark',
+      seriesTitle: 'Romans',
+      versesText: 'Romans 8:1-11',
+      content: '<p>No condemnation in Christ Jesus</p>',
+    });
+    // Draft never stores scripture HTML
+    expect(savedDraft).not.toHaveProperty('scriptureContent');
+
+    // Simulate reload: mount fresh EditorView with same localStorage (before first.unmount clears pointer)
+    const second = render(<EditorView />);
+    expect(second.getAllByDisplayValue('Sunday Morning Sermon').length).toBeGreaterThanOrEqual(1);
+    expect(second.getAllByDisplayValue('Pastor Mark').length).toBeGreaterThanOrEqual(1);
+    expect(second.getAllByDisplayValue('Romans').length).toBeGreaterThanOrEqual(1);
+    expect(second.getAllByDisplayValue('Romans 8:1-11').length).toBeGreaterThanOrEqual(1);
+    expect(
+      second.getAllByDisplayValue('<p>No condemnation in Christ Jesus</p>').length,
+    ).toBeGreaterThanOrEqual(1);
+
+    first.unmount();
+    second.unmount();
+  });
+
+  it('offline airplane mode: saves locally without network, never fetches scripture or profile, and never shows Failed to save', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+
+    render(<EditorView onSaved={onSaved} />);
+
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Church Offline Sermon');
+    await user.type(screen.getByPlaceholderText(/Verses/i), 'Psalm 23');
+    await user.type(screen.getByLabelText('Sermon Body'), '<p>The Lord is my shepherd</p>');
+
+    // Offline gate: scripture auto-fetch does not fire and profile getDoc does not fire
+    expect(fetchBibleTextMock).not.toHaveBeenCalled();
+    expect(fetchUserProfileMock).not.toHaveBeenCalled();
+
+    // Manual Save succeeds locally immediately and allows navigating away
+    await user.click(screen.getByTestId('sticky-save-btn'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('gen-1'));
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(fetchUserProfileMock).not.toHaveBeenCalled();
+    // Draft stays persisted in localStorage until confirmed synced (not cleared on Save tap)
+    const draft = loadEditorDraft('u1', 'gen-1');
+    expect(draft).toMatchObject({
+      title: 'Church Offline Sermon',
+      versesText: 'Psalm 23',
+      content: '<p>The Lord is my shepherd</p>',
+      hasSubmittedSave: true,
+    });
+  });
+
+  it('offline scripture panel shows calm offline message instead of calling /api/scripture or error spam', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+    const user = userEvent.setup();
+
+    render(<EditorView />);
+    await user.type(screen.getByPlaceholderText(/Verses/i), 'John 3:16');
+    await user.click(screen.getByTitle('Fetch Scripture'));
+
+    expect(fetchBibleTextMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('scripture-offline-state')).toHaveTextContent(
+      /Offline — scripture will load when you’re back online/i,
+    );
+    expect(screen.queryByTestId('scripture-error-state')).not.toBeInTheDocument();
+  });
+
+  it('ESV session cache survives EditorView unmount/remount, serves offline expand with zero fetches, preserves displayed verses on offline miss, and never persists ESV HTML', async () => {
+    const esvNote: Note = {
+      ...existingNote,
+      docId: 'esv-church-1',
+      title: 'Dec 27 Sermon',
+      verses: ['Luke 2:1-20'],
+      scriptureContent: null,
+      bibleVersion: 'ESV',
+      content: '<p>Notes taken during worship</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [esvNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+    const esvSentinelHtml = '<p>ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT</p>';
+    fetchBibleTextMock.mockResolvedValueOnce({
+      ref: 'Luke 2:1-20',
+      version: 'ESV',
+      html: esvSentinelHtml,
+      copyright: 'ESV Copyright',
+      copyrightUrl: 'https://www.esv.org',
+    });
+
+    // Keep desktop panel collapsed initially so we exercise explicit expand offline after remount
+    window.localStorage.setItem('sanctuary_editor_scripture_collapsed_u1', 'true');
+    const user = userEvent.setup();
+
+    // 1. Online mount: expand Scripture panel -> fetches ESV once and caches in module-level LRU
+    const first = render(<EditorView existingNoteId="esv-church-1" preferredBibleId="ESV" />);
+    await user.click(screen.getByTestId('scripture-ref-toggle'));
+    expect(await screen.findByText(/ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT/)).toBeInTheDocument();
+    expect(fetchBibleTextMock).toHaveBeenCalledTimes(1);
+
+    // Save note online/locally and unmount EditorView (leaving the editor)
+    await user.click(screen.getByTestId('sticky-save-btn'));
+    await waitFor(() => expect(updateNote).toHaveBeenCalledTimes(1));
+    expect(updateNote.mock.calls[0][1].scriptureContent).toBeNull();
+    first.unmount();
+
+    // 2. Switch to airplane mode, collapse panel again, and remount EditorView for the same note
+    window.localStorage.setItem('sanctuary_editor_scripture_collapsed_u1', 'true');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+    fetchBibleTextMock.mockClear();
+
+    render(<EditorView existingNoteId="esv-church-1" preferredBibleId="ESV" />);
+    await user.click(screen.getByTestId('scripture-ref-toggle'));
+
+    // Served immediately from session-wide LRU cache with ZERO network calls
+    expect(await screen.findByText(/ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT/)).toBeInTheDocument();
+    expect(fetchBibleTextMock).not.toHaveBeenCalled();
+
+    // 3. Offline cache miss for an uncached reference change does NOT wipe currently displayed verses
+    const versesInput = screen.getByPlaceholderText(/Verses/i);
+    await user.type(versesInput, ', Romans 8:28');
+    await user.click(screen.getByTitle('Fetch Scripture'));
+
+    expect(fetchBibleTextMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('scripture-offline-state')).toBeInTheDocument();
+    expect(screen.getByText(/ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT/)).toBeInTheDocument();
+
+    // 4. Hard constraint: ESV HTML was NEVER written to localStorage, drafts, or pending write queue
+    expect(JSON.stringify(window.localStorage)).not.toContain('ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT');
+    expect(loadEditorDraft('u1', 'esv-church-1')).not.toHaveProperty('scriptureContent');
+    expect(JSON.stringify(readPendingWrites('u1'))).not.toContain(
+      'ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT',
+    );
   });
 });

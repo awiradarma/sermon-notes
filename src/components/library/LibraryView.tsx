@@ -15,6 +15,7 @@ import {
   ChevronDown,
   Tag,
   SearchX,
+  Smartphone,
 } from 'lucide-react';
 import { getGroupTheme } from '../../lib/theme';
 
@@ -27,7 +28,7 @@ export function LibraryView({
   onEditNote?: (noteId: string) => void;
   advancedViews?: boolean;
 }) {
-  const { notes, loading, removeNote, updateNote } = useNotes();
+  const { notes, loading, removeNote, updateNote, pendingNoteIds } = useNotes();
   const [filter, setFilter] = useState('');
   const [groupBy, setGroupBy] = useState<'month' | 'series' | 'preacher'>('month');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -178,6 +179,7 @@ export function LibraryView({
 
   const NoteCard = ({ note }: { note: Note }) => {
     const isSelected = selectedIds.has(note.docId!);
+    const isPendingSync = Boolean(note.docId && pendingNoteIds?.has(note.docId));
 
     return (
       <div
@@ -213,22 +215,34 @@ export function LibraryView({
           <h3 className="font-bold text-lg text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
             {note.title}
           </h3>
-          {!effectiveSelectionMode &&
-            (note.isPublic ? (
-              <span
-                title="Public — visible in Community"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0"
-              >
-                <Globe className="w-3 h-3" /> Public
-              </span>
-            ) : (
-              <span
-                title="Private — only visible to you"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0"
-              >
-                <Lock className="w-3 h-3" /> Private
-              </span>
-            ))}
+          {!effectiveSelectionMode && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isPendingSync && (
+                <span
+                  data-testid="note-pending-sync-badge"
+                  title="Saved on this phone — will sync when online"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full shrink-0"
+                >
+                  <Smartphone className="w-3 h-3" /> Saved on this phone
+                </span>
+              )}
+              {note.isPublic ? (
+                <span
+                  title="Public — visible in Community"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0"
+                >
+                  <Globe className="w-3 h-3" /> Public
+                </span>
+              ) : (
+                <span
+                  title="Private — only visible to you"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0"
+                >
+                  <Lock className="w-3 h-3" /> Private
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground font-medium">

@@ -1,3 +1,5 @@
+import { isOnline } from './networkStatus';
+
 export interface EnrichmentPodcast {
   title: string;
   audioFileId?: string;
@@ -42,6 +44,7 @@ export function clearEnrichmentCache() {
 
 export async function fetchPlanDaysManifest(): Promise<PlanDaysManifest | null> {
   if (manifestCache !== undefined) return manifestCache;
+  if (!isOnline()) return null;
   try {
     const res = await fetch('/api/plan-days/index');
     if (!res.ok) {
@@ -60,6 +63,7 @@ export async function fetchPlanDaysManifest(): Promise<PlanDaysManifest | null> 
 export async function fetchDayEnrichment(dateIso: string): Promise<DayEnrichment | null> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return null;
   if (dayCache.has(dateIso)) return dayCache.get(dateIso)!;
+  if (!isOnline()) return null;
 
   try {
     const res = await fetch(`/api/plan-days/${encodeURIComponent(dateIso)}`);
