@@ -33,10 +33,11 @@ import {
   resolveDisplayName,
   getDefaultAdvancedViews,
 } from './hooks'
+import { resetNoteSyncStatus, useNoteSyncStatus } from './noteSyncStatus'
 
 const user = { uid: 'user-1' }
 
-type SnapshotCb = (snap: { docs: unknown[] }) => void
+type SnapshotCb = (snap: { docs: unknown[]; metadata?: { hasPendingWrites?: boolean } }) => void
 type ErrorCb = (err: Error) => void
 
 const snapDoc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data })
@@ -57,6 +58,7 @@ const noteData = (over: Record<string, unknown> = {}) => ({
 })
 
 beforeEach(() => {
+  resetNoteSyncStatus()
   fs.collection.mockImplementation((_db: unknown, name: string) => ({ _col: name }))
   fs.doc.mockImplementation((a: { _col?: string }, ...rest: string[]) =>
     a && '_col' in a ? { id: 'auto-id' } : { id: rest[rest.length - 1], path: rest.join('/') },
@@ -191,7 +193,7 @@ describe('useNotes', () => {
 
   it('exposes notes from the snapshot and clears loading', () => {
     let cb!: SnapshotCb
-    fs.onSnapshot.mockImplementation((_q: unknown, onNext: SnapshotCb) => {
+    fs.onSnapshot.mockImplementation((_q: unknown, _opts: unknown, onNext: SnapshotCb) => {
       cb = onNext
       return vi.fn()
     })
@@ -204,7 +206,7 @@ describe('useNotes', () => {
 
   it('stops loading and logs on listener error', () => {
     let errCb!: ErrorCb
-    fs.onSnapshot.mockImplementation((_q: unknown, _n: SnapshotCb, onErr: ErrorCb) => {
+    fs.onSnapshot.mockImplementation((_q: unknown, _opts: unknown, _n: SnapshotCb, onErr: ErrorCb) => {
       errCb = onErr
       return vi.fn()
     })
@@ -212,6 +214,74 @@ describe('useNotes', () => {
     act(() => errCb(new Error('boom')))
     expect(result.current.loading).toBe(false)
     expect(console.error).toHaveBeenCalled()
+  })
+
+  it('tracks pending writes and transitions to synced when snapshot metadata confirms', async () => {
+    let cb!: SnapshotCb
+    fs.onSnapshot.mockImplementation((_q: unknown, opts: unknown, onNext: SnapshotCb) => {
+      expect(opts).toEqual({ includeMetadataChanges: true })
+      cb = onNext
+      return vi.fn()
+    })
+    // Never-resolving setDoc simulates offline/spotty network with no server ack
+    fs.setDoc.mockReturnValue(new Promise(() => {}))
+
+    const { result } = renderHook(() => ({ notes: useNotes(), sync: useNoteSyncStatus() }))
+
+    const ref = await result.current.notes.addNote(
+      {
+        title: 'Offline Sermon',
+        preacher: '',
+        sermonDate: new Date('2026-12-28T12:00:00Z'),
+        verses: [],
+        tags: [],
+        content: '<p>Saved locally</p>',
+        isPublic: false,
+        imageUrls: [],
+      },
+      'offline-1',
+    )
+    expect(ref.id).toBe('offline-1')
+    expect(result.current.sync.hasPendingWrites).toBe(true)
+    expect(result.current.sync.syncError).toBeNull()
+
+    // Snapshot with pending writes stays syncing
+    act(() =>
+      cb({
+        docs: [snapDoc('offline-1', noteData({ title: 'Offline Sermon' }))],
+        metadata: { hasPendingWrites: true },
+      }),
+    )
+    expect(result.current.sync.hasPendingWrites).toBe(true)
+
+    // Snapshot after server ack clears pending writes
+    act(() =>
+      cb({
+        docs: [snapDoc('offline-1', noteData({ title: 'Offline Sermon' }))],
+        metadata: { hasPendingWrites: false },
+      }),
+    )
+    expect(result.current.sync.hasPendingWrites).toBe(false)
+    expect(result.current.sync.syncError).toBeNull()
+  })
+
+  it('surfaces real write errors (permission-denied) without treating offline errors as failures', async () => {
+    const offlineErr = Object.assign(new Error('offline'), { code: 'unavailable' })
+    fs.setDoc.mockRejectedValueOnce(offlineErr)
+
+    const { result } = renderHook(() => ({ notes: useNotes(), sync: useNoteSyncStatus() }))
+    await result.current.notes.updateNote('n1', { title: 'Offline Update' })
+    await waitFor(() => expect(console.error).toHaveBeenCalled())
+    expect(result.current.sync.syncError).toBeNull()
+    expect(result.current.sync.hasPendingWrites).toBe(true)
+
+    const permErr = Object.assign(new Error('Missing permissions'), { code: 'permission-denied' })
+    fs.setDoc.mockRejectedValueOnce(permErr)
+    await result.current.notes.updateNote('n1', { title: 'Denied Update' })
+    await waitFor(() =>
+      expect(result.current.sync.syncError).toBe('Sync issue: permission denied'),
+    )
+    expect(result.current.sync.hasPendingWrites).toBe(false)
   })
 
   it('unsubscribes on unmount', () => {

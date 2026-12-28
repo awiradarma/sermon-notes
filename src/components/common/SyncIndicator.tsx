@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Cloud, CloudOff } from 'lucide-react';
+import { AlertCircle, Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import { useNoteSyncStatus } from '../../lib/noteSyncStatus';
 
 export function SyncIndicator() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  
+  const { hasPendingWrites, syncError } = useNoteSyncStatus();
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
@@ -19,7 +21,19 @@ export function SyncIndicator() {
 
   return (
     <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/60 rounded-full text-[10px] font-medium transition-colors border border-border">
-      {isOnline ? (
+      {syncError ? (
+        <>
+          <AlertCircle className="w-3.5 h-3.5 text-destructive shrink-0" />
+          <span role="alert" className="text-destructive">
+            {syncError}
+          </span>
+        </>
+      ) : hasPendingWrites ? (
+        <>
+          <RefreshCw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 animate-spin shrink-0" />
+          <span className="text-muted-foreground">Saved — syncing</span>
+        </>
+      ) : isOnline ? (
         <>
           <Cloud className="w-3.5 h-3.5 text-green-500" />
           <span className="text-muted-foreground hidden sm:inline">Synced</span>

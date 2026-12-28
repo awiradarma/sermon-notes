@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
+import { emitNoteSyncStatus, formatWriteError, isOfflineLikeWriteError, useNoteSyncStatus } from '../../lib/noteSyncStatus';
 import {
   fetchBibleText,
   getBibleVersionShortLabel,
@@ -130,6 +131,7 @@ export function EditorView({
 }) {
   const { user } = useAuth();
   const { addNote, updateNote, removeNote, notes, generateNoteId } = useNotes();
+  const { hasPendingWrites, syncError } = useNoteSyncStatus();
   const userProfileState = useUserProfile?.();
   const [loadedProfileName, setLoadedProfileName] = useState<string | null>(null);
   const rawHookName = userProfileState?.displayName;
@@ -256,6 +258,7 @@ export function EditorView({
   // UI state
   const [isSaving, setIsSaving] = useState(false);
   const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [hasSavedOnce, setHasSavedOnce] = useState(Boolean(existingNoteId));
   const [hasStartedTyping, setHasStartedTyping] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
@@ -493,6 +496,7 @@ export function EditorView({
       const snapshot = lastState.current;
       if (!canAutosaveSnapshot(snapshot)) return;
       setIsAutoSaving(true);
+      setSaveError(null);
       try {
         const payload = buildNotePayload(snapshot);
         // 1:1 plan reflection guard: reuse existing day note if present, never duplicate
@@ -518,6 +522,9 @@ export function EditorView({
         setLastSavedAt(new Date());
       } catch (err) {
         console.error('Autosave failed:', err);
+        if (!isOfflineLikeWriteError(err)) {
+          setSaveError(formatWriteError(err));
+        }
       } finally {
         setIsAutoSaving(false);
       }
@@ -955,16 +962,25 @@ export function EditorView({
       clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
     }
+    const finishLocalSave = (id: string) => {
+      setHasSavedOnce(true);
+      setLastSavedAt(new Date());
+      isDirty.current = false;
+      userEditedRef.current = false;
+      onDirtyChange?.(false);
+      if (onSaved) onSaved(id);
+    };
     setIsSaving(true);
+    setSaveError(null);
     try {
-      let effectiveAuthorName = resolvedAuthorName;
+      const effectiveAuthorName = resolvedAuthorName;
       if (user && (!effectiveAuthorName || effectiveAuthorName === 'Church Member')) {
-        try {
-          const freshProfile = await fetchUserProfile(user.uid);
-          effectiveAuthorName = resolveDisplayName(user, freshProfile);
-        } catch {
-          // Keep current fallback if offline
-        }
+        fetchUserProfile(user.uid)
+          .then((p) => {
+            const name = resolveDisplayName(user, p);
+            if (name !== 'Church Member') setLoadedProfileName(name);
+          })
+          .catch(() => {});
       }
 
       const noteData = buildNotePayload({
@@ -1004,15 +1020,15 @@ export function EditorView({
         await addNote(noteData, localNoteId);
       }
 
-      setHasSavedOnce(true);
-      setLastSavedAt(new Date());
-      isDirty.current = false;
-      userEditedRef.current = false;
-      onDirtyChange?.(false);
-      if (onSaved) onSaved(savedId);
+      finishLocalSave(savedId);
     } catch (err) {
       console.error(err);
-      alert('Failed to save');
+      if (isOfflineLikeWriteError(err)) {
+        emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
+        finishLocalSave(persistedNoteIdRef.current || localNoteId);
+      } else {
+        setSaveError(formatWriteError(err));
+      }
     } finally {
       setIsSaving(false);
     }
@@ -1568,6 +1584,7 @@ export function EditorView({
     );
   };
 
+  const activeSyncError = saveError || syncError;
   const focusHeaderLabel = title.trim() || compactPassageRef || modeLabel;
 
   return (
@@ -1681,23 +1698,37 @@ export function EditorView({
               data-testid="last-saved-indicator"
               className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
             >
-              {isSaving || isAutoSaving ? (
+              {activeSyncError ? (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5 text-destructive shrink-0" />
+                  <span role="alert" className="text-destructive truncate max-w-[140px] sm:max-w-none">{activeSyncError}</span>
+                </>
+              ) : isSaving || isAutoSaving ? (
                 isPhoneFocusMode ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" aria-label="Saving" />
                 ) : (
                   <span>Saving…</span>
                 )
+              ) : lastSavedAt && hasPendingWrites ? (
+                isPhoneFocusMode ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600 dark:text-amber-400 shrink-0" aria-label="Saved — syncing" />
+                ) : (
+                  <>
+                    <RefreshCw className="w-3 h-3 animate-spin text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>Saved — syncing</span>
+                  </>
+                )
               ) : lastSavedAt ? (
                 isPhoneFocusMode ? (
                   <Check
                     className="w-3.5 h-3.5 text-emerald-600 shrink-0"
-                    aria-label="Saved"
+                    aria-label="Synced"
                   />
                 ) : (
                   <>
                     <Check className="w-3 h-3 text-emerald-600 shrink-0" />
-                    <span className="sm:hidden">Saved</span>
-                    <span className="hidden sm:inline">Saved {formatSavedTime(lastSavedAt)}</span>
+                    <span className="sm:hidden">Synced</span>
+                    <span className="hidden sm:inline">Synced · Saved {formatSavedTime(lastSavedAt)}</span>
                   </>
                 )
               ) : isPhoneFocusMode ? null : (

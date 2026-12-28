@@ -8,6 +8,12 @@ import {
 import { useAuth } from '../components/auth/AuthProvider';
 import type { Note, PlanProgress, UserProfile } from './types';
 import { DEFAULT_PLAN_ID, getReadingPlan } from './readingPlan';
+import {
+  emitNoteSyncStatus,
+  formatWriteError,
+  isOfflineLikeWriteError,
+  resetNoteSyncStatus,
+} from './noteSyncStatus';
 
 // Convert Firestore timestamps to Dates
 export const mapNote = (docSnap: any): Note => {
@@ -76,6 +82,7 @@ export function useNotes() {
     if (!user) {
       setNotes([]);
       setLoading(false);
+      resetNoteSyncStatus();
       return;
     }
 
@@ -85,10 +92,15 @@ export function useNotes() {
       orderBy('sermonDate', 'desc')
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
       const fetchedNotes = snapshot.docs.map(mapNote);
       setNotes(fetchedNotes);
       setLoading(false);
+      const pending = Boolean(
+        snapshot.metadata?.hasPendingWrites ||
+          snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
+      );
+      emitNoteSyncStatus({ hasPendingWrites: pending });
     }, (err) => {
       console.error("Error fetching notes:", err);
       setLoading(false);
@@ -98,6 +110,19 @@ export function useNotes() {
   }, [user]);
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
+
+  const trackNoteWrite = useCallback((writePromise: Promise<unknown>) => {
+    emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
+    void Promise.resolve(writePromise).then(
+      () => emitNoteSyncStatus({ syncError: null }),
+      (err) => {
+        console.error('Note sync error:', err);
+        if (!isOfflineLikeWriteError(err)) {
+          emitNoteSyncStatus({ hasPendingWrites: false, syncError: formatWriteError(err) });
+        }
+      },
+    );
+  }, []);
 
   const addNote = useCallback(async (note: Omit<Note, 'docId' | 'userId' | 'updatedAt' | 'heartCount'>, explicitDocId?: string) => {
     if (!user) throw new Error("Must be logged in");
@@ -110,16 +135,16 @@ export function useNotes() {
     const newDocId = explicitDocId || doc(collection(db, 'notes')).id;
     const ref = doc(db, 'notes', newDocId);
     
-    await setDoc(ref, {
+    trackNoteWrite(setDoc(ref, {
       ...note,
       userId: user.uid,
       heartCount: 0,
       updatedAt: serverTimestamp(),
       sermonDate: Timestamp.fromDate(note.sermonDate)
-    }, { merge: true });
+    }, { merge: true }));
     
     return ref;
-  }, [user]);
+  }, [user, trackNoteWrite]);
 
   const updateNote = useCallback(async (docId: string, updates: Partial<Note>) => {
     if (!user) throw new Error("Must be logged in");
@@ -134,8 +159,8 @@ export function useNotes() {
       payload.sermonDate = Timestamp.fromDate(updates.sermonDate as Date);
     }
     
-    return await setDoc(ref, payload, { merge: true });
-  }, [user]);
+    trackNoteWrite(setDoc(ref, payload, { merge: true }));
+  }, [user, trackNoteWrite]);
 
   const removeNote = useCallback(async (docId: string) => {
     if (!user) throw new Error("Must be logged in");

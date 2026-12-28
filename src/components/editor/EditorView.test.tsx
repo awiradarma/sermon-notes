@@ -114,6 +114,7 @@ vi.mock('./TipTapEditor', async () => {
 });
 
 import { EditorView } from './EditorView';
+import { emitNoteSyncStatus, resetNoteSyncStatus } from '../../lib/noteSyncStatus';
 
 const existingNote: Note = {
   docId: 'existing-1',
@@ -151,6 +152,7 @@ describe('EditorView', () => {
 
   beforeEach(() => {
     vi.useRealTimers();
+    resetNoteSyncStatus();
     window.localStorage.clear();
     reportFumsMock.mockReset();
     fetchBibleTextMock.mockReset();
@@ -756,17 +758,67 @@ describe('EditorView', () => {
     });
   });
 
-  it('alerts and logs when saving fails', async () => {
+  it('never alerts "Failed to save" when offline; shows "Saved — syncing" then transitions to "Synced"', async () => {
     addNote.mockRejectedValueOnce(new Error('network error'));
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const user = userEvent.setup();
 
     render(<EditorView />);
-    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Failing Note');
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Church Spotty Note');
     await user.click(screen.getByTestId('sticky-save-btn'));
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Failed to save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent('Saved — syncing'),
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalled();
+
+    act(() => emitNoteSyncStatus({ hasPendingWrites: false }));
+    expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(/Synced/i);
+  });
+
+  it('resolves manual Save immediately without awaiting profile fetch, and surfaces real write errors while preserving content', async () => {
+    useUserProfileMock.mockReturnValue({
+      profile: null,
+      loading: false,
+      displayName: 'Church Member',
+      advancedViews: false,
+      defaultReflectionPublic: false,
+      updateUserProfile: vi.fn(),
+    });
+    // Profile fetch hangs forever (offline/spotty) — manual Save must not block on it
+    fetchUserProfileMock.mockReturnValue(new Promise(() => {}));
+    const onSaved = vi.fn();
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+
+    // 1. Instant save despite hanging profile fetch
+    const first = render(<EditorView onSaved={onSaved} />);
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Instant Save Note');
+    await user.type(screen.getByLabelText('Sermon Body'), 'Saved without waiting on profile');
+    await user.click(screen.getByTestId('sticky-save-btn'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('gen-1'));
+    expect(alertSpy).not.toHaveBeenCalled();
+    first.unmount();
+
+    // 2. Real permission-denied write error surfaces sync issue text and preserves editor draft
+    onSaved.mockClear();
+    const permErr = Object.assign(new Error('Permission denied'), { code: 'permission-denied' });
+    addNote.mockRejectedValueOnce(permErr);
+    render(<EditorView onSaved={onSaved} />);
+    await user.type(screen.getByPlaceholderText('Sermon Title *'), 'Protected Note');
+    await user.type(screen.getByLabelText('Sermon Body'), 'Keep my sermon body intact');
+    await user.click(screen.getByTestId('sticky-save-btn'));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Sync issue: permission denied'),
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Protected Note')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Keep my sermon body intact')).toBeInTheDocument();
     expect(errSpy).toHaveBeenCalled();
   });
 

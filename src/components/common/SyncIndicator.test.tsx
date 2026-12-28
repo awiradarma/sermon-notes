@@ -1,6 +1,7 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { SyncIndicator } from './SyncIndicator'
+import { emitNoteSyncStatus, resetNoteSyncStatus } from '../../lib/noteSyncStatus'
 
 describe('SyncIndicator', () => {
   const originalOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')
@@ -12,7 +13,12 @@ describe('SyncIndicator', () => {
     })
   }
 
+  beforeEach(() => {
+    resetNoteSyncStatus()
+  })
+
   afterEach(() => {
+    resetNoteSyncStatus()
     if (originalOnLine) {
       Object.defineProperty(Navigator.prototype, 'onLine', originalOnLine)
     }
@@ -44,5 +50,28 @@ describe('SyncIndicator', () => {
       window.dispatchEvent(new Event('online'))
     })
     expect(screen.getByText('Synced')).toBeInTheDocument()
+  })
+
+  it('shows Saved — syncing while writes are pending (online or offline) and Synced once confirmed', () => {
+    setOnline(false)
+    render(<SyncIndicator />)
+    expect(screen.getByText('Offline (Saved locally)')).toBeInTheDocument()
+
+    act(() => emitNoteSyncStatus({ hasPendingWrites: true, syncError: null }))
+    expect(screen.getByText('Saved — syncing')).toBeInTheDocument()
+
+    setOnline(true)
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+      emitNoteSyncStatus({ hasPendingWrites: false })
+    })
+    expect(screen.getByText('Synced')).toBeInTheDocument()
+  })
+
+  it('surfaces real write errors as alert text', () => {
+    setOnline(true)
+    render(<SyncIndicator />)
+    act(() => emitNoteSyncStatus({ hasPendingWrites: false, syncError: 'Sync issue: permission denied' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Sync issue: permission denied')
   })
 })
