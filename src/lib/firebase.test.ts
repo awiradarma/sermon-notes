@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   initializeFirestore: vi.fn(() => ({ name: 'db' })),
   persistentLocalCache: vi.fn((o: unknown) => ({ cache: o })),
   persistentMultipleTabManager: vi.fn(() => 'multi-tab'),
+  persistentSingleTabManager: vi.fn((o?: unknown) => ({ singleTab: o })),
   terminate: vi.fn().mockResolvedValue(undefined),
   clearIndexedDbPersistence: vi.fn().mockResolvedValue(undefined),
 }));
@@ -19,6 +20,7 @@ vi.mock('firebase/firestore', () => ({
   initializeFirestore: mocks.initializeFirestore,
   persistentLocalCache: mocks.persistentLocalCache,
   persistentMultipleTabManager: mocks.persistentMultipleTabManager,
+  persistentSingleTabManager: mocks.persistentSingleTabManager,
   terminate: mocks.terminate,
   clearIndexedDbPersistence: mocks.clearIndexedDbPersistence,
 }));
@@ -69,16 +71,60 @@ describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
     );
   });
 
-  it('exports app, auth and a multi-tab persistent Firestore', async () => {
+  it('exports app, auth and a multi-tab persistent Firestore in browser/desktop mode', async () => {
     const mod = await import('./firebase');
+    expect(mod.isStandalonePwa()).toBe(false);
     expect(mod.app).toEqual({ name: 'app' });
     expect(mod.auth).toMatchObject({ name: 'auth' });
     expect(mod.db).toEqual({ name: 'db' });
+    expect(mocks.persistentMultipleTabManager).toHaveBeenCalledTimes(1);
+    expect(mocks.persistentSingleTabManager).not.toHaveBeenCalled();
     expect(mocks.persistentLocalCache).toHaveBeenCalledWith({ tabManager: 'multi-tab' });
     expect(mocks.initializeFirestore).toHaveBeenCalledWith(
       { name: 'app' },
       { localCache: { cache: { tabManager: 'multi-tab' } } },
     );
+  });
+
+  it('uses persistentSingleTabManager({ forceOwnership: true }) when navigator.standalone is true', async () => {
+    const origStandalone = Object.getOwnPropertyDescriptor(Navigator.prototype, 'standalone');
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    try {
+      const mod = await import('./firebase');
+      expect(mod.isStandalonePwa()).toBe(true);
+      expect(mocks.persistentSingleTabManager).toHaveBeenCalledWith({ forceOwnership: true });
+      expect(mocks.persistentMultipleTabManager).not.toHaveBeenCalled();
+      expect(mocks.persistentLocalCache).toHaveBeenCalledWith({
+        tabManager: { singleTab: { forceOwnership: true } },
+      });
+    } finally {
+      if (origStandalone) {
+        Object.defineProperty(Navigator.prototype, 'standalone', origStandalone);
+      } else {
+        delete (navigator as Navigator & { standalone?: boolean }).standalone;
+      }
+    }
+  });
+
+  it('uses persistentSingleTabManager({ forceOwnership: true }) when display-mode: standalone matches', async () => {
+    const origMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(display-mode: standalone)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    try {
+      const mod = await import('./firebase');
+      expect(mod.isStandalonePwa()).toBe(true);
+      expect(mocks.persistentSingleTabManager).toHaveBeenCalledWith({ forceOwnership: true });
+      expect(mocks.persistentMultipleTabManager).not.toHaveBeenCalled();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 
   it('broadcasts sign-out across tabs, clears user storage, and clears Firestore IndexedDB', async () => {

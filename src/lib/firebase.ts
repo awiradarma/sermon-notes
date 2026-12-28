@@ -4,6 +4,7 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   terminate,
   clearIndexedDbPersistence,
 } from "firebase/firestore";
@@ -20,10 +21,28 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Enable modern v10+ offline persistence with local cache and multi-tab support
+export function isStandalonePwa(): boolean {
+  if (typeof navigator !== "undefined") {
+    const nav = navigator as Navigator & { standalone?: boolean };
+    if (nav.standalone === true) return true;
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    try {
+      if (window.matchMedia("(display-mode: standalone)").matches) return true;
+    } catch {
+      // Ignore matchMedia errors
+    }
+  }
+  return false;
+}
+
+// Standalone iOS/PWA windows own IndexedDB exclusively (avoiding stale multi-tab leader leases);
+// regular desktop/mobile browser tabs keep multi-tab persistence.
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager(),
+    tabManager: isStandalonePwa()
+      ? persistentSingleTabManager({ forceOwnership: true })
+      : persistentMultipleTabManager(),
   }),
 });
 
