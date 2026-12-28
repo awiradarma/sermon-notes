@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import {
   clearEditorDraft,
   getPendingWritesRevision,
@@ -15,6 +15,7 @@ import {
   type SerializedNotePayload,
 } from './draftStorage';
 import {
+  getNetworkDiagnostics,
   isOnline,
   registerReconnectFlushHandler,
   setFirestoreNetworkEnabled,
@@ -73,10 +74,10 @@ export interface SyncStatusState {
   nextRetryAllowedAt: number | null;
 }
 
-// Per-note in-flight version & promise tracker (at most one active setDoc per noteId)
+// Per-note in-flight version, attemptId, timestamp & promise tracker (at most one active setDoc per noteId)
 const inFlightWrites = new Map<
   string,
-  { userId: string; version: number; promise: Promise<void> }
+  { userId: string; version: number; attemptId: number; startedAt: number; promise: Promise<void> }
 >();
 // Firestore snapshot metadata tracking per user
 const firestorePendingByUser = new Map<string, Set<string>>();
@@ -97,6 +98,10 @@ let lastAttemptAt: number | null = null;
 let consecutiveConnectionFailures = 0;
 let nextRetryAllowedAt: number | null = null;
 let queueRevision = 0;
+let nextAttemptId = 1;
+let stuckInFlightRecoveryCount = 0;
+let cachedAuthTokenExpiresAt: string | null = null;
+let cachedAuthTokenUid: string | null = null;
 let activeFlushPromise: Promise<boolean> | null = null;
 let activeFlushUserId: string | null = null;
 
@@ -381,16 +386,24 @@ function buildFirestoreDocumentPayload(entry: QueuedNoteWrite): Record<string, u
 function dispatchSingleNoteWrite(
   userId: string,
   noteId: string,
-  options?: { manual?: boolean },
+  options?: { manual?: boolean; forceFreshDispatch?: boolean },
 ): Promise<void> {
   if (!isOnline()) {
     return Promise.resolve();
   }
   const existingInFlight = inFlightWrites.get(noteId);
   if (existingInFlight) {
-    // Coalesce: one active write per note at a time; newer payload stays queued and
-    // callers (like bounded flushPendingWrites) observe the existing promise without re-dispatching.
-    return existingInFlight.promise;
+    const isStale =
+      Boolean(options?.forceFreshDispatch) ||
+      Date.now() - existingInFlight.startedAt >= FLUSH_SYNC_TIMEOUT_MS;
+    if (!isStale) {
+      // Coalesce: one active write per note at a time; newer payload stays queued and
+      // callers (like bounded flushPendingWrites) observe the existing promise without re-dispatching.
+      return existingInFlight.promise;
+    }
+    // Recover from a stuck inFlight dispatch: evict so a fresh idempotent setDoc(merge:true) can run
+    inFlightWrites.delete(noteId);
+    stuckInFlightRecoveryCount += 1;
   }
 
   const pendingMap = readPendingWrites(userId);
@@ -441,7 +454,9 @@ function dispatchSingleNoteWrite(
   };
 
   const dispatchedVersion = entry.version;
-  lastAttemptAt = Date.now();
+  const attemptId = nextAttemptId++;
+  const startedAt = Date.now();
+  lastAttemptAt = startedAt;
   firestoreConfirmedSyncedByUser.get(userId)?.delete(noteId);
   setErrorState(null);
 
@@ -457,7 +472,10 @@ function dispatchSingleNoteWrite(
 
   const trackedPromise = writePromise.then(
     () => {
-      inFlightWrites.delete(noteId);
+      // Only clear inFlightWrites if this attempt is still the active one (don't clobber a newer retry)
+      if (inFlightWrites.get(noteId)?.attemptId === attemptId) {
+        inFlightWrites.delete(noteId);
+      }
       permissionDeniedByNote.delete(noteId);
       lastPreflightViolationsByNote.delete(noteId);
       clearConnectionBackoff();
@@ -483,7 +501,9 @@ function dispatchSingleNoteWrite(
       emitQueueChange();
     },
     (err) => {
-      inFlightWrites.delete(noteId);
+      if (inFlightWrites.get(noteId)?.attemptId === attemptId) {
+        inFlightWrites.delete(noteId);
+      }
       // Keep the coalesced write + local draft intact so nothing is ever lost.
       // Only surface a sync error if we believe we are online; offline waits quietly for reconnect.
       if (isOnline()) {
@@ -508,7 +528,13 @@ function dispatchSingleNoteWrite(
     },
   );
 
-  inFlightWrites.set(noteId, { userId, version: dispatchedVersion, promise: trackedPromise });
+  inFlightWrites.set(noteId, {
+    userId,
+    version: dispatchedVersion,
+    attemptId,
+    startedAt,
+    promise: trackedPromise,
+  });
   emitQueueChange();
   return trackedPromise;
 }
@@ -781,8 +807,16 @@ export async function flushPendingWrites(
           return false;
         }
         if (dispatchRace.status === 'timeout') {
+          // Part C stuck-inFlight recovery: evict timed-out attempts so they NEVER block
+          // future Sync now / coalesced follow-up writes forever. Local queue + drafts stay intact.
+          for (const [stuckId, info] of Array.from(inFlightWrites.entries())) {
+            if (info.userId === userId) {
+              inFlightWrites.delete(stuckId);
+              stuckInFlightRecoveryCount += 1;
+            }
+          }
           console.warn(
-            `Note write flush timed out after ${timeoutMs}ms while online (writes remain safely queued).`,
+            `Note write flush timed out after ${timeoutMs}ms while online (marked failed-but-queued for retry).`,
           );
           if (isOnline() && hasPendingForUser(userId)) {
             recordConnectionBackoff();
@@ -1084,9 +1118,155 @@ export function getPendingNoteSummaries(
 }
 
 /**
+ * Part D safe non-destructive queue replay: clears any stuck inFlight/backoff/permission
+ * locks for the user, forces bounded enableNetwork(db), and re-dispatches all queued writes
+ * as fresh idempotent setDoc(merge: true) attempts.
+ */
+export async function replayQueuedWritesNow(
+  userId?: string | null,
+  options?: { timeoutMs?: number },
+): Promise<boolean> {
+  const targetUid = userId ?? activeUserId;
+  if (!targetUid || !isOnline()) return false;
+
+  for (const [noteId, info] of Array.from(inFlightWrites.entries())) {
+    if (info.userId === targetUid) {
+      inFlightWrites.delete(noteId);
+      stuckInFlightRecoveryCount += 1;
+    }
+  }
+  const queued = readPendingWrites(targetUid);
+  for (const noteId of Object.keys(queued)) {
+    permissionDeniedByNote.delete(noteId);
+  }
+  clearConnectionBackoff();
+  emitQueueChange();
+
+  return flushPendingWrites(targetUid, {
+    forceEnableNetwork: true,
+    timeoutMs: options?.timeoutMs,
+    manual: true,
+    bypassBackoff: true,
+  });
+}
+
+/**
+ * Part D pre-reset backup: before a user-confirmed reset of Firestore's IndexedDB cache,
+ * ensures every pending Firestore note is safely preserved in `sanctuary_pending_writes_<uid>`
+ * (never stripping/truncating user content and always keeping ESV scriptureContent null).
+ */
+export function backupPendingNotesBeforeCacheReset(
+  userId: string,
+  knownNotes?: ReadonlyArray<Note>,
+): number {
+  if (!userId) return 0;
+  const queued = readPendingWrites(userId);
+  const fsPending = firestorePendingByUser.get(userId);
+  let backedUp = Object.keys(queued).length;
+
+  if (fsPending && fsPending.size > 0 && knownNotes) {
+    const byId = new Map<string, Note>();
+    for (const note of knownNotes) {
+      if (note.docId) byId.set(note.docId, note);
+    }
+    for (const noteId of fsPending) {
+      if (queued[noteId]) continue;
+      const note = byId.get(noteId);
+      if (!note) continue;
+      const serialized = serializeNotePayload({
+        title: note.title,
+        authorName: note.authorName,
+        preacher: note.preacher,
+        sermonDate: note.sermonDate,
+        seriesTitle: note.seriesTitle,
+        isPublic: note.isPublic,
+        content: note.content,
+        verses: note.verses,
+        bibleVersion: note.bibleVersion,
+        scriptureContent: note.scriptureContent,
+        tags: note.tags,
+        imageUrls: note.imageUrls,
+        planId: note.planId,
+        planDay: note.planDay,
+      });
+      upsertPendingWrite(userId, noteId, 'update', serialized);
+      backedUp += 1;
+    }
+  }
+  return backedUp;
+}
+
+/**
+ * Refreshes cached auth token expiration metadata (NEVER storing or exposing the token value).
+ */
+export async function refreshAuthDiagnosticsForSync(): Promise<void> {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) {
+      cachedAuthTokenUid = null;
+      cachedAuthTokenExpiresAt = null;
+      return;
+    }
+    cachedAuthTokenUid = currentUser.uid;
+    if (typeof currentUser.getIdTokenResult === 'function') {
+      const result = await currentUser.getIdTokenResult(false);
+      cachedAuthTokenExpiresAt = result?.expirationTime ?? null;
+    }
+  } catch {
+    // Non-fatal diagnostic lookup
+  }
+}
+
+function readAuthDiagnosticsMeta(): {
+  hasCurrentUser: boolean;
+  uidMatchesActiveSyncUser: boolean | null;
+  tokenExpiresAt: string | null;
+  tokenExpired: boolean | null;
+  providerIds: string[];
+} {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) {
+      return {
+        hasCurrentUser: false,
+        uidMatchesActiveSyncUser: activeUserId ? false : null,
+        tokenExpiresAt: null,
+        tokenExpired: null,
+        providerIds: [],
+      };
+    }
+    const expiresAt =
+      cachedAuthTokenUid === currentUser.uid ? cachedAuthTokenExpiresAt : null;
+    const expiresMs = expiresAt ? Date.parse(expiresAt) : NaN;
+    const tokenExpired = Number.isFinite(expiresMs) ? expiresMs <= Date.now() : null;
+    const providerIds = Array.isArray(currentUser.providerData)
+      ? currentUser.providerData
+          .map((p) => p?.providerId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [];
+    return {
+      hasCurrentUser: true,
+      uidMatchesActiveSyncUser: activeUserId ? currentUser.uid === activeUserId : null,
+      tokenExpiresAt: expiresAt,
+      tokenExpired,
+      providerIds,
+    };
+  } catch {
+    return {
+      hasCurrentUser: false,
+      uidMatchesActiveSyncUser: null,
+      tokenExpiresAt: null,
+      tokenExpired: null,
+      providerIds: [],
+    };
+  }
+}
+
+/**
  * Builds a copy-safe diagnostics payload containing ONLY metadata, sizes/counts,
- * app version, online state, error code/message, and queue metadata.
- * STRICT GUARANTEE: NEVER includes note content, scripture text, or note titles.
+ * app version, online state, network transitions, auth presence/expiry (no token),
+ * tab/persistence metadata, error code/message, and queue metadata.
+ * STRICT GUARANTEE: NEVER includes note content, scripture text, auth tokens, or note titles.
  */
 export function buildSyncDiagnosticsText(
   userId?: string | null,
@@ -1103,12 +1283,14 @@ export function buildSyncDiagnosticsText(
       entry.operation,
       entry.payload as SerializedNotePayload & Record<string, unknown>,
     );
+    const inFlightInfo = inFlightWrites.get(entry.noteId);
     return {
       noteId: entry.noteId,
       operation: entry.operation,
       version: entry.version,
       queuedAt: new Date(entry.queuedAt).toISOString(),
-      inFlight: inFlightWrites.has(entry.noteId),
+      inFlight: Boolean(inFlightInfo),
+      inFlightAgeMs: inFlightInfo ? Math.max(0, Date.now() - inFlightInfo.startedAt) : null,
       permissionPaused: Boolean(
         permissionDeniedByNote.get(entry.noteId)?.version === entry.version,
       ),
@@ -1137,6 +1319,16 @@ export function buildSyncDiagnosticsText(
     lastAttemptAt: lastAttemptAt ? new Date(lastAttemptAt).toISOString() : null,
     nextRetryAllowedAt: nextRetryAllowedAt ? new Date(nextRetryAllowedAt).toISOString() : null,
     consecutiveConnectionFailures,
+    stuckInFlightRecoveryCount,
+    network: getNetworkDiagnostics(),
+    auth: readAuthDiagnosticsMeta(),
+    persistence: {
+      tabManager: 'persistentMultipleTabManager',
+      visibilityState: typeof document !== 'undefined' ? document.visibilityState : null,
+      indexedDbAvailable: typeof indexedDB !== 'undefined',
+      localStorageAvailable: typeof window !== 'undefined' && Boolean(window.localStorage),
+      broadcastChannelAvailable: typeof BroadcastChannel !== 'undefined',
+    },
     error: syncErrorDetail
       ? {
           category: syncErrorDetail.category,
@@ -1332,6 +1524,10 @@ export function resetWriteQueueForTests(): void {
   lastAttemptAt = null;
   consecutiveConnectionFailures = 0;
   nextRetryAllowedAt = null;
+  nextAttemptId = 1;
+  stuckInFlightRecoveryCount = 0;
+  cachedAuthTokenExpiresAt = null;
+  cachedAuthTokenUid = null;
   activeFlushPromise = null;
   activeFlushUserId = null;
   if (reconnectUnsubscribe) {

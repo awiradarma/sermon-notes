@@ -4,10 +4,28 @@ import { db } from './firebase';
 
 export const NETWORK_SYNC_CHANNEL = 'sanctuary_network_sync';
 export const WAIT_FOR_PENDING_WRITES_TIMEOUT_MS = 8_000;
+export const NETWORK_TRANSITION_TIMEOUT_MS = 5_000;
 
 export interface FirestoreSyncWaitResult {
   status: 'synced' | 'timeout' | 'error' | 'offline';
   error?: unknown;
+}
+
+export interface NetworkTransitionRecord {
+  target: 'enable' | 'disable';
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  status: 'in-progress' | 'ok' | 'timeout' | 'error';
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface NetworkDiagnostics {
+  firestoreNetworkEnabled: boolean | null;
+  currentOnline: boolean;
+  transitionCount: number;
+  lastTransition: NetworkTransitionRecord | null;
 }
 
 type NetworkListener = () => void;
@@ -18,6 +36,8 @@ let currentOnline: boolean = readNavigatorOnline();
 let lastObservedNavigatorOnline: boolean = currentOnline;
 let firestoreNetworkEnabled: boolean | null = null;
 let transitionChain: Promise<void> = Promise.resolve();
+let transitionCount = 0;
+let lastTransition: NetworkTransitionRecord | null = null;
 let onlineHandler: (() => void) | null = null;
 let offlineHandler: (() => void) | null = null;
 let visibilityHandler: (() => void) | null = null;
@@ -53,44 +73,142 @@ function broadcastNetworkState(online: boolean): void {
   }
 }
 
+function runBoundedNetworkCall(
+  fn: () => Promise<void>,
+  timeoutMs: number,
+): Promise<{ status: 'ok' } | { status: 'timeout' } | { status: 'error'; error: unknown }> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (
+      res: { status: 'ok' } | { status: 'timeout' } | { status: 'error'; error: unknown },
+    ) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      resolve(res);
+    };
+
+    timer = setTimeout(() => {
+      finish({ status: 'timeout' });
+    }, Math.max(1, timeoutMs));
+
+    try {
+      Promise.resolve(fn()).then(
+        () => finish({ status: 'ok' }),
+        (err) => finish({ status: 'error', error: err }),
+      );
+    } catch (err) {
+      finish({ status: 'error', error: err });
+    }
+  });
+}
+
 /**
- * Serialized, multi-tab-safe wrapper around Firestore disableNetwork / enableNetwork.
- * Deduplicates normal transitions so Firestore is never spammed on flaky radio flaps,
- * while `force: true` bypasses the cached flag (needed for manual Sync now and PWA resume).
+ * Serialized, multi-tab-safe, bounded wrapper around Firestore disableNetwork / enableNetwork.
+ * Every transition is bounded by `timeoutMs` (default 5s) so a hung IndexedDB lease or stalled
+ * WebChannel can NEVER poison `transitionChain` or block subsequent `force: true` enable calls.
  */
 export function setFirestoreNetworkEnabled(
   enabled: boolean,
-  options?: { force?: boolean },
+  options?: { force?: boolean; timeoutMs?: number },
 ): Promise<void> {
-  if (!options?.force && firestoreNetworkEnabled === enabled) {
+  if (
+    !options?.force &&
+    firestoreNetworkEnabled === enabled &&
+    lastTransition?.status !== 'timeout' &&
+    lastTransition?.status !== 'error'
+  ) {
     return transitionChain;
   }
+
+  const target: 'enable' | 'disable' = enabled ? 'enable' : 'disable';
+  const timeoutMs = options?.timeoutMs ?? NETWORK_TRANSITION_TIMEOUT_MS;
   firestoreNetworkEnabled = enabled;
 
-  transitionChain = transitionChain
+  const prevChain = transitionChain;
+  const nextChain = prevChain
     .catch(() => {})
     .then(async () => {
       if (!db) return;
-      try {
+      const startedMs = Date.now();
+      transitionCount += 1;
+      const record: NetworkTransitionRecord = {
+        target,
+        startedAt: new Date(startedMs).toISOString(),
+        finishedAt: null,
+        durationMs: null,
+        status: 'in-progress',
+      };
+      lastTransition = record;
+
+      const fn = enabled
+        ? typeof enableNetwork === 'function'
+          ? () => enableNetwork(db)
+          : null
+        : typeof disableNetwork === 'function'
+          ? () => disableNetwork(db)
+          : null;
+
+      if (!fn) {
+        record.status = 'ok';
+        record.finishedAt = new Date().toISOString();
+        record.durationMs = Date.now() - startedMs;
+        return;
+      }
+
+      const outcome = await runBoundedNetworkCall(fn, timeoutMs);
+      const finishedMs = Date.now();
+      record.finishedAt = new Date(finishedMs).toISOString();
+      record.durationMs = finishedMs - startedMs;
+
+      if (outcome.status === 'ok') {
+        record.status = 'ok';
+        firestoreNetworkEnabled = enabled;
+      } else if (outcome.status === 'timeout') {
+        record.status = 'timeout';
+        record.errorCode = 'timeout';
+        record.errorMessage = `Firestore ${target}Network timed out after ${timeoutMs}ms`;
+        // Do not claim network is enabled if enableNetwork timed out — allow future resume/Sync now to retry
         if (enabled) {
-          if (typeof enableNetwork === 'function') {
-            await enableNetwork(db);
+          firestoreNetworkEnabled = null;
+        }
+        console.warn(record.errorMessage);
+      } else {
+        record.status = 'error';
+        const err = outcome.error;
+        if (err && typeof err === 'object') {
+          if ('code' in err && typeof (err as { code?: unknown }).code === 'string') {
+            record.errorCode = (err as { code: string }).code;
           }
-        } else {
-          if (typeof disableNetwork === 'function') {
-            await disableNetwork(db);
+          if ('message' in err && typeof (err as { message?: unknown }).message === 'string') {
+            record.errorMessage = (err as { message: string }).message;
           }
         }
-      } catch (err) {
-        // Multi-tab lock / terminated / test environment: log and fail gracefully without breaking UI
+        if (enabled) {
+          firestoreNetworkEnabled = null;
+        }
         console.error(
           `Firestore ${enabled ? 'enableNetwork' : 'disableNetwork'} failed:`,
-          err,
+          outcome.error,
         );
       }
     });
 
-  return transitionChain;
+  transitionChain = nextChain;
+  return nextChain;
+}
+
+export function getNetworkDiagnostics(): NetworkDiagnostics {
+  return {
+    firestoreNetworkEnabled,
+    currentOnline,
+    transitionCount,
+    lastTransition: lastTransition ? { ...lastTransition } : null,
+  };
 }
 
 async function runReconnectFlushHandlers(): Promise<void> {
@@ -307,6 +425,8 @@ export function resetNetworkControllerForTests(): void {
   lastObservedNavigatorOnline = currentOnline;
   firestoreNetworkEnabled = null;
   transitionChain = Promise.resolve();
+  transitionCount = 0;
+  lastTransition = null;
   statusListeners.clear();
   reconnectHandlers.clear();
 }

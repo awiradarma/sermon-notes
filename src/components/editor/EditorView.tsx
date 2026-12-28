@@ -281,6 +281,12 @@ export function EditorView({
         });
       }
     };
+    const handleWindowFocus = () => {
+      // Only re-clamp viewport metrics on window.focus — NEVER blur the body editor here,
+      // because iOS Safari can fire window.focus while focusing contenteditable before
+      // visualViewport shrinks (keyboardOpen is still false for ~250ms).
+      syncViewport(false);
+    };
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         handleResume();
@@ -291,7 +297,7 @@ export function EditorView({
     window.addEventListener('resize', handleResizeOrScroll);
     window.addEventListener('orientationchange', handleResizeOrScroll);
     window.addEventListener('pageshow', handleResume);
-    window.addEventListener('focus', handleResume);
+    window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.visualViewport?.addEventListener('resize', handleResizeOrScroll);
     window.visualViewport?.addEventListener('scroll', handleResizeOrScroll);
@@ -305,7 +311,7 @@ export function EditorView({
       window.removeEventListener('resize', handleResizeOrScroll);
       window.removeEventListener('orientationchange', handleResizeOrScroll);
       window.removeEventListener('pageshow', handleResume);
-      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.visualViewport?.removeEventListener('resize', handleResizeOrScroll);
       window.visualViewport?.removeEventListener('scroll', handleResizeOrScroll);
@@ -2402,7 +2408,9 @@ export function EditorView({
         className={
           isPhoneFocusMode
             ? 'w-full max-w-3xl mx-auto flex-1 min-h-0 flex flex-col relative z-10'
-            : 'max-w-3xl w-full mx-auto flex-1 flex flex-col relative z-10 pt-2.5 pb-16 sm:pb-24 px-3 sm:px-4'
+            : `max-w-3xl w-full mx-auto flex-1 flex flex-col relative z-10 pt-2.5 ${
+                isPhoneViewport && viewportMetrics.keyboardOpen ? 'pb-64' : 'pb-16 sm:pb-24'
+              } px-3 sm:px-4`
         }
       >
         {/* Phone pre-typing quick type switcher (disappears once typing starts, saved, or in focus mode) */}
@@ -2481,11 +2489,18 @@ export function EditorView({
         {!isPhoneFocusMode && (
           <input
             type="text"
+            enterKeyHint="next"
             placeholder={isNewReflection ? 'Reflection Title *' : 'Sermon Title *'}
             value={title}
             onChange={(e) => {
               markUserEdited();
               setTitle(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                editorHandleRef.current?.focus();
+              }
             }}
             className="w-full text-xl sm:text-2xl font-bold bg-transparent border-b border-border/70 pb-1.5 sm:pb-2 mb-2 sm:mb-2.5 outline-none placeholder:text-muted-foreground focus:border-primary transition-colors shrink-0"
           />

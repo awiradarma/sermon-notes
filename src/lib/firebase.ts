@@ -98,25 +98,52 @@ export async function signOutAndClearLocalData(): Promise<void> {
   });
 
   // 4. Clear Firestore IndexedDB persistence (safe in multi-tab & test environments)
+  await resetFirestoreCachePreservingLocalData();
+}
+
+/**
+ * Safely clears ONLY Firestore's local IndexedDB persistence cache without signing out
+ * and without touching user localStorage drafts (`sanctuary_draft_*`) or queued writes
+ * (`sanctuary_pending_writes_*`). Bounded so a wedged IndexedDB lock cannot hang forever.
+ * Used as a user-confirmed last-resort recovery when IndexedDB's mutation queue is poisoned.
+ */
+export async function resetFirestoreCachePreservingLocalData(
+  timeoutMs: number = 4_000,
+): Promise<void> {
+  const withTimeout = async (fn: () => Promise<unknown>): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        fn(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  };
+
   try {
     if (typeof terminate === "function" && typeof clearIndexedDbPersistence === "function" && db) {
-      await terminate(db);
-      await clearIndexedDbPersistence(db);
+      await withTimeout(() => terminate(db));
+      await withTimeout(() => clearIndexedDbPersistence(db));
+      return;
     }
   } catch {
-    // Multi-tab 'failed-precondition' or unavailable IndexedDB:
-    // sibling tabs reload via BroadcastChannel; fallback direct IDB delete if supported
-    try {
-      if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
-        const dbs = await indexedDB.databases();
-        for (const info of dbs) {
-          if (info.name && /^firestore\//i.test(info.name)) {
-            indexedDB.deleteDatabase(info.name);
-          }
+    // Fall through to direct Firestore-only IDB database deletion if supported
+  }
+
+  try {
+    if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
+      const dbs = await indexedDB.databases();
+      for (const info of dbs) {
+        if (info.name && /^firestore\//i.test(info.name)) {
+          indexedDB.deleteDatabase(info.name);
         }
       }
-    } catch {
-      // Non-fatal in private/sandboxed browsers
     }
+  } catch {
+    // Non-fatal in private/sandboxed browsers
   }
 }

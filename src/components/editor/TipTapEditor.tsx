@@ -117,6 +117,9 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
     const [isEditorFocused, setIsEditorFocused] = useState(false);
     const [isMoreFormatOpen, setIsMoreFormatOpen] = useState(false);
     const [formatMask, setFormatMask] = useState(0);
+    const [isDocEmpty, setIsDocEmpty] = useState<boolean>(
+      () => content.replace(/<[^>]+>/g, '').trim().length === 0,
+    );
     const [isMobile, setIsMobile] = useState<boolean>(() =>
       typeof window !== 'undefined' ? window.innerWidth < 768 : false,
     );
@@ -164,8 +167,10 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
           to: editor.state.selection.to,
         };
         syncFormatMask(editor);
+        const hasText = hasNonWhitespaceText(editor.state.doc);
+        setIsDocEmpty((prev) => (prev === !hasText ? prev : !hasText));
         if (deferHtmlRef.current && onBodyActivityRef.current) {
-          onBodyActivityRef.current(hasNonWhitespaceText(editor.state.doc));
+          onBodyActivityRef.current(hasText);
         } else {
           onChangeRef.current(editor.getHTML());
         }
@@ -178,6 +183,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
         syncFormatMask(editor);
       },
       onFocus: ({ editor }) => {
+        toolbarInteractingRef.current = false;
         lastSelectionRef.current = {
           from: editor.state.selection.from,
           to: editor.state.selection.to,
@@ -769,17 +775,39 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
         <div
           ref={bodyScrollRef}
           data-testid="editor-writing-area"
+          onClick={(e) => {
+            const target = e.target as Node | null;
+            const proseEl = bodyScrollRef.current?.querySelector('.ProseMirror');
+            if (
+              !editor.isFocused ||
+              (target && proseEl && target !== proseEl && !proseEl.contains(target))
+            ) {
+              editor.commands.focus('end');
+            }
+          }}
           className={
             phoneFocusMode
-              ? `order-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-2.5 bg-background sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full`
-              : `order-2 px-3.5 py-3.5 md:px-8 md:py-6 bg-card shadow-sm border-x border-b border-border ${
+              ? `order-1 relative flex flex-col flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-2.5 bg-background sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full cursor-text`
+              : `order-2 relative flex flex-col px-3.5 py-3.5 md:px-8 md:py-6 bg-card shadow-sm border-x border-b border-border ${
                   dockAboveKeyboard ? 'border-t rounded-xl' : 'rounded-b-xl'
                 } ${
                   isPhoneViewport ? 'flex-1 min-h-[240px]' : 'min-h-[55vh]'
-                } sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full transition-all duration-200`
+                } sanctuary-editor-prose prose dark:prose-invert ${effectiveFontClass} max-w-full transition-all duration-200 cursor-text`
           }
         >
-          <EditorContent editor={editor} />
+          {isDocEmpty && (
+            <div
+              aria-hidden="true"
+              data-testid="editor-body-placeholder"
+              className="pointer-events-none select-none absolute top-3.5 left-3.5 md:top-6 md:left-8 text-muted-foreground/60 text-base leading-normal"
+            >
+              Tap to start writing your sermon notes…
+            </div>
+          )}
+          <EditorContent
+            editor={editor}
+            className="flex-1 flex flex-col min-h-[240px] h-full"
+          />
         </div>
       </div>
     );

@@ -7,13 +7,19 @@ import {
   Copy,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Smartphone,
   X,
 } from 'lucide-react';
 import { AppDataContext } from '../../lib/appDataContext';
+import { resetFirestoreCachePreservingLocalData } from '../../lib/firebase';
 import {
+  backupPendingNotesBeforeCacheReset,
   buildSyncDiagnosticsText,
+  getActiveSyncUser,
   getPendingNoteSummaries,
+  refreshAuthDiagnosticsForSync,
+  replayQueuedWritesNow,
   useSyncStatus,
   type SyncErrorCategory,
 } from '../../lib/writeQueue';
@@ -22,6 +28,7 @@ interface SyncDetailSheetProps {
   open: boolean;
   onClose: () => void;
   userId?: string | null;
+  onReloadApp?: () => void;
 }
 
 const CATEGORY_LABELS: Record<SyncErrorCategory, string> = {
@@ -67,7 +74,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
-export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps) {
+export function SyncDetailSheet({ open, onClose, userId, onReloadApp }: SyncDetailSheetProps) {
   const {
     isOnline,
     pendingCount,
@@ -81,6 +88,18 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
   const appData = useContext(AppDataContext);
   const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [isConfirmingCacheReset, setIsConfirmingCacheReset] = useState(false);
+  const [isResettingCache, setIsResettingCache] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    void refreshAuthDiagnosticsForSync();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open || !nextRetryAllowedAt) return;
@@ -91,15 +110,6 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
   }, [open, nextRetryAllowedAt]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2500);
     return () => clearTimeout(timer);
@@ -107,6 +117,7 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
 
   if (!open) return null;
 
+  const resolvedUserId = userId ?? getActiveSyncUser();
   const pendingSummaries = getPendingNoteSummaries(userId, appData?.notes?.notes);
   const hasError = Boolean(syncError || syncErrorDetail);
   const category = syncErrorDetail?.category;
@@ -116,6 +127,10 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
     nextRetryAllowedAt && nextRetryAllowedAt > nowMs
       ? Math.ceil((nextRetryAllowedAt - nowMs) / 1000)
       : 0;
+  const showLastResortRecovery =
+    isOnline &&
+    !retryBlockedByClassification &&
+    (category === 'connection' || pendingCount > 0);
 
   let plainStateHeading = 'All notes synced';
   let plainStateBody = 'Your notes are up to date with the cloud.';
@@ -141,10 +156,30 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
   }
 
   const handleCopyDiagnostics = async () => {
+    await refreshAuthDiagnosticsForSync();
     const text = buildSyncDiagnosticsText(userId);
     const ok = await copyTextSafe(text);
     if (ok) {
       setCopied(true);
+    }
+  };
+
+  const handleConfirmResetCache = async () => {
+    if (isResettingCache) return;
+    setIsResettingCache(true);
+    try {
+      if (resolvedUserId) {
+        // Back up every pending Firestore note into localStorage queue before clearing Firestore IndexedDB
+        backupPendingNotesBeforeCacheReset(resolvedUserId, appData?.notes?.notes);
+      }
+      await resetFirestoreCachePreservingLocalData();
+      if (onReloadApp) {
+        onReloadApp();
+      } else if (typeof window !== 'undefined' && window.location?.reload) {
+        window.location.reload();
+      }
+    } finally {
+      setIsResettingCache(false);
     }
   };
 
@@ -281,6 +316,71 @@ export function SyncDetailSheet({ open, onClose, userId }: SyncDetailSheetProps)
             <p className="text-[11px] text-muted-foreground">
               Waiting ~{retryCooldownRemainingSec}s between retries to protect battery and network.
             </p>
+          )}
+
+          {/* Safe Recovery Section (Replay fresh write; last-resort user-confirmed cache reset) */}
+          {showLastResortRecovery && (
+            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Recovery tools
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="replay-queued-writes-btn"
+                  disabled={isSyncing || isResettingCache}
+                  onClick={() => {
+                    void replayQueuedWritesNow(resolvedUserId);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Replay queued writes</span>
+                </button>
+
+                {!isConfirmingCacheReset ? (
+                  <button
+                    type="button"
+                    data-testid="reset-sync-cache-btn"
+                    disabled={isResettingCache}
+                    onClick={() => setIsConfirmingCacheReset(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 transition-colors disabled:opacity-60"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset local sync cache</span>
+                  </button>
+                ) : (
+                  <div className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
+                    <p className="text-[11px] text-foreground leading-relaxed">
+                      Clears Firestore&apos;s local IndexedDB sync cache and reloads the app. Your
+                      notes and local drafts on this phone are backed up first and re-queued to
+                      sync automatically — nothing is deleted.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="confirm-reset-sync-cache-btn"
+                        disabled={isResettingCache}
+                        onClick={() => {
+                          void handleConfirmResetCache();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition-colors disabled:opacity-60"
+                      >
+                        {isResettingCache ? 'Resetting…' : 'Confirm reset & reload'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsConfirmingCacheReset(false)}
+                        disabled={isResettingCache}
+                        className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
 

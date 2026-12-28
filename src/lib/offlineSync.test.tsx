@@ -27,7 +27,19 @@ const fs = vi.hoisted(() => ({
 const useAuthMock = vi.hoisted(() => vi.fn());
 
 vi.mock('firebase/firestore', () => fs);
-vi.mock('./firebase', () => ({ db: { __db: true } }));
+vi.mock('./firebase', () => ({
+  db: { __db: true },
+  auth: {
+    currentUser: {
+      uid: 'u1',
+      providerData: [{ providerId: 'password' }],
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: 'SECRET_JWT_TOKEN_MUST_NEVER_LEAK',
+        expirationTime: '2026-12-28T18:00:00.000Z',
+      }),
+    },
+  },
+}));
 vi.mock('../components/auth/AuthProvider', () => ({ useAuth: useAuthMock }));
 
 import {
@@ -40,6 +52,7 @@ import {
   upsertPendingWrite,
 } from './draftStorage';
 import {
+  getNetworkDiagnostics,
   initNetworkController,
   isOnline,
   resetNetworkControllerForTests,
@@ -48,6 +61,7 @@ import {
 } from './networkStatus';
 import {
   FLUSH_SYNC_TIMEOUT_MS,
+  backupPendingNotesBeforeCacheReset,
   buildSyncDiagnosticsText,
   enqueueNoteWrite,
   flushPendingWrites,
@@ -55,6 +69,8 @@ import {
   isNotePendingSync,
   manualSyncNow,
   reconcileSnapshotPendingState,
+  refreshAuthDiagnosticsForSync,
+  replayQueuedWritesNow,
   resetWriteQueueForTests,
   setActiveSyncUser,
   useSyncStatus,
@@ -852,6 +868,108 @@ describe('Offline-first draft storage, write coalescing, network gating & quiet 
       const manualAuthRes = await act(async () => await manualSyncNow('u1'));
       expect(manualAuthRes).toBe(false);
       expect(fs.setDoc.mock.calls.length).toBe(setDocCountAfterAuthErr);
+    });
+
+    it('v1.9.13 Part B/C/D: bounds hung enable/disable transitions, evicts stuck inFlight after timeout so Replay/Sync now dispatches fresh setDoc, expands diagnostics without leaking tokens, and preserves data before cache reset', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      // 1. Part B: A hung disableNetwork transition is bounded by timeout and NEVER poisons a later force-enable
+      fs.disableNetwork.mockImplementationOnce(() => new Promise<void>(() => {}));
+      await setFirestoreNetworkEnabled(false, { force: true, timeoutMs: 30 });
+      expect(getNetworkDiagnostics().lastTransition?.status).toBe('timeout');
+
+      fs.enableNetwork.mockResolvedValueOnce(undefined);
+      await setFirestoreNetworkEnabled(true, { force: true, timeoutMs: 200 });
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
+      expect(getNetworkDiagnostics().lastTransition?.status).toBe('ok');
+      expect(getNetworkDiagnostics().firestoreNetworkEnabled).toBe(true);
+
+      // 2. Part C: Stuck inFlight write is evicted on timeout so subsequent Replay/Sync now dispatches a FRESH setDoc
+      fs.setDoc.mockImplementationOnce(() => new Promise<void>(() => {}));
+      saveEditorDraft({
+        noteId: 'dec27-stuck',
+        userId: 'u1',
+        isNewNote: false,
+        title: 'Judge Not?',
+        preacher: 'Daniel Mollenkopf',
+        sermonDate: '2026-12-27',
+        seriesTitle: '',
+        versesText: 'Matthew 7:1-6',
+        tags: ['matthew'],
+        content: '<p>Preserved Dec 27 sermon content</p>',
+        isPublic: false,
+        savedLocallyAt: Date.now(),
+        hasSubmittedSave: true,
+      });
+
+      act(() => {
+        enqueueNoteWrite('u1', 'dec27-stuck', 'update', {
+          title: 'Judge Not?',
+          content: '<p>Preserved Dec 27 sermon content</p>',
+        });
+      });
+      expect(fs.setDoc).toHaveBeenCalledTimes(1);
+
+      // First flush times out -> evicts stuck inFlight while keeping queue & draft intact
+      const timedOut = await act(async () => await manualSyncNow('u1', { timeoutMs: 40 }));
+      expect(timedOut).toBe(false);
+      expect(readPendingWrites('u1')['dec27-stuck']).toBeDefined();
+      expect(loadEditorDraft('u1', 'dec27-stuck')?.content).toBe(
+        '<p>Preserved Dec 27 sermon content</p>',
+      );
+
+      // Check expanded Part B diagnostics: network, auth expiry (NO token!), persistence, inFlight evicted
+      await refreshAuthDiagnosticsForSync();
+      const diagText = buildSyncDiagnosticsText('u1', '1.9.13');
+      const diag = JSON.parse(diagText);
+      expect(diag.queuedWrites[0].inFlight).toBe(false);
+      expect(diag.stuckInFlightRecoveryCount).toBeGreaterThanOrEqual(1);
+      expect(diag.network.firestoreNetworkEnabled).toBe(true);
+      expect(diag.network.lastTransition.status).toBe('ok');
+      expect(diag.auth.hasCurrentUser).toBe(true);
+      expect(diag.auth.tokenExpiresAt).toBe('2026-12-28T18:00:00.000Z');
+      expect(diag.persistence.tabManager).toBe('persistentMultipleTabManager');
+      // Hard privacy check: NEVER leak auth token or note content
+      expect(diagText).not.toContain('SECRET_JWT_TOKEN_MUST_NEVER_LEAK');
+      expect(diagText).not.toContain('Preserved Dec 27 sermon content');
+
+      // Now Replay dispatches a FRESH setDoc (2nd call) and succeeds!
+      fs.setDoc.mockResolvedValueOnce(undefined);
+      const replayed = await act(async () => await replayQueuedWritesNow('u1', { timeoutMs: 200 }));
+      expect(replayed).toBe(true);
+      expect(fs.setDoc).toHaveBeenCalledTimes(2);
+      expect(readPendingWrites('u1')).toEqual({});
+
+      // 3. Part D: Pre-cache-reset backup preserves legacy Firestore-only pending note into localStorage queue (stripping ESV!)
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'legacy-fs-1', hasPendingWrites: true }]);
+      });
+      const backedUpCount = backupPendingNotesBeforeCacheReset('u1', [
+        {
+          docId: 'legacy-fs-1',
+          userId: 'u1',
+          title: 'Legacy Sermon',
+          preacher: 'Pastor Bob',
+          sermonDate: new Date('2026-12-27T12:00:00Z'),
+          seriesTitle: '',
+          verses: ['Matthew 7:1-6'],
+          tags: ['matthew'],
+          imageUrls: [],
+          content: '<p>Must survive cache reset</p>',
+          bibleVersion: 'ESV',
+          scriptureContent: '<p>ESV_MUST_BE_STRIPPED</p>',
+          isPublic: false,
+          heartCount: 0,
+          updatedAt: new Date('2026-12-27T13:00:00Z'),
+        },
+      ]);
+      expect(backedUpCount).toBe(1);
+      const backedEntry = readPendingWrites('u1')['legacy-fs-1'];
+      expect(backedEntry.payload.content).toBe('<p>Must survive cache reset</p>');
+      expect(backedEntry.payload.scriptureContent).toBeNull();
+      expect(JSON.stringify(localStorage)).not.toContain('ESV_MUST_BE_STRIPPED');
     });
   });
 
