@@ -34,6 +34,12 @@ let uiState: FirestoreNetworkUiState = {
   stillOfflineNotice: false,
 };
 const uiListeners = new Set<() => void>();
+const onEnableFlushCallbacks = new Set<() => void>();
+
+export function registerNetworkEnableFlush(cb: () => void): () => void {
+  onEnableFlushCallbacks.add(cb);
+  return () => onEnableFlushCallbacks.delete(cb);
+}
 
 function emitUiState(next: Partial<FirestoreNetworkUiState>): void {
   const manualReconnect = next.manualReconnect ?? uiState.manualReconnect;
@@ -84,6 +90,7 @@ function enableAndFlush(): Promise<void> {
   return runTransition(async () => {
     try {
       await enableNetwork(db);
+      onEnableFlushCallbacks.forEach((cb) => cb());
       if (typeof waitForPendingWrites === 'function') void Promise.resolve(waitForPendingWrites(db)).catch(() => {});
     } catch (err) { console.error('Firestore enableNetwork failed:', err); }
   });

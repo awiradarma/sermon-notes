@@ -34,6 +34,7 @@ import {
   getDefaultAdvancedViews,
 } from './hooks'
 import { resetNoteSyncStatus, useNoteSyncStatus } from './noteSyncStatus'
+import { resetPendingNoteEditsMemory } from './pendingNoteEdits'
 
 const user = { uid: 'user-1' }
 
@@ -62,6 +63,8 @@ const noteData = (over: Record<string, unknown> = {}) => ({
 })
 
 beforeEach(() => {
+  window.localStorage.clear()
+  resetPendingNoteEditsMemory()
   resetNoteSyncStatus()
   fs.collection.mockImplementation((_db: unknown, name: string) => ({ _col: name }))
   fs.doc.mockImplementation((a: { _col?: string }, ...rest: string[]) =>
