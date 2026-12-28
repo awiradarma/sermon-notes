@@ -141,26 +141,52 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
     // Close overflow formatting popover automatically when not in focus mode
     const showMoreFormatPopover = phoneFocusMode && isMoreFormatOpen;
 
-    // Track viewport width & mobile virtual keyboard offset for standalone mobile usage
+    // Track viewport width & mobile virtual keyboard offset (recalculated on PWA resume and clamped to sane bounds)
     useEffect(() => {
       if (typeof window === 'undefined') return;
       const updateViewport = () => {
         setIsMobile(window.innerWidth < 768);
         if (window.visualViewport) {
           const vv = window.visualViewport;
-          const offset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+          const safeInnerHeight = Math.max(1, Math.round(window.innerHeight || 768));
+          const clampedHeight =
+            typeof vv.height === 'number' && Number.isFinite(vv.height) && vv.height > 0
+              ? Math.max(1, Math.min(safeInnerHeight, Math.round(vv.height)))
+              : safeInnerHeight;
+          const clampedOffsetTop =
+            typeof vv.offsetTop === 'number' && Number.isFinite(vv.offsetTop)
+              ? Math.max(0, Math.min(Math.max(0, safeInnerHeight - clampedHeight), Math.round(vv.offsetTop)))
+              : 0;
+          const offset = Math.max(
+            0,
+            Math.min(safeInnerHeight, Math.round(safeInnerHeight - (clampedHeight + clampedOffsetTop))),
+          );
           setKeyboardOffset(offset);
         } else {
           setKeyboardOffset(0);
         }
       };
 
+      const handleVisibilityChange = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          updateViewport();
+        }
+      };
+
       updateViewport();
       window.addEventListener('resize', updateViewport);
+      window.addEventListener('orientationchange', updateViewport);
+      window.addEventListener('pageshow', updateViewport);
+      window.addEventListener('focus', updateViewport);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
       window.visualViewport?.addEventListener('resize', updateViewport);
       window.visualViewport?.addEventListener('scroll', updateViewport);
       return () => {
         window.removeEventListener('resize', updateViewport);
+        window.removeEventListener('orientationchange', updateViewport);
+        window.removeEventListener('pageshow', updateViewport);
+        window.removeEventListener('focus', updateViewport);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.visualViewport?.removeEventListener('resize', updateViewport);
         window.visualViewport?.removeEventListener('scroll', updateViewport);
       };

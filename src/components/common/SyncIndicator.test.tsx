@@ -1,9 +1,26 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { render, screen, act, fireEvent } from '@testing-library/react'
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import { SyncIndicator } from './SyncIndicator'
 import { resetNetworkControllerForTests } from '../../lib/networkStatus'
-import { resetWriteQueueForTests, setActiveSyncUser } from '../../lib/writeQueue'
+import {
+  reconcileSnapshotPendingState,
+  resetWriteQueueForTests,
+  setActiveSyncUser,
+} from '../../lib/writeQueue'
 import { upsertPendingWrite, removePendingWrite } from '../../lib/draftStorage'
+
+const fsMocks = vi.hoisted(() => ({
+  disableNetwork: vi.fn().mockResolvedValue(undefined),
+  enableNetwork: vi.fn().mockResolvedValue(undefined),
+  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
+  doc: vi.fn(),
+  setDoc: vi.fn().mockResolvedValue(undefined),
+  serverTimestamp: vi.fn(() => 'TS'),
+  Timestamp: { fromDate: vi.fn((d: Date) => d) },
+}))
+
+vi.mock('firebase/firestore', () => fsMocks)
+vi.mock('../../lib/firebase', () => ({ db: { __db: true } }))
 
 describe('SyncIndicator', () => {
   const originalOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')
@@ -17,6 +34,11 @@ describe('SyncIndicator', () => {
 
   beforeEach(() => {
     localStorage.clear()
+    vi.clearAllMocks()
+    fsMocks.disableNetwork.mockResolvedValue(undefined)
+    fsMocks.enableNetwork.mockResolvedValue(undefined)
+    fsMocks.waitForPendingWrites.mockResolvedValue(undefined)
+    fsMocks.setDoc.mockResolvedValue(undefined)
     setOnline(true)
     resetNetworkControllerForTests()
     resetWriteQueueForTests()
@@ -60,7 +82,8 @@ describe('SyncIndicator', () => {
     expect(screen.getByText('Synced')).toBeInTheDocument()
   })
 
-  it('shows "Saved on this phone — will sync" when pending writes exist offline, and manual "Sync now" when online', () => {
+  it('shows "Saved on this phone — will sync" when pending writes exist offline, surfaces specific error on Sync now failure, and clears to Synced', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     setOnline(false)
     setActiveSyncUser('u1')
     upsertPendingWrite('u1', 'note-1', 'add', { title: 'Sunday Sermon' })
@@ -69,19 +92,26 @@ describe('SyncIndicator', () => {
     expect(screen.getByText('Saved on this phone — will sync')).toBeInTheDocument()
     expect(screen.queryByTestId('sync-now-btn')).not.toBeInTheDocument()
 
-    // Come online while pending write is still waiting -> shows manual Sync now button
+    // Simulate reconnect where sync fails -> surfaces specific error (never a silent permanent pill)
+    fsMocks.setDoc.mockRejectedValueOnce(
+      Object.assign(new Error('Permission denied'), { code: 'permission-denied' }),
+    )
     act(() => {
       setOnline(true)
       window.dispatchEvent(new Event('online'))
     })
-    expect(screen.getByTestId('sync-now-btn')).toBeInTheDocument()
+
+    await waitFor(() => expect(screen.getByTestId('sync-now-btn')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByTestId('sync-error-message')).toHaveTextContent(/permission-denied/i),
+    )
+
+    // Clicking Sync now retries with force enableNetwork and clears to Synced
+    fsMocks.setDoc.mockResolvedValueOnce(undefined)
     fireEvent.click(screen.getByTestId('sync-now-btn'))
 
-    // Once pending write is cleared -> flips to Synced
-    act(() => {
-      removePendingWrite('u1', 'note-1')
-    })
-    expect(screen.getByText('Synced')).toBeInTheDocument()
-    expect(vi.isMockFunction(fireEvent.click)).toBe(false)
+    await waitFor(() => expect(screen.getByText('Synced')).toBeInTheDocument())
+    removePendingWrite('u1', 'note-1')
+    reconcileSnapshotPendingState('u1', [{ docId: 'note-1', hasPendingWrites: false }])
   })
 })

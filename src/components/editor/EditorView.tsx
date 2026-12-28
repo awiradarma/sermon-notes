@@ -11,6 +11,7 @@ import {
 } from '../../lib/draftStorage';
 import { useOnlineStatus } from '../../lib/networkStatus';
 import { useSyncStatus } from '../../lib/writeQueue';
+import { readClampedViewportMetrics, type ViewportMetrics } from '../../lib/viewport';
 import {
   fetchBibleText,
   getBibleVersionShortLabel,
@@ -99,23 +100,8 @@ function isPhoneWindow(): boolean {
   return window.innerWidth < 640 || (window.innerWidth < 900 && window.innerHeight < 500);
 }
 
-interface ViewportMetrics {
-  width: number;
-  height: number;
-  offsetTop: number;
-  keyboardOpen: boolean;
-}
-
 function readViewportMetrics(): ViewportMetrics {
-  if (typeof window === 'undefined') {
-    return { width: 1024, height: 768, offsetTop: 0, keyboardOpen: false };
-  }
-  const vv = window.visualViewport;
-  const width = Math.round(vv?.width ?? window.innerWidth);
-  const height = Math.round(vv?.height ?? window.innerHeight);
-  const offsetTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
-  const keyboardOpen = vv ? vv.height < window.innerHeight * 0.85 : false;
-  return { width, height, offsetTop, keyboardOpen };
+  return readClampedViewportMetrics();
 }
 
 type ScriptureStatus = 'idle' | 'loading' | 'loaded' | 'error' | 'offline';
@@ -200,23 +186,74 @@ export function EditorView({
     readViewportMetrics(),
   );
   const [isBodyFocused, setIsBodyFocused] = useState(false);
+  const isBodyFocusedRef = useRef(isBodyFocused);
+  useEffect(() => {
+    isBodyFocusedRef.current = isBodyFocused;
+  }, [isBodyFocused]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const update = () => {
-      setIsPhoneViewport(isPhoneWindow());
-      setViewportMetrics(readViewportMetrics());
+    let resumeRafId: number | null = null;
+
+    const syncViewport = (fromResume: boolean) => {
+      const phone = isPhoneWindow();
+      const metrics = readViewportMetrics();
+      setIsPhoneViewport(phone);
+      setViewportMetrics(metrics);
+
+      // On PWA resume (e.g. switching back from Apple Notes), if iOS dismissed the keyboard
+      // (visualViewport height ≈ innerHeight) while body focus state stayed true, exit focus mode cleanly.
+      if (
+        fromResume &&
+        phone &&
+        isBodyFocusedRef.current &&
+        window.visualViewport &&
+        !metrics.keyboardOpen
+      ) {
+        returnToFocusModeRef.current = false;
+        editorHandleRef.current?.blur();
+        setIsBodyFocused(false);
+      }
     };
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
-    window.visualViewport?.addEventListener('resize', update);
-    window.visualViewport?.addEventListener('scroll', update);
+
+    const handleResizeOrScroll = () => syncViewport(false);
+    const handleResume = () => {
+      syncViewport(true);
+      if (typeof window.requestAnimationFrame === 'function') {
+        if (resumeRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(resumeRafId);
+        }
+        resumeRafId = window.requestAnimationFrame(() => {
+          resumeRafId = null;
+          syncViewport(true);
+        });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        handleResume();
+      }
+    };
+
+    syncViewport(false);
+    window.addEventListener('resize', handleResizeOrScroll);
+    window.addEventListener('orientationchange', handleResizeOrScroll);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.visualViewport?.addEventListener('resize', handleResizeOrScroll);
+    window.visualViewport?.addEventListener('scroll', handleResizeOrScroll);
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
-      window.visualViewport?.removeEventListener('resize', update);
-      window.visualViewport?.removeEventListener('scroll', update);
+      if (resumeRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(resumeRafId);
+      }
+      window.removeEventListener('resize', handleResizeOrScroll);
+      window.removeEventListener('orientationchange', handleResizeOrScroll);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.visualViewport?.removeEventListener('resize', handleResizeOrScroll);
+      window.visualViewport?.removeEventListener('scroll', handleResizeOrScroll);
     };
   }, []);
 

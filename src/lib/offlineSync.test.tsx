@@ -37,11 +37,14 @@ import {
   mergeNotesWithPendingWrites,
   readPendingWrites,
   saveEditorDraft,
+  upsertPendingWrite,
 } from './draftStorage';
 import {
   initNetworkController,
   isOnline,
   resetNetworkControllerForTests,
+  setFirestoreNetworkEnabled,
+  triggerReconnectSync,
 } from './networkStatus';
 import {
   enqueueNoteWrite,
@@ -51,6 +54,7 @@ import {
   manualSyncNow,
   reconcileSnapshotPendingState,
   resetWriteQueueForTests,
+  setActiveSyncUser,
   useSyncStatus,
 } from './writeQueue';
 import { AppDataProvider } from './AppDataProvider';
@@ -387,6 +391,121 @@ describe('Offline-first draft storage, write coalescing, network gating & quiet 
       window.dispatchEvent(new Event('online'));
       await waitFor(() => expect(fs.enableNetwork).toHaveBeenCalledTimes(1));
       expect(isOnline()).toBe(true);
+    });
+
+    it('recovers from a missed iOS online event on PWA resume (visibilitychange/pageshow) by re-enabling Firestore and flushing once', async () => {
+      setNavigatorOnline(false);
+      initNetworkController();
+      await waitFor(() => expect(fs.disableNetwork).toHaveBeenCalledTimes(1));
+
+      enqueueNoteWrite('u1', 'missed-online-1', 'add', {
+        title: 'Offline Church Note',
+        preacher: 'Pastor Bob',
+        sermonDate: new Date('2026-12-28T12:00:00Z'),
+        verses: [],
+        tags: [],
+        content: '<p>Saved in airplane mode</p>',
+        isPublic: false,
+        imageUrls: [],
+      });
+      expect(fs.setDoc).not.toHaveBeenCalled();
+
+      // Simulate iOS waking up on Wi-Fi WITHOUT firing window 'online' event
+      setNavigatorOnline(true);
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'visible',
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      await waitFor(() => expect(fs.enableNetwork).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(fs.setDoc).toHaveBeenCalledTimes(1));
+      expect(readPendingWrites('u1')).toEqual({});
+    });
+
+    it('forces enableNetwork on manual Sync now / triggerReconnectSync even when cached network state already says enabled', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+      await setFirestoreNetworkEnabled(true);
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
+
+      // Normal non-forced call is deduplicated
+      await setFirestoreNetworkEnabled(true);
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
+
+      // Manual Sync now / triggerReconnectSync MUST force enableNetwork again
+      await triggerReconnectSync();
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(2);
+
+      await manualSyncNow('u1');
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(3);
+    });
+
+    it('auto-flushes once on app start while online for pre-existing app-queue pending writes', async () => {
+      setNavigatorOnline(true);
+      upsertPendingWrite('u1', 'startup-queued-1', 'update', {
+        title: 'Queued Before Update',
+        content: '<p>Recovered after reload</p>',
+      });
+
+      setActiveSyncUser('u1');
+
+      await waitFor(() => expect(fs.enableNetwork).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(fs.setDoc).toHaveBeenCalledTimes(1));
+      expect(readPendingWrites('u1')).toEqual({});
+    });
+
+    it('auto-flushes and clears legacy pre-1.9.8 Firestore hasPendingWrites (no app-queue entry), and surfaces specific error if waitForPendingWrites fails', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      // 1. Legacy note with hasPendingWrites: true and NO app-queue entry triggers one startup auto-flush and clears badge
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'legacy-v197', hasPendingWrites: true }]);
+      });
+
+      await waitFor(() => expect(fs.enableNetwork).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(fs.waitForPendingWrites).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(isNotePendingSync('u1', 'legacy-v197')).toBe(false));
+
+      // 2. If a legacy pending mutation fails to flush on manual Sync now, surface a real specific error and log it
+      const permErr = Object.assign(new Error('Missing permissions'), { code: 'permission-denied' });
+      fs.waitForPendingWrites.mockRejectedValueOnce(permErr);
+
+      const statusHolder: { current?: ReturnType<typeof useSyncStatus> } = {};
+      function LegacyProbe() {
+        const s = useSyncStatus('u1');
+        React.useEffect(() => {
+          statusHolder.current = s;
+        }, [s]);
+        return null;
+      }
+      render(<LegacyProbe />);
+
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'legacy-stuck', hasPendingWrites: true }]);
+      });
+      expect(isNotePendingSync('u1', 'legacy-stuck')).toBe(true);
+
+      await act(async () => {
+        await manualSyncNow('u1');
+      });
+
+      expect(console.error).toHaveBeenCalled();
+      await waitFor(() =>
+        expect(statusHolder.current?.syncError).toContain('permission-denied'),
+      );
+      expect(isNotePendingSync('u1', 'legacy-stuck')).toBe(true);
+
+      // 3. Subsequent manual Sync now succeeds -> clears badge and error
+      fs.waitForPendingWrites.mockResolvedValueOnce(undefined);
+      await act(async () => {
+        await manualSyncNow('u1');
+      });
+      await waitFor(() => expect(isNotePendingSync('u1', 'legacy-stuck')).toBe(false));
+      await waitFor(() => expect(statusHolder.current?.syncError).toBeNull());
     });
   });
 

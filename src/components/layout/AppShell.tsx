@@ -60,15 +60,23 @@ export function AppShell({
     document.addEventListener('focusin', handleFocus);
     document.addEventListener('focusout', handleBlur);
 
-    if (!window.visualViewport) {
-      return () => {
-        document.removeEventListener('focusin', handleFocus);
-        document.removeEventListener('focusout', handleBlur);
-      };
-    }
-
     const handleResize = () => {
-      const isVisible = window.visualViewport!.height < window.innerHeight * 0.85;
+      if (!window.visualViewport) {
+        const activeEl = document.activeElement;
+        const isEditableFocused = Boolean(
+          activeEl &&
+            (activeEl.tagName === 'INPUT' ||
+              activeEl.tagName === 'TEXTAREA' ||
+              (activeEl as HTMLElement).contentEditable === 'true'),
+        );
+        if (!isEditableFocused) {
+          setIsKeyboardVisible(false);
+        }
+        return;
+      }
+      const vvHeight = window.visualViewport.height;
+      const isVisible =
+        Number.isFinite(vvHeight) && vvHeight > 0 && vvHeight < window.innerHeight * 0.85;
       if (isVisible) {
         setIsKeyboardVisible(true);
       } else {
@@ -85,10 +93,35 @@ export function AppShell({
       }
     };
 
-    window.visualViewport.addEventListener('resize', handleResize);
+    const handleResume = () => {
+      if (window.visualViewport) {
+        const vvHeight = window.visualViewport.height;
+        const isVisible =
+          Number.isFinite(vvHeight) && vvHeight > 0 && vvHeight < window.innerHeight * 0.85;
+        if (!isVisible) {
+          setIsKeyboardVisible(false);
+          return;
+        }
+      }
+      handleResize();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleResume();
+      }
+    };
+
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.visualViewport?.addEventListener('resize', handleResize);
     return () => {
       document.removeEventListener('focusin', handleFocus);
       document.removeEventListener('focusout', handleBlur);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.visualViewport?.removeEventListener('resize', handleResize);
     };
   }, []);

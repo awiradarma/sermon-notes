@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from 'react';
-import * as firestore from 'firebase/firestore';
+import { disableNetwork, enableNetwork, waitForPendingWrites } from 'firebase/firestore';
 import { db } from './firebase';
 
 export const NETWORK_SYNC_CHANNEL = 'sanctuary_network_sync';
 export const WAIT_FOR_PENDING_WRITES_TIMEOUT_MS = 8_000;
+
+export interface FirestoreSyncWaitResult {
+  status: 'synced' | 'timeout' | 'error' | 'offline';
+  error?: unknown;
+}
 
 type NetworkListener = () => void;
 type ReconnectHandler = () => Promise<void> | void;
@@ -15,6 +20,9 @@ let firestoreNetworkEnabled: boolean | null = null;
 let transitionChain: Promise<void> = Promise.resolve();
 let onlineHandler: (() => void) | null = null;
 let offlineHandler: (() => void) | null = null;
+let visibilityHandler: (() => void) | null = null;
+let pageshowHandler: (() => void) | null = null;
+let focusHandler: (() => void) | null = null;
 
 const statusListeners = new Set<NetworkListener>();
 const reconnectHandlers = new Set<ReconnectHandler>();
@@ -45,24 +53,16 @@ function broadcastNetworkState(online: boolean): void {
   }
 }
 
-function getFirestoreFn<K extends 'enableNetwork' | 'disableNetwork' | 'waitForPendingWrites'>(
-  name: K,
-): ((...args: unknown[]) => Promise<void>) | null {
-  try {
-    if (!Object.prototype.hasOwnProperty.call(firestore, name)) return null;
-    const fn = firestore[name];
-    return typeof fn === 'function' ? (fn as (...args: unknown[]) => Promise<void>) : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Serialized, multi-tab-safe wrapper around Firestore disableNetwork / enableNetwork.
- * Deduplicates transitions so Firestore is never spammed on flaky radio flaps.
+ * Deduplicates normal transitions so Firestore is never spammed on flaky radio flaps,
+ * while `force: true` bypasses the cached flag (needed for manual Sync now and PWA resume).
  */
-export function setFirestoreNetworkEnabled(enabled: boolean): Promise<void> {
-  if (firestoreNetworkEnabled === enabled) {
+export function setFirestoreNetworkEnabled(
+  enabled: boolean,
+  options?: { force?: boolean },
+): Promise<void> {
+  if (!options?.force && firestoreNetworkEnabled === enabled) {
     return transitionChain;
   }
   firestoreNetworkEnabled = enabled;
@@ -73,18 +73,20 @@ export function setFirestoreNetworkEnabled(enabled: boolean): Promise<void> {
       if (!db) return;
       try {
         if (enabled) {
-          const enableFn = getFirestoreFn('enableNetwork');
-          if (enableFn) {
-            await enableFn(db);
+          if (typeof enableNetwork === 'function') {
+            await enableNetwork(db);
           }
         } else {
-          const disableFn = getFirestoreFn('disableNetwork');
-          if (disableFn) {
-            await disableFn(db);
+          if (typeof disableNetwork === 'function') {
+            await disableNetwork(db);
           }
         }
-      } catch {
-        // Multi-tab lock / terminated / test environment: fail gracefully without breaking UI
+      } catch (err) {
+        // Multi-tab lock / terminated / test environment: log and fail gracefully without breaking UI
+        console.error(
+          `Firestore ${enabled ? 'enableNetwork' : 'disableNetwork'} failed:`,
+          err,
+        );
       }
     });
 
@@ -96,8 +98,8 @@ async function runReconnectFlushHandlers(): Promise<void> {
   for (const handler of handlers) {
     try {
       await handler();
-    } catch {
-      // Handlers manage their own error state; never throw unhandled
+    } catch (err) {
+      console.error('Reconnect flush handler failed:', err);
     }
   }
 }
@@ -113,7 +115,7 @@ function handleGoOffline(): void {
   void setFirestoreNetworkEnabled(false);
 }
 
-function handleGoOnline(): void {
+function handleGoOnline(options?: { forceEnable?: boolean }): void {
   const wasOnline = currentOnline;
   currentOnline = true;
   lastObservedNavigatorOnline = readNavigatorOnline();
@@ -121,16 +123,30 @@ function handleGoOnline(): void {
     emitStatus();
   }
   broadcastNetworkState(true);
-  void setFirestoreNetworkEnabled(true).then(() => {
+  void setFirestoreNetworkEnabled(true, { force: options?.forceEnable }).then(() => {
     if (isOnline()) {
       return runReconnectFlushHandlers();
     }
   });
 }
 
+function reconcileOnlineStateOnResume(): void {
+  const navOnline = readNavigatorOnline();
+  if (navOnline) {
+    if (!currentOnline || firestoreNetworkEnabled === false) {
+      // Missed 'online' event while iOS PWA was suspended: force-enable Firestore and flush once
+      handleGoOnline({ forceEnable: true });
+    } else {
+      lastObservedNavigatorOnline = true;
+    }
+  } else if (currentOnline) {
+    handleGoOffline();
+  }
+}
+
 /**
- * Initializes browser online/offline listeners and gates Firestore network immediately
- * if starting in airplane mode (cold start offline). Idempotent.
+ * Initializes browser online/offline and PWA resume listeners, and gates Firestore
+ * network immediately if starting in airplane mode (cold start offline). Idempotent.
  */
 export function initNetworkController(): void {
   currentOnline = readNavigatorOnline();
@@ -140,8 +156,20 @@ export function initNetworkController(): void {
     initialized = true;
     onlineHandler = () => handleGoOnline();
     offlineHandler = () => handleGoOffline();
+    pageshowHandler = () => reconcileOnlineStateOnResume();
+    focusHandler = () => reconcileOnlineStateOnResume();
+    visibilityHandler = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reconcileOnlineStateOnResume();
+      }
+    };
     window.addEventListener('online', onlineHandler);
     window.addEventListener('offline', offlineHandler);
+    window.addEventListener('pageshow', pageshowHandler);
+    window.addEventListener('focus', focusHandler);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
   }
 
   if (!currentOnline) {
@@ -156,10 +184,25 @@ export function isOnline(): boolean {
   if (!initialized) {
     return navOnline;
   }
-  // If navigator.onLine changed (e.g. after mobile PWA resume from suspension), sync immediately
+  // If navigator.onLine changed while suspended (missed iOS online/offline event),
+  // schedule the full enable+flush / disable transition rather than silently flipping UI state.
   if (navOnline !== lastObservedNavigatorOnline) {
     lastObservedNavigatorOnline = navOnline;
-    currentOnline = navOnline;
+    if (navOnline) {
+      currentOnline = true;
+      queueMicrotask(() => {
+        if (readNavigatorOnline()) {
+          handleGoOnline({ forceEnable: true });
+        }
+      });
+    } else {
+      currentOnline = false;
+      queueMicrotask(() => {
+        if (!readNavigatorOnline()) {
+          handleGoOffline();
+        }
+      });
+    }
   }
   return currentOnline;
 }
@@ -194,26 +237,33 @@ export function registerReconnectFlushHandler(handler: ReconnectHandler): () => 
 
 /**
  * Status-only bounded wait for Firestore pending writes. Never blocks saving or navigation.
+ * Logs and returns specific status/error so callers can surface actionable diagnostics.
  */
 export async function waitForFirestoreSyncWithTimeout(
   timeoutMs: number = WAIT_FOR_PENDING_WRITES_TIMEOUT_MS,
-): Promise<boolean> {
-  const waitFn = getFirestoreFn('waitForPendingWrites');
-  if (!isOnline() || !db || !waitFn) {
-    return false;
+): Promise<FirestoreSyncWaitResult> {
+  if (!isOnline()) {
+    return { status: 'offline' };
+  }
+  if (!db || typeof waitForPendingWrites !== 'function') {
+    return { status: 'error', error: new Error('Firestore waitForPendingWrites unavailable') };
   }
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const completed = await Promise.race<boolean>([
-      waitFn(db).then(() => true),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), timeoutMs);
+    const result = await Promise.race<FirestoreSyncWaitResult>([
+      waitForPendingWrites(db).then(() => ({ status: 'synced' as const })),
+      new Promise<FirestoreSyncWaitResult>((resolve) => {
+        timer = setTimeout(() => resolve({ status: 'timeout' as const }), timeoutMs);
       }),
     ]);
-    return completed;
-  } catch {
-    return false;
+    if (result.status === 'timeout') {
+      console.warn(`Firestore waitForPendingWrites timed out after ${timeoutMs}ms while online.`);
+    }
+    return result;
+  } catch (err) {
+    console.error('Firestore waitForPendingWrites failed:', err);
+    return { status: 'error', error: err };
   } finally {
     if (timer !== null) {
       clearTimeout(timer);
@@ -222,14 +272,17 @@ export async function waitForFirestoreSyncWithTimeout(
 }
 
 /**
- * Manual "Sync now" trigger: enables network if online and runs reconnect flush handlers once.
+ * Manual "Sync now" / forced reconnect trigger: ALWAYS forces enableNetwork(db)
+ * even if the cached flag already says true (can be stale after iOS suspension/update),
+ * then runs reconnect flush handlers once.
  */
 export async function triggerReconnectSync(): Promise<boolean> {
   currentOnline = readNavigatorOnline();
+  lastObservedNavigatorOnline = currentOnline;
   if (!currentOnline) {
     return false;
   }
-  await setFirestoreNetworkEnabled(true);
+  await setFirestoreNetworkEnabled(true, { force: true });
   await runReconnectFlushHandlers();
   return true;
 }
@@ -238,10 +291,18 @@ export function resetNetworkControllerForTests(): void {
   if (typeof window !== 'undefined') {
     if (onlineHandler) window.removeEventListener('online', onlineHandler);
     if (offlineHandler) window.removeEventListener('offline', offlineHandler);
+    if (pageshowHandler) window.removeEventListener('pageshow', pageshowHandler);
+    if (focusHandler) window.removeEventListener('focus', focusHandler);
+  }
+  if (typeof document !== 'undefined' && visibilityHandler) {
+    document.removeEventListener('visibilitychange', visibilityHandler);
   }
   initialized = false;
   onlineHandler = null;
   offlineHandler = null;
+  visibilityHandler = null;
+  pageshowHandler = null;
+  focusHandler = null;
   currentOnline = readNavigatorOnline();
   lastObservedNavigatorOnline = currentOnline;
   firestoreNetworkEnabled = null;

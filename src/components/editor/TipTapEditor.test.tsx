@@ -182,4 +182,54 @@ describe('TipTapEditor', () => {
     await user.click(screen.getByTestId('keyboard-done-btn'))
     expect(onDone).toHaveBeenCalledTimes(1)
   })
+
+  it('preserves Apple-Notes-style rich HTML (headings, nested ul/li, bold, italic) on paste without blanking or losing content', async () => {
+    const onChange = vi.fn()
+    const { container } = render(<TipTapEditor content="<p>Existing intro</p>" onChange={onChange} />)
+    await screen.findByText('Existing intro')
+
+    const proseMirror = container.querySelector('.ProseMirror') as HTMLElement
+    expect(proseMirror).toBeInTheDocument()
+
+    const appleNotesHtml = [
+      '<h2>Main Point: Grace in Suffering</h2>',
+      '<h3>Application</h3>',
+      '<ul>',
+      '<li><p><b>Anchor</b> your hope in <i>Christ</i></p>',
+      '<ul><li><p>Nested takeaway <strong>bold detail</strong></p></li></ul>',
+      '</li>',
+      '</ul>',
+    ].join('')
+
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
+      clipboardData: { getData: (type: string) => string; types: string[] }
+    }
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        types: ['text/html', 'text/plain'],
+        getData: (type: string) => {
+          if (type === 'text/html') return appleNotesHtml
+          if (type === 'text/plain') return 'Main Point: Grace in Suffering'
+          return ''
+        },
+      },
+    })
+
+    fireEvent.focus(proseMirror)
+    fireEvent(proseMirror, pasteEvent)
+
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+    const latestHtml = onChange.mock.calls.at(-1)?.[0] as string
+    expect(latestHtml).toContain('<h2>Main Point: Grace in Suffering</h2>')
+    expect(latestHtml).toContain('<h3>Application</h3>')
+    expect(latestHtml).toContain('<ul>')
+    expect(latestHtml).toContain('<li>')
+    expect(latestHtml).toContain('<strong>Anchor</strong>')
+    expect(latestHtml).toContain('<em>Christ</em>')
+    expect(latestHtml).toContain('Nested takeaway')
+    expect(latestHtml).toContain('<strong>bold detail</strong>')
+    // Existing content was not wiped blank
+    expect(proseMirror.textContent).toContain('Main Point: Grace in Suffering')
+    expect(proseMirror.textContent).toContain('Nested takeaway')
+  })
 })

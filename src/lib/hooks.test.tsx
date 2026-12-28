@@ -16,6 +16,9 @@ const fs = vi.hoisted(() => ({
   serverTimestamp: vi.fn(),
   Timestamp: { fromDate: vi.fn() },
   increment: vi.fn(),
+  disableNetwork: vi.fn().mockResolvedValue(undefined),
+  enableNetwork: vi.fn().mockResolvedValue(undefined),
+  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
 }))
 const useAuthMock = vi.hoisted(() => vi.fn())
 
@@ -78,6 +81,9 @@ beforeEach(() => {
   fs.updateDoc.mockResolvedValue(undefined)
   fs.deleteDoc.mockResolvedValue(undefined)
   fs.getDoc.mockResolvedValue({ exists: () => false })
+  fs.disableNetwork.mockResolvedValue(undefined)
+  fs.enableNetwork.mockResolvedValue(undefined)
+  fs.waitForPendingWrites.mockResolvedValue(undefined)
   fs.onSnapshot.mockImplementation(() => vi.fn())
   useAuthMock.mockReturnValue({ user, loading: false })
   vi.spyOn(console, 'error').mockImplementation(() => {})

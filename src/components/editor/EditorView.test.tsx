@@ -113,7 +113,12 @@ vi.mock('./TipTapEditor', async () => {
   };
 });
 
-import { EditorView, LOCAL_DRAFT_DEBOUNCE_MS, ONLINE_AUTOSAVE_DEBOUNCE_MS } from './EditorView';
+import {
+  EditorView,
+  LOCAL_DRAFT_DEBOUNCE_MS,
+  ONLINE_AUTOSAVE_DEBOUNCE_MS,
+} from './EditorView';
+import { clampViewportMetrics } from '../../lib/viewport';
 import { clearBiblePassageCache } from '../../lib/bibleApi';
 import { loadActiveNewDraft, loadEditorDraft, readPendingWrites } from '../../lib/draftStorage';
 import { resetNetworkControllerForTests } from '../../lib/networkStatus';
@@ -1199,5 +1204,87 @@ describe('EditorView', () => {
     expect(JSON.stringify(readPendingWrites('u1'))).not.toContain(
       'ESV_SENTINEL_CAESAR_AUGUSTUS_TEXT',
     );
+  });
+
+  it('clamps stale iOS visualViewport metrics on PWA resume (pageshow/visibilitychange/focus) and exits focus mode cleanly when keyboard is closed', () => {
+    // Direct clamping guardrails: offsetTop within [0, innerHeight - height], height within (0, innerHeight]
+    expect(clampViewportMetrics(375, 667, { width: 375, height: 370, offsetTop: 900 })).toEqual({
+      width: 375,
+      height: 370,
+      offsetTop: 297,
+      keyboardOpen: true,
+    });
+    expect(clampViewportMetrics(375, 667, { width: 375, height: 0, offsetTop: 500 })).toEqual({
+      width: 375,
+      height: 667,
+      offsetTop: 0,
+      keyboardOpen: false,
+    });
+    expect(clampViewportMetrics(375, 667, { width: 375, height: 667, offsetTop: 450 })).toEqual({
+      width: 375,
+      height: 667,
+      offsetTop: 0,
+      keyboardOpen: false,
+    });
+
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    const origVV = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    const vv = {
+      width: 375,
+      height: 370,
+      offsetTop: 0,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+
+    const onFocusModeChange = vi.fn();
+    try {
+      render(<EditorView existingNoteId="existing-1" onFocusModeChange={onFocusModeChange} />);
+
+      // Enter phone focus mode while keyboard is open
+      fireEvent.focus(screen.getByLabelText('Sermon Body'));
+      const root = screen.getByTestId('editor-root');
+      expect(root).toHaveAttribute('data-phone-focus-mode', 'true');
+
+      // Case 1: PWA resumes with stale off-screen offsetTop (e.g. 800px) while keyboard is still open
+      vv.offsetTop = 800;
+      vv.height = 370;
+      act(() => {
+        window.dispatchEvent(new Event('pageshow'));
+      });
+      // Clamped so top + height <= innerHeight (297 + 370 === 667), never pushed off-screen
+      expect(root).toHaveAttribute('data-phone-focus-mode', 'true');
+      expect(root.style.top).toBe('297px');
+      expect(root.style.height).toBe('370px');
+
+      // Case 2: PWA resumes from Apple Notes with keyboard actually closed (vv.height === innerHeight)
+      vv.offsetTop = 420;
+      vv.height = 667;
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'visible',
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      // Cleanly exits phone focus mode and blurs editor instead of leaving a blank fixed layer
+      expect(root).toHaveAttribute('data-phone-focus-mode', 'false');
+      expect(mockEditorState.blur).toHaveBeenCalled();
+      expect(onFocusModeChange).toHaveBeenLastCalledWith(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight });
+      if (origVV) {
+        Object.defineProperty(window, 'visualViewport', origVV);
+      } else {
+        // @ts-expect-error cleanup
+        delete window.visualViewport;
+      }
+    }
   });
 });

@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   persistentMultipleTabManager: vi.fn(() => 'multi-tab'),
   terminate: vi.fn().mockResolvedValue(undefined),
   clearIndexedDbPersistence: vi.fn().mockResolvedValue(undefined),
+  disableNetwork: vi.fn().mockResolvedValue(undefined),
+  enableNetwork: vi.fn().mockResolvedValue(undefined),
+  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('firebase/app', () => ({ initializeApp: mocks.initializeApp }));
@@ -21,6 +24,9 @@ vi.mock('firebase/firestore', () => ({
   persistentMultipleTabManager: mocks.persistentMultipleTabManager,
   terminate: mocks.terminate,
   clearIndexedDbPersistence: mocks.clearIndexedDbPersistence,
+  disableNetwork: mocks.disableNetwork,
+  enableNetwork: mocks.enableNetwork,
+  waitForPendingWrites: mocks.waitForPendingWrites,
 }));
 
 describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
