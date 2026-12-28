@@ -17,6 +17,7 @@ import { useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
 import { AppDataProvider } from './lib/AppDataProvider';
 import { AppDataContext } from './lib/appDataContext';
 import { isOnline } from './lib/networkStatus';
+import { markNoteOpenTap } from './lib/perfTrace';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
@@ -162,6 +163,7 @@ function AppContent() {
   };
 
   const handleOpenNoteRead = (noteId: string, returnTab: string = 'home') => {
+    markNoteOpenTap('read');
     setReturnTabAfterRead(returnTab);
     setViewingNoteId(noteId);
     setEditingNoteId(undefined);
@@ -177,6 +179,7 @@ function AppContent() {
   };
 
   const handleEditNote = (noteId: string, returnTab: string = 'home') => {
+    markNoteOpenTap('edit');
     setPlanPrefill(undefined);
     setViewingNoteId(null);
     setEditingNoteId(noteId);
@@ -206,6 +209,7 @@ function AppContent() {
   };
 
   const handleNewNote = () => {
+    markNoteOpenTap('new');
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(undefined);

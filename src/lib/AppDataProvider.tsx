@@ -3,6 +3,7 @@ import { AppDataContext } from './appDataContext';
 import * as hooks from './hooks';
 import { DEFAULT_PLAN_ID } from './readingPlan';
 import { initNetworkController } from './networkStatus';
+import { initLongTaskObserver, recordTrace } from './perfTrace';
 
 interface AppDataProviderProps {
   initialSermonCaptureActive?: boolean;
@@ -16,8 +17,10 @@ function LiveAppDataProvider({
   const [sermonCaptureActive, setSermonCaptureActive] = useState(initialSermonCaptureActive);
 
   useEffect(() => {
+    recordTrace('app.start', { meta: { sermonCapture: initialSermonCaptureActive } });
+    initLongTaskObserver();
     initNetworkController();
-  }, []);
+  }, [initialSermonCaptureActive]);
 
   // Quiet sermon-capture mode: pause profile and plan-progress listeners while the editor is open
   const profile = hooks.useUserProfileSubscription({ paused: sermonCaptureActive });

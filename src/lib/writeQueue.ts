@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import * as firebaseMod from './firebase';
+import { db } from './firebase';
+import { getTraceEvents, recordTrace } from './perfTrace';
 import {
   clearEditorDraft,
   getPendingWritesRevision,
@@ -462,6 +464,17 @@ function dispatchSingleNoteWrite(
 
   const ref = doc(db, 'notes', noteId);
   const firestorePayload = buildFirestoreDocumentPayload(effectiveEntry);
+  recordTrace('sync.dispatch', {
+    meta: {
+      op: entry.operation,
+      version: dispatchedVersion,
+      contentBytes:
+        typeof effectiveEntry.payload.content === 'string'
+          ? effectiveEntry.payload.content.length
+          : 0,
+      manual: Boolean(options?.manual),
+    },
+  });
 
   let writePromise: Promise<unknown>;
   try {
@@ -472,6 +485,10 @@ function dispatchSingleNoteWrite(
 
   const trackedPromise = writePromise.then(
     () => {
+      recordTrace('sync.ack', {
+        durationMs: Date.now() - startedAt,
+        meta: { version: dispatchedVersion, op: entry.operation },
+      });
       // Only clear inFlightWrites if this attempt is still the active one (don't clobber a newer retry)
       if (inFlightWrites.get(noteId)?.attemptId === attemptId) {
         inFlightWrites.delete(noteId);
@@ -521,6 +538,10 @@ function dispatchSingleNoteWrite(
           recordConnectionBackoff();
         }
         setErrorState(detail);
+        recordTrace('sync.error', {
+          durationMs: Date.now() - startedAt,
+          meta: { category: detail.category, code: detail.code },
+        });
       } else {
         setErrorState(null);
       }
@@ -557,6 +578,14 @@ export function enqueueNoteWrite(
 
   const serialized = serializeNotePayload(payload);
   const queued = upsertPendingWrite(userId, noteId, operation, serialized);
+  recordTrace('autosave.enqueue', {
+    meta: {
+      op: queued.operation,
+      version: queued.version,
+      online: isOnline(),
+      contentBytes: typeof serialized.content === 'string' ? serialized.content.length : 0,
+    },
+  });
   // A new user edit supersedes prior permission-denied/preflight blocks on this note
   permissionDeniedByNote.delete(noteId);
   lastPreflightViolationsByNote.delete(noteId);
@@ -818,6 +847,10 @@ export async function flushPendingWrites(
           console.warn(
             `Note write flush timed out after ${timeoutMs}ms while online (marked failed-but-queued for retry).`,
           );
+          recordTrace('sync.timeout', {
+            durationMs: timeoutMs,
+            meta: { phase: 'dispatch', queuedCount: noteIds.length },
+          });
           if (isOnline() && hasPendingForUser(userId)) {
             recordConnectionBackoff();
             setErrorState(
@@ -982,6 +1015,13 @@ export function reconcileSnapshotPendingState(
 
   // Only emit when pending set or error state actually changed (prevents snapshot render churn)
   if (pendingChanged || errorChanged) {
+    recordTrace('sync.reconcile', {
+      meta: {
+        docCount: docStates.length,
+        pendingCount: pendingSet.size,
+        changed: true,
+      },
+    });
     emitQueueChange();
   }
 
@@ -1201,7 +1241,7 @@ export function backupPendingNotesBeforeCacheReset(
  */
 export async function refreshAuthDiagnosticsForSync(): Promise<void> {
   try {
-    const currentUser = auth?.currentUser;
+    const currentUser = firebaseMod.auth?.currentUser;
     if (!currentUser) {
       cachedAuthTokenUid = null;
       cachedAuthTokenExpiresAt = null;
@@ -1225,7 +1265,7 @@ function readAuthDiagnosticsMeta(): {
   providerIds: string[];
 } {
   try {
-    const currentUser = auth?.currentUser;
+    const currentUser = firebaseMod.auth?.currentUser;
     if (!currentUser) {
       return {
         hasCurrentUser: false,
@@ -1260,6 +1300,40 @@ function readAuthDiagnosticsMeta(): {
       providerIds: [],
     };
   }
+}
+
+function readPersistenceDiagnosticsMeta(): {
+  tabManager: string;
+  isStandalonePwa: boolean;
+  visibilityState: string | null;
+  indexedDbAvailable: boolean;
+  localStorageAvailable: boolean;
+  broadcastChannelAvailable: boolean;
+} {
+  let tabManager = 'persistentMultipleTabManager';
+  let standalone = false;
+  try {
+    if (typeof firebaseMod.ACTIVE_TAB_MANAGER === 'string') {
+      tabManager = firebaseMod.ACTIVE_TAB_MANAGER;
+    }
+  } catch {
+    // Partial firebase mock in unit tests
+  }
+  try {
+    if (typeof firebaseMod.isStandalonePwa === 'function') {
+      standalone = firebaseMod.isStandalonePwa();
+    }
+  } catch {
+    // Partial firebase mock in unit tests
+  }
+  return {
+    tabManager,
+    isStandalonePwa: standalone,
+    visibilityState: typeof document !== 'undefined' ? document.visibilityState : null,
+    indexedDbAvailable: typeof indexedDB !== 'undefined',
+    localStorageAvailable: typeof window !== 'undefined' && Boolean(window.localStorage),
+    broadcastChannelAvailable: typeof BroadcastChannel !== 'undefined',
+  };
 }
 
 /**
@@ -1322,13 +1396,7 @@ export function buildSyncDiagnosticsText(
     stuckInFlightRecoveryCount,
     network: getNetworkDiagnostics(),
     auth: readAuthDiagnosticsMeta(),
-    persistence: {
-      tabManager: 'persistentMultipleTabManager',
-      visibilityState: typeof document !== 'undefined' ? document.visibilityState : null,
-      indexedDbAvailable: typeof indexedDB !== 'undefined',
-      localStorageAvailable: typeof window !== 'undefined' && Boolean(window.localStorage),
-      broadcastChannelAvailable: typeof BroadcastChannel !== 'undefined',
-    },
+    persistence: readPersistenceDiagnosticsMeta(),
     error: syncErrorDetail
       ? {
           category: syncErrorDetail.category,
@@ -1349,6 +1417,8 @@ export function buildSyncDiagnosticsText(
     },
     queuedWritesCount: queuedEntries.length,
     queuedWrites: queuedEntries,
+    traceCount: getTraceEvents().length,
+    traces: getTraceEvents(),
   };
 
   return JSON.stringify(report, null, 2);

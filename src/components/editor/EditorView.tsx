@@ -11,6 +11,12 @@ import {
   type EditorDraft,
 } from '../../lib/draftStorage';
 import { useOnlineStatus } from '../../lib/networkStatus';
+import {
+  clearNoteOpenTapMark,
+  getMsSinceNoteOpenTap,
+  getPerfNow,
+  recordTrace,
+} from '../../lib/perfTrace';
 import { useNoteSyncStatus } from '../../lib/writeQueue';
 import {
   isSameViewportMetrics,
@@ -129,6 +135,7 @@ type ScriptureStatus = 'idle' | 'loading' | 'loaded' | 'error' | 'offline';
 
 export const LOCAL_DRAFT_DEBOUNCE_MS = 1500;
 export const ONLINE_AUTOSAVE_DEBOUNCE_MS = 15_000;
+export const EDITOR_WATCHDOG_MS = 1500;
 
 export function EditorView({
   existingNoteId,
@@ -224,6 +231,8 @@ export function EditorView({
 
     const syncViewport = (fromResume: boolean) => {
       const phone = isPhoneWindow();
+      const prevMetrics = lastMetrics;
+      const rawVv = window.visualViewport;
       const metrics = readViewportMetrics();
       if (phone !== lastPhone) {
         lastPhone = phone;
@@ -232,6 +241,41 @@ export function EditorView({
       if (!isSameViewportMetrics(lastMetrics, metrics)) {
         lastMetrics = metrics;
         setViewportMetrics(metrics);
+      }
+
+      if (fromResume) {
+        recordTrace('resume.event', {
+          meta: {
+            beforeH: prevMetrics.height,
+            afterH: metrics.height,
+            beforeTop: prevMetrics.offsetTop,
+            afterTop: metrics.offsetTop,
+            focusMode: isBodyFocusedRef.current,
+            kbOpen: metrics.keyboardOpen,
+          },
+        });
+      }
+
+      // Immediate degenerate-viewport recovery: if raw visualViewport reports height <= 0
+      // (truly collapsed viewport that cannot display content) while in phone focus mode,
+      // exit focus mode cleanly; stale offsetTop with valid height > 0 is clamped on-screen.
+      const degenerateRawViewport = Boolean(
+        rawVv && (!Number.isFinite(rawVv.height) || rawVv.height <= 0),
+      );
+      if (degenerateRawViewport && isBodyFocusedRef.current) {
+        returnToFocusModeRef.current = false;
+        editorHandleRef.current?.blur();
+        setIsBodyFocused(false);
+        setWatchdogReason('degenerate_viewport');
+        setWatchdogVisible(true);
+        recordTrace('watchdog.triggered', {
+          meta: {
+            view: 'editor',
+            reason: 'degenerate_viewport',
+            rawH: rawVv?.height ?? 0,
+            rawTop: rawVv?.offsetTop ?? 0,
+          },
+        });
       }
 
       // On PWA resume (e.g. switching back from Apple Notes), if iOS dismissed the keyboard
@@ -411,10 +455,14 @@ export function EditorView({
     return Boolean(initialPrefill);
   });
 
-  // Phone sheets & sync detail sheet
+  // Phone sheets, sync detail sheet, and blank-screen watchdog recovery state
   const [isScriptureSheetOpen, setIsScriptureSheetOpen] = useState(false);
   const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
   const [isSyncDetailOpen, setIsSyncDetailOpen] = useState(false);
+  const [watchdogVisible, setWatchdogVisible] = useState(false);
+  const [watchdogReason, setWatchdogReason] = useState<string | null>(null);
+  const [recoveryRenderTick, setRecoveryRenderTick] = useState(0);
+  const hasPaintedEditorRef = useRef(false);
   const focusVersesOnOpenRef = useRef(false);
   const returnToFocusModeRef = useRef(false);
   const savedEditorSnapshotRef = useRef<EditorViewportSnapshot | null>(null);
@@ -489,6 +537,81 @@ export function EditorView({
     isPhoneViewport &&
     !isDetailsSheetOpen &&
     (isBodyFocused || (isScriptureSheetOpen && returnToFocusModeRef.current));
+
+  // Blank-screen watchdog & mount/first-paint instrumentation:
+  // Never let the user sit on a white screen >2s (triggers auto-recovery at 1.5s or on degenerate viewport)
+  useEffect(() => {
+    const mountPerf = getPerfNow();
+    recordTrace('editor.mount', {
+      meta: {
+        isExisting: Boolean(existingNoteId),
+        hasDraft: Boolean(restoredDraft),
+        loading: loadingRef.current,
+        sinceTapMs: getMsSinceNoteOpenTap() ?? null,
+      },
+    });
+
+    const markFirstPaint = () => {
+      if (hasPaintedEditorRef.current || loadingRef.current) return;
+      hasPaintedEditorRef.current = true;
+      setWatchdogVisible(false);
+      setWatchdogReason(null);
+      recordTrace('editor.first_paint', {
+        durationMs: getPerfNow() - mountPerf,
+        meta: {
+          sinceTapMs: getMsSinceNoteOpenTap() ?? null,
+          contentBytes: contentRef.current.length,
+        },
+      });
+      clearNoteOpenTapMark();
+    };
+
+    let rafId: number | null = null;
+    let fallbackPaintTimer: ReturnType<typeof setTimeout> | null = null;
+    if (!loading) {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(markFirstPaint);
+      } else {
+        fallbackPaintTimer = setTimeout(markFirstPaint, 0);
+      }
+    }
+
+    const watchdogTimer = setTimeout(() => {
+      const clamped = readViewportMetrics();
+      const rawVv = typeof window !== 'undefined' ? window.visualViewport : undefined;
+      const degenerateRawViewport = Boolean(
+        rawVv && (!Number.isFinite(rawVv.height) || rawVv.height <= 0),
+      );
+      if (loadingRef.current || !hasPaintedEditorRef.current || degenerateRawViewport) {
+        const reason = degenerateRawViewport
+          ? 'degenerate_viewport'
+          : loadingRef.current
+            ? 'stuck_loading'
+            : 'no_paint';
+        returnToFocusModeRef.current = false;
+        setIsBodyFocused(false);
+        setViewportMetrics(clamped);
+        setLoading(false);
+        setWatchdogReason(reason);
+        setWatchdogVisible(true);
+        setRecoveryRenderTick((t) => t + 1);
+        recordTrace('watchdog.triggered', {
+          durationMs: EDITOR_WATCHDOG_MS,
+          meta: { view: 'editor', reason, clampedH: clamped.height, clampedTop: clamped.offsetTop },
+        });
+      }
+    }, EDITOR_WATCHDOG_MS);
+
+    return () => {
+      clearTimeout(watchdogTimer);
+      if (fallbackPaintTimer !== null) {
+        clearTimeout(fallbackPaintTimer);
+      }
+      if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [existingNoteId, restoredDraft, loading, recoveryRenderTick]);
 
   // Notify parent (App) to hide AppShell header & EmailVerificationBanner in focus mode
   useEffect(() => {
@@ -720,6 +843,7 @@ export function EditorView({
       const noteId = options?.targetNoteId || persistedNoteIdRef.current || snapshot.localNoteId;
       const isStillUnsavedNewNote = !existingNoteId && !persistedNoteIdRef.current && !submittedSave;
 
+      const persistStart = getPerfNow();
       const saved = saveEditorDraft({
         noteId,
         userId: user.uid,
@@ -738,6 +862,14 @@ export function EditorView({
         bibleVersion: snapshot.bibleVersion,
         savedLocallyAt: Date.now(),
         hasSubmittedSave: submittedSave,
+      });
+      recordTrace('draft.persist', {
+        durationMs: getPerfNow() - persistStart,
+        meta: {
+          bytes: latestContent.length,
+          skipped: !saved,
+          submitted: submittedSave,
+        },
       });
       if (saved && (!options?.silentStatusUpdate || !hasLocalDraftRef.current)) {
         hasLocalDraftRef.current = true;
@@ -940,6 +1072,9 @@ export function EditorView({
       const hasBodyText = hasVisibleBodyText(note.content);
       hasStartedTypingRef.current = hasBodyText;
       setHasStartedTyping(hasBodyText);
+      recordTrace('editor.hydrate', {
+        meta: { contentBytes: note.content.length, versesCount: note.verses.length },
+      });
       setIsPublic(note.isPublic);
       setPlanId(note.planId);
       setPlanDay(note.planDay);
@@ -2452,6 +2587,48 @@ export function EditorView({
               </button>
             </div>
           )}
+
+        {/* Blank-screen watchdog recovery banner (auto-recovers within 1.5s, never leaves white screen >2s) */}
+        {watchdogVisible && (
+          <div
+            data-testid="blank-watchdog-recovery"
+            role="status"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-foreground shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="font-semibold">
+                Recovering view{watchdogReason ? ` (${watchdogReason})` : ''}…
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="watchdog-reload-btn"
+                onClick={() => {
+                  returnToFocusModeRef.current = false;
+                  setIsBodyFocused(false);
+                  setViewportMetrics(readViewportMetrics());
+                  setWatchdogVisible(false);
+                  setWatchdogReason(null);
+                  setRecoveryRenderTick((t) => t + 1);
+                  recordTrace('watchdog.recovered', { meta: { view: 'editor', action: 'reload' } });
+                }}
+                className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground font-semibold"
+              >
+                Reload view
+              </button>
+              <button
+                type="button"
+                data-testid="watchdog-sync-details-btn"
+                onClick={() => setIsSyncDetailOpen(true)}
+                className="px-2.5 py-1 rounded-lg border border-border bg-card font-semibold"
+              >
+                Sync details
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Compact note identity line (always distinguishes existing note vs new note vs restored draft) */}
         {!isPhoneFocusMode && (

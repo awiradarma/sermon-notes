@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { getPerfNow, recordSampledKeystroke, recordTrace } from '../../lib/perfTrace';
 
 const FONT_SIZES = ['prose-sm', 'prose-base', 'prose-lg', 'prose-xl'];
 
@@ -129,8 +130,14 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
     const toolbarInteractingRef = useRef(false);
     const toolbarInteractTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSelectionRef = useRef<{ from: number; to: number } | null>(null);
+    const lastFormatMaskStateRef = useRef<unknown>(null);
     const appliedContentVersionRef = useRef<number | undefined>(contentVersion);
     const lastSyncedExternalContentRef = useRef<string>(content);
+    const pendingPasteRef = useRef<{
+      startedMs: number;
+      htmlBytes: number;
+      textBytes: number;
+    } | null>(null);
     const onChangeRef = useRef(onChange);
     const onBodyActivityRef = useRef(onBodyActivity);
     const deferHtmlRef = useRef(deferHtmlOnUpdate);
@@ -152,8 +159,13 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
     }, []);
 
     const syncFormatMask = (ed: {
+      state?: unknown;
       isActive: (name: string, attrs?: Record<string, unknown>) => boolean;
     }) => {
+      if (ed.state !== undefined && lastFormatMaskStateRef.current === ed.state) {
+        return;
+      }
+      lastFormatMaskStateRef.current = ed.state ?? null;
       const next = computeFormatMask(ed);
       setFormatMask((prev) => (prev === next ? prev : next));
     };
@@ -162,6 +174,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
       extensions: [StarterKit],
       content,
       onUpdate: ({ editor }) => {
+        const updateStart = getPerfNow();
         lastSelectionRef.current = {
           from: editor.state.selection.from,
           to: editor.state.selection.to,
@@ -173,6 +186,31 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
           onBodyActivityRef.current(hasText);
         } else {
           onChangeRef.current(editor.getHTML());
+        }
+        const handlerMs = getPerfNow() - updateStart;
+        const pasteMeta = pendingPasteRef.current;
+        if (pasteMeta) {
+          pendingPasteRef.current = null;
+          const parseInsertMs = getPerfNow() - pasteMeta.startedMs;
+          const finishPasteTrace = (renderMs: number) => {
+            recordTrace('editor.paste', {
+              durationMs: parseInsertMs,
+              meta: {
+                htmlBytes: pasteMeta.htmlBytes,
+                textBytes: pasteMeta.textBytes,
+                renderMs,
+              },
+            });
+          };
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => {
+              finishPasteTrace(getPerfNow() - pasteMeta.startedMs);
+            });
+          } else {
+            finishPasteTrace(parseInsertMs);
+          }
+        } else {
+          recordSampledKeystroke(handlerMs);
         }
       },
       onSelectionUpdate: ({ editor }) => {
@@ -190,6 +228,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
         };
         syncFormatMask(editor);
         setIsEditorFocused(true);
+        recordTrace('editor.focus', { meta: { docSize: editor.state.doc.content.size } });
         onFocusChangeRef.current?.(true);
       },
       onBlur: ({ editor, event }) => {
@@ -208,11 +247,25 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
         }
         setIsEditorFocused(false);
         setIsMoreFormatOpen(false);
+        recordTrace('editor.blur');
         onFocusChangeRef.current?.(false);
       },
       editorProps: {
         attributes: {
           class: 'focus:outline-none min-h-[240px] sm:min-h-[50vh] pb-8 sm:pb-32 h-full',
+        },
+        handleDOMEvents: {
+          paste: (_view, event) => {
+            const clip = (event as ClipboardEvent).clipboardData;
+            const htmlBytes = clip ? clip.getData('text/html').length : 0;
+            const textBytes = clip ? clip.getData('text/plain').length : 0;
+            pendingPasteRef.current = {
+              startedMs: getPerfNow(),
+              htmlBytes,
+              textBytes,
+            };
+            return false;
+          },
         },
       },
     });
@@ -391,7 +444,9 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
 
     const runToolbarCommand = (
       apply: (chain: ReturnType<typeof editor.chain>) => ReturnType<typeof editor.chain>,
+      cmdName: string = 'format',
     ) => {
+      const t0 = getPerfNow();
       const chain = editor.chain().focus();
       if (!editor.isFocused && lastSelectionRef.current) {
         const docSize = editor.state.doc.content.size;
@@ -402,6 +457,20 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
       apply(chain).run();
       clearToolbarInteraction();
       syncFormatMask(editor);
+      const syncMs = getPerfNow() - t0;
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          recordTrace('editor.toolbar', {
+            durationMs: syncMs,
+            meta: { cmd: cmdName, renderMs: getPerfNow() - t0 },
+          });
+        });
+      } else {
+        recordTrace('editor.toolbar', {
+          durationMs: syncMs,
+          meta: { cmd: cmdName, renderMs: syncMs },
+        });
+      }
     };
 
     const handleDoneClick = () => {
@@ -468,7 +537,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               aria-label="Bold"
               aria-pressed={isBoldActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleBold())}
+              onClick={() => runToolbarCommand((c) => c.toggleBold(), 'bold')}
               className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
                 isBoldActive
                   ? 'bg-primary/20 text-primary'
@@ -484,7 +553,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               aria-label="Italic"
               aria-pressed={isItalicActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleItalic())}
+              onClick={() => runToolbarCommand((c) => c.toggleItalic(), 'italic')}
               className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
                 isItalicActive
                   ? 'bg-primary/20 text-primary'
@@ -500,7 +569,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               aria-label="Bullet List"
               aria-pressed={isBulletActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleBulletList())}
+              onClick={() => runToolbarCommand((c) => c.toggleBulletList(), 'bulletList')}
               className={`h-10 min-w-[38px] px-2 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
                 isBulletActive
                   ? 'bg-primary/20 text-primary'
@@ -558,7 +627,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
                   aria-pressed={isH2Active}
                   onMouseDown={keepFocus}
                   onClick={() => {
-                    runToolbarCommand((c) => c.toggleHeading({ level: 2 }));
+                    runToolbarCommand((c) => c.toggleHeading({ level: 2 }), 'h2');
                     setIsMoreFormatOpen(false);
                   }}
                   className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
@@ -576,7 +645,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
                   aria-pressed={isH3Active}
                   onMouseDown={keepFocus}
                   onClick={() => {
-                    runToolbarCommand((c) => c.toggleHeading({ level: 3 }));
+                    runToolbarCommand((c) => c.toggleHeading({ level: 3 }), 'h3');
                     setIsMoreFormatOpen(false);
                   }}
                   className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
@@ -594,7 +663,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
                   aria-pressed={isOrderedActive}
                   onMouseDown={keepFocus}
                   onClick={() => {
-                    runToolbarCommand((c) => c.toggleOrderedList());
+                    runToolbarCommand((c) => c.toggleOrderedList(), 'orderedList');
                     setIsMoreFormatOpen(false);
                   }}
                   className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
@@ -612,7 +681,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
                   aria-pressed={isQuoteActive}
                   onMouseDown={keepFocus}
                   onClick={() => {
-                    runToolbarCommand((c) => c.toggleBlockquote());
+                    runToolbarCommand((c) => c.toggleBlockquote(), 'blockquote');
                     setIsMoreFormatOpen(false);
                   }}
                   className={`h-10 min-w-[40px] px-2 inline-flex items-center justify-center rounded-md transition-colors ${
@@ -658,7 +727,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Bold"
               aria-pressed={isBoldActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleBold())}
+              onClick={() => runToolbarCommand((c) => c.toggleBold(), 'bold')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isBoldActive
                   ? 'bg-primary/20 text-primary'
@@ -672,7 +741,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Italic"
               aria-pressed={isItalicActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleItalic())}
+              onClick={() => runToolbarCommand((c) => c.toggleItalic(), 'italic')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isItalicActive
                   ? 'bg-primary/20 text-primary'
@@ -687,7 +756,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Heading 2"
               aria-pressed={isH2Active}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleHeading({ level: 2 }))}
+              onClick={() => runToolbarCommand((c) => c.toggleHeading({ level: 2 }), 'h2')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isH2Active
                   ? 'bg-primary/20 text-primary'
@@ -701,7 +770,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Heading 3"
               aria-pressed={isH3Active}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleHeading({ level: 3 }))}
+              onClick={() => runToolbarCommand((c) => c.toggleHeading({ level: 3 }), 'h3')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isH3Active
                   ? 'bg-primary/20 text-primary'
@@ -716,7 +785,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Bullet List"
               aria-pressed={isBulletActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleBulletList())}
+              onClick={() => runToolbarCommand((c) => c.toggleBulletList(), 'bulletList')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isBulletActive
                   ? 'bg-primary/20 text-primary'
@@ -730,7 +799,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Numbered List"
               aria-pressed={isOrderedActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleOrderedList())}
+              onClick={() => runToolbarCommand((c) => c.toggleOrderedList(), 'orderedList')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isOrderedActive
                   ? 'bg-primary/20 text-primary'
@@ -744,7 +813,7 @@ export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProp
               title="Quote"
               aria-pressed={isQuoteActive}
               onMouseDown={keepFocus}
-              onClick={() => runToolbarCommand((c) => c.toggleBlockquote())}
+              onClick={() => runToolbarCommand((c) => c.toggleBlockquote(), 'blockquote')}
               className={`p-2 rounded-md transition-colors shrink-0 ${
                 isQuoteActive
                   ? 'bg-primary/20 text-primary'

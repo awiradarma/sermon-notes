@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { disableNetwork, enableNetwork, waitForPendingWrites } from 'firebase/firestore';
 import { db } from './firebase';
+import { recordTrace } from './perfTrace';
 
 export const NETWORK_SYNC_CHANNEL = 'sanctuary_network_sync';
 export const WAIT_FOR_PENDING_WRITES_TIMEOUT_MS = 8_000;
@@ -196,6 +197,15 @@ export function setFirestoreNetworkEnabled(
           outcome.error,
         );
       }
+
+      recordTrace('sync.network_transition', {
+        durationMs: record.durationMs ?? undefined,
+        meta: {
+          target,
+          status: record.status,
+          ...(record.errorCode ? { errorCode: record.errorCode } : {}),
+        },
+      });
     });
 
   transitionChain = nextChain;

@@ -4,9 +4,12 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   terminate,
   clearIndexedDbPersistence,
 } from "firebase/firestore";
+import { clearPerfTrace } from "./perfTrace";
+import { clearNoteBodySanitizeCache } from "./sanitize";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "demo-api-key",
@@ -20,10 +23,51 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Enable modern v10+ offline persistence with local cache and multi-tab support
+/**
+ * Detects standalone Home-Screen PWA execution (iOS Safari `navigator.standalone` or
+ * standard `display-mode: standalone`).
+ *
+ * Why this matters for Firestore persistence:
+ * - In standalone iOS PWA mode there is only ONE app window, and abrupt iOS process
+ *   termination frequently leaves stale `persistentMultipleTabManager` client leases
+ *   in IndexedDB, starving the WriteStream (writes stay local, server acks time out
+ *   indefinitely across force-close cold starts).
+ * - Using `persistentSingleTabManager({ forceOwnership: true })` in standalone PWA
+ *   mode claims immediate primary ownership on launch while keeping desktop / normal
+ *   browser tabs on `persistentMultipleTabManager()`.
+ */
+export function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    if (nav?.standalone === true) return true;
+    if (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(display-mode: standalone)").matches
+    ) {
+      return true;
+    }
+  } catch {
+    // Ignore matchMedia errors in restricted environments
+  }
+  return false;
+}
+
+const standalonePwa = isStandalonePwa();
+export const ACTIVE_TAB_MANAGER: "persistentSingleTabManager" | "persistentMultipleTabManager" =
+  standalonePwa && typeof persistentSingleTabManager === "function"
+    ? "persistentSingleTabManager"
+    : "persistentMultipleTabManager";
+
+const tabManager =
+  ACTIVE_TAB_MANAGER === "persistentSingleTabManager"
+    ? persistentSingleTabManager({ forceOwnership: true })
+    : persistentMultipleTabManager();
+
+// Enable modern v10+ offline persistence (single-tab forceOwnership in standalone PWA, multi-tab elsewhere)
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager(),
+    tabManager,
   }),
 });
 
@@ -89,6 +133,8 @@ export async function signOutAndClearLocalData(): Promise<void> {
 
   // 3. Clear user-scoped browser storage & in-memory session caches
   clearUserScopedLocalStorage();
+  clearPerfTrace();
+  clearNoteBodySanitizeCache();
   signOutCleanupCallbacks.forEach((cleanup) => {
     try {
       cleanup();

@@ -21,6 +21,7 @@ import {
   useSyncStatus,
 } from './writeQueue';
 import { isOnline, useOnlineStatus } from './networkStatus';
+import { getPerfNow, recordTrace } from './perfTrace';
 import {
   AppDataContext,
   type NotesHookResult,
@@ -154,6 +155,9 @@ export function useNotesSubscription(options?: NotesSubscriptionOptions): NotesH
     }
 
     const uid = user.uid;
+    recordTrace('auth.ready', { meta: { signedIn: true } });
+    const subscribedAt = getPerfNow();
+    let isFirstSnapshot = true;
     const q = query(
       collection(db, 'notes'),
       where('userId', '==', uid),
@@ -164,14 +168,30 @@ export function useNotesSubscription(options?: NotesSubscriptionOptions): NotesH
       q,
       { includeMetadataChanges: true },
       (snapshot) => {
+        const t0 = getPerfNow();
         const fetchedNotes = snapshot.docs.map(mapNote);
         setNotesState({ uid, notes: fetchedNotes, loaded: true });
 
-        const docStates = snapshot.docs.map((docSnap: SnapshotDocLike) => ({
-          docId: docSnap.id,
-          hasPendingWrites: Boolean(docSnap.metadata?.hasPendingWrites),
-        }));
+        let pendingCount = 0;
+        const docStates = snapshot.docs.map((docSnap: SnapshotDocLike) => {
+          const hasPendingWrites = Boolean(docSnap.metadata?.hasPendingWrites);
+          if (hasPendingWrites) pendingCount += 1;
+          return {
+            docId: docSnap.id,
+            hasPendingWrites,
+          };
+        });
         reconcileSnapshotPendingState(uid, docStates);
+        recordTrace('notes.snapshot', {
+          durationMs: getPerfNow() - t0,
+          meta: {
+            first: isFirstSnapshot,
+            sinceSubMs: isFirstSnapshot ? getPerfNow() - subscribedAt : undefined,
+            count: fetchedNotes.length,
+            pendingCount,
+          },
+        });
+        isFirstSnapshot = false;
       },
       (err) => {
         console.error('Error fetching notes:', err);
