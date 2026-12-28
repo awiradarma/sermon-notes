@@ -288,6 +288,72 @@ describe('useNotes', () => {
     expect(result.current.sync.hasPendingWrites).toBe(false)
   })
 
+  it('offline manual Save queues exactly 1 note mutation and 0 profile mutations; offline autosave dispatches 0 writes', async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    try {
+      const { result } = renderHook(() => useNotes())
+      const note = {
+        title: 'Airplane Sermon',
+        preacher: 'Pastor Bob',
+        sermonDate: new Date('2026-12-28T12:00:00Z'),
+        verses: ['John 3:16'],
+        tags: ['grace', 'john'],
+        content: '<p>Saved offline</p>',
+        scriptureContent: null,
+        bibleVersion: 'ESV',
+        isPublic: false,
+        imageUrls: [],
+      }
+
+      // Autosave while offline must dispatch ZERO Firestore writes and ZERO profile lookups
+      await result.current.addNote(note, 'air-1', { isAutosave: true })
+      await result.current.updateNote('air-1', { content: '<p>Edit 2</p>', preacher: 'Pastor Bob', tags: ['grace'] }, { isAutosave: true })
+      expect(fs.setDoc).not.toHaveBeenCalled()
+      expect(fs.getDoc).not.toHaveBeenCalled()
+      expect(fs.updateDoc).not.toHaveBeenCalled()
+
+      // Manual Save while offline queues exactly ONE note mutation and ZERO profile mutations
+      await result.current.addNote(note, 'air-1')
+      expect(fs.setDoc).toHaveBeenCalledTimes(1)
+      expect(fs.setDoc.mock.calls[0][0]).toEqual(expect.objectContaining({ path: 'notes/air-1' }))
+      expect(fs.setDoc.mock.calls[0][1].scriptureContent).toBeNull()
+      expect(fs.getDoc).not.toHaveBeenCalled()
+      expect(fs.updateDoc).not.toHaveBeenCalled()
+    } finally {
+      delete (navigator as { onLine?: boolean }).onLine
+      if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine)
+    }
+  })
+
+  it('coalesces online autosaves to at most one pending write per note until acked', async () => {
+    let cb!: SnapshotCb
+    fs.onSnapshot.mockImplementation((_q: unknown, _opts: unknown, onNext: SnapshotCb) => {
+      cb = onNext
+      return vi.fn()
+    })
+    fs.setDoc.mockReturnValue(new Promise(() => {}))
+
+    const { result } = renderHook(() => useNotes())
+
+    // 3 consecutive online autosaves while the first write is still pending -> only 1 setDoc!
+    await result.current.updateNote('coal-1', { content: '<p>v1</p>' }, { isAutosave: true })
+    await result.current.updateNote('coal-1', { content: '<p>v2</p>' }, { isAutosave: true })
+    await result.current.updateNote('coal-1', { content: '<p>v3</p>' }, { isAutosave: true })
+    expect(fs.setDoc).toHaveBeenCalledTimes(1)
+
+    // Snapshot confirms pending write cleared -> next autosave proceeds
+    act(() =>
+      cb({
+        docs: [snapDoc('coal-1', noteData({ content: '<p>v1</p>' }))],
+        metadata: { hasPendingWrites: false },
+        docChanges: () => [{ type: 'modified' }],
+      }),
+    )
+    await result.current.updateNote('coal-1', { content: '<p>v4</p>' }, { isAutosave: true })
+    expect(fs.setDoc).toHaveBeenCalledTimes(2)
+  })
+
   it('deduplicates concurrent useNotes listeners to 1 onSnapshot and skips re-renders on metadata-only snapshots', () => {
     let cb!: SnapshotCb
     const unsub = vi.fn()

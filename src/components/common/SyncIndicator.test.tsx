@@ -1,7 +1,22 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
+
+const fsMocks = vi.hoisted(() => ({
+  disableNetwork: vi.fn().mockResolvedValue(undefined),
+  enableNetwork: vi.fn().mockResolvedValue(undefined),
+  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('firebase/firestore', () => fsMocks)
+vi.mock('../../lib/firebase', () => ({ db: { __db: true } }))
+
 import { SyncIndicator } from './SyncIndicator'
 import { emitNoteSyncStatus, resetNoteSyncStatus } from '../../lib/noteSyncStatus'
+import {
+  resetFirestoreNetworkForTests,
+  setManualReconnect,
+  syncFirestoreNetwork,
+} from '../../lib/firestoreNetwork'
 
 describe('SyncIndicator', () => {
   const originalOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')
@@ -14,11 +29,17 @@ describe('SyncIndicator', () => {
   }
 
   beforeEach(() => {
+    vi.clearAllMocks()
+    window.localStorage.clear()
     resetNoteSyncStatus()
+    resetFirestoreNetworkForTests()
   })
 
   afterEach(() => {
+    window.localStorage.clear()
     resetNoteSyncStatus()
+    resetFirestoreNetworkForTests()
+    delete (navigator as { onLine?: boolean }).onLine
     if (originalOnLine) {
       Object.defineProperty(Navigator.prototype, 'onLine', originalOnLine)
     }
@@ -73,5 +94,37 @@ describe('SyncIndicator', () => {
     render(<SyncIndicator />)
     act(() => emitNoteSyncStatus({ hasPendingWrites: false, syncError: 'Sync issue: permission denied' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Sync issue: permission denied')
+  })
+
+  it('in manual-reconnect mode: shows "Offline — tap Sync now", stays paused if still offline, and enables+flushes on tap when online', async () => {
+    setManualReconnect(true)
+    setOnline(false)
+    await syncFirestoreNetwork('offline')
+
+    render(<SyncIndicator />)
+    const syncBtn = screen.getByRole('button', { name: /Offline — tap Sync now/i })
+    expect(syncBtn).toBeInTheDocument()
+
+    // Tap while still offline -> stays paused with honest status, never calls enableNetwork
+    fireEvent.click(syncBtn)
+    expect(screen.getByRole('button', { name: /Still offline — tap Sync now/i })).toBeInTheDocument()
+    expect(fsMocks.enableNetwork).not.toHaveBeenCalled()
+
+    // Reconnect network -> stays paused until user taps Sync now
+    setOnline(true)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await syncFirestoreNetwork('online')
+    })
+    expect(screen.getByRole('button', { name: /Offline — tap Sync now/i })).toBeInTheDocument()
+    expect(fsMocks.enableNetwork).not.toHaveBeenCalled()
+
+    // Tap Sync now -> enables network + flushes once and returns to Synced
+    fireEvent.click(screen.getByRole('button', { name: /Offline — tap Sync now/i }))
+    await waitFor(() => {
+      expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1)
+      expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1)
+    })
+    expect(screen.getByText('Synced')).toBeInTheDocument()
   })
 })

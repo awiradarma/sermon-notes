@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../auth/AuthProvider';
-import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName } from '../../lib/hooks';
+import { useNotes, useUserProfile, fetchUserProfile, resolveDisplayName, hasPendingNoteWrite } from '../../lib/hooks';
+import { isSyncOnline } from '../../lib/firestoreNetwork';
 import { emitNoteSyncStatus, formatWriteError, isOfflineLikeWriteError, useNoteSyncStatus } from '../../lib/noteSyncStatus';
 import {
   fetchBibleText,
@@ -106,7 +107,7 @@ function readViewportMetrics(): ViewportMetrics {
 
 type ScriptureStatus = 'idle' | 'loading' | 'loaded' | 'error';
 
-const AUTOSAVE_DEBOUNCE_MS = 2500;
+const AUTOSAVE_DEBOUNCE_MS = 12000;
 
 export function EditorView({
   existingNoteId,
@@ -495,6 +496,9 @@ export function EditorView({
     autosaveTimerRef.current = setTimeout(async () => {
       const snapshot = lastState.current;
       if (!canAutosaveSnapshot(snapshot)) return;
+      // Zero autosave dispatch offline; coalesce to at most one pending autosave write per note
+      const targetCheckId = persistedNoteIdRef.current || snapshot.localNoteId;
+      if (!isSyncOnline() || hasPendingNoteWrite?.(targetCheckId)) return;
       setIsAutoSaving(true);
       setSaveError(null);
       try {
@@ -508,12 +512,12 @@ export function EditorView({
           }
         }
         if (persistedNoteIdRef.current) {
-          await updateNote(persistedNoteIdRef.current, payload);
+          await updateNote(persistedNoteIdRef.current, payload, { isAutosave: true });
         } else {
           persistedNoteIdRef.current = snapshot.localNoteId;
           createdInSessionRef.current = true;
           setResolvedExistingId(snapshot.localNoteId);
-          await addNote(payload, snapshot.localNoteId);
+          await addNote(payload, snapshot.localNoteId, { isAutosave: true });
           onNoteCreated?.(snapshot.localNoteId);
         }
         isDirty.current = false;
@@ -914,7 +918,7 @@ export function EditorView({
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
-      if (skipAutoSaveOnUnmount.current) return;
+      if (skipAutoSaveOnUnmount.current || !isSyncOnline()) return;
       const state = lastState.current;
       if (!canAutosaveSnapshot(state)) return;
 
@@ -928,10 +932,12 @@ export function EditorView({
         targetId = findPlanDayNote(notesRef.current, state.planId, state.planDay)?.docId;
       }
 
+      if (hasPendingNoteWrite?.(targetId || state.localNoteId)) return;
+
       if (targetId) {
-        updateNote(targetId, payload).catch(console.error);
+        updateNote(targetId, payload, { isAutosave: true }).catch(console.error);
       } else {
-        addNote(payload, state.localNoteId)
+        addNote(payload, state.localNoteId, { isAutosave: true })
           .then((ref) => {
             if (onNoteCreated) onNoteCreated(ref.id);
           })

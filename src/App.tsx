@@ -14,6 +14,7 @@ import { PlanView } from './components/plan/PlanView';
 import { SettingsView } from './components/settings/SettingsView';
 import { MoreView } from './components/more/MoreView';
 import { useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
+import { initFirestoreNetworkLifecycle } from './lib/firestoreNetwork';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
@@ -109,6 +110,9 @@ function AppContent() {
       tags: [PLAN_TAG, formatDayTag(day), ...bookTags],
     };
   }, [plan, startDate]);
+
+  // Gate Firestore network while offline (battery) and enable+flush on online/resume
+  useEffect(() => initFirestoreNetworkLifecycle(), []);
 
   // Clear client scripture cache on account sign-out / switch
   useEffect(() => {

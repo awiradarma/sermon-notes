@@ -25,6 +25,7 @@ vi.mock('../../lib/firebase', () => ({
       return authMockState.user;
     },
   },
+  db: {},
   signOutAndClearLocalData: vi.fn(),
 }));
 
@@ -57,9 +58,15 @@ vi.mock('../theme-provider', () => ({
 }));
 
 import { SettingsView } from './SettingsView';
+import {
+  MANUAL_RECONNECT_STORAGE_KEY,
+  resetFirestoreNetworkForTests,
+} from '../../lib/firestoreNetwork';
 
 describe('SettingsView email verification check ("I\'ve verified")', () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    resetFirestoreNetworkForTests();
     authMockState.user = {
       uid: 'u-yahoo',
       email: 'member@yahoo.com',
@@ -108,5 +115,21 @@ describe('SettingsView email verification check ("I\'ve verified")', () => {
         /Email verified/i,
       );
     });
+  });
+
+  it('persists Manual reconnect toggle in localStorage (default OFF)', async () => {
+    const user = userEvent.setup();
+    render(<SettingsView preferredBibleId="ESV" onSaveBiblePrefs={vi.fn()} />);
+
+    const toggle = screen.getByRole('switch', { name: 'Manual reconnect' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY)).toBe('true');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY)).toBe('false');
   });
 });

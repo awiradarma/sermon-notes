@@ -22,6 +22,7 @@ export function emitNoteSyncStatus(next: Partial<NoteSyncStatus>): void {
 }
 
 export const resetNoteSyncStatus = () => emitNoteSyncStatus({ hasPendingWrites: false, syncError: null });
+export const getNoteSyncStatus = (): NoteSyncStatus => status;
 
 export function useNoteSyncStatus(): NoteSyncStatus {
   return useSyncExternalStore(

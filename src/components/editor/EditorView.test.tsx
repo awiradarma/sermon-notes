@@ -24,6 +24,7 @@ vi.mock('../../lib/hooks', async (importOriginal) => {
     useUserProfile: useUserProfileMock,
     fetchUserProfile: fetchUserProfileMock,
     resolveDisplayName: actual.resolveDisplayName,
+    hasPendingNoteWrite: actual.hasPendingNoteWrite,
   };
 });
 vi.mock('../../lib/bibleApi', async (importOriginal) => {
@@ -699,8 +700,14 @@ describe('EditorView', () => {
 
     expect(addNote).not.toHaveBeenCalled();
 
+    // Longer 12s debounce: must NOT fire at 3s
     await act(async () => {
-      vi.advanceTimersByTime(2600);
+      vi.advanceTimersByTime(3000);
+    });
+    expect(addNote).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(9500);
     });
 
     expect(addNote).toHaveBeenCalledTimes(1);
@@ -708,6 +715,45 @@ describe('EditorView', () => {
     expect(screen.getByTestId('last-saved-indicator')).toHaveTextContent(/Saved/i);
     // After first save, toggle cards collapse to the slim segmented row
     expect(screen.getByTestId('compact-type-toggle')).toBeInTheDocument();
+  });
+
+  it('skips autosave dispatch while offline while keeping manual Save instant with ESV scriptureContent: null', async () => {
+    vi.useFakeTimers();
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    const onSaved = vi.fn();
+    try {
+      render(<EditorView onSaved={onSaved} preferredBibleId="ESV" />);
+
+      fireEvent.change(screen.getByPlaceholderText('Sermon Title *'), {
+        target: { value: 'Offline Sermon' },
+      });
+      fireEvent.change(screen.getByLabelText('Sermon Body'), {
+        target: { value: '<p>Typed in airplane mode</p>' },
+      });
+
+      // Waiting past the 12s debounce while offline dispatches ZERO autosave writes
+      await act(async () => {
+        vi.advanceTimersByTime(15000);
+      });
+      expect(addNote).not.toHaveBeenCalled();
+      expect(updateNote).not.toHaveBeenCalled();
+
+      // Manual Save still queues locally immediately (Piece 1 intact, ESV scriptureContent null)
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('sticky-save-btn'));
+      });
+      expect(addNote).toHaveBeenCalledTimes(1);
+      expect(addNote.mock.calls[0][0]).toMatchObject({
+        title: 'Offline Sermon',
+        content: '<p>Typed in airplane mode</p>',
+        scriptureContent: null,
+      });
+      expect(onSaved).toHaveBeenCalledWith('gen-1');
+    } finally {
+      delete (navigator as { onLine?: boolean }).onLine;
+      if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+    }
   });
 
   it('creates a new note with authorName, auto-tags Bible books, adds/removes manual tags, and saves', async () => {

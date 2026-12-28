@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { AlertCircle, Cloud, CloudOff, RefreshCw } from 'lucide-react';
 import { useNoteSyncStatus } from '../../lib/noteSyncStatus';
+import { manualSyncNow, useFirestoreNetworkState } from '../../lib/firestoreNetwork';
 
 export function SyncIndicator() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const { hasPendingWrites, syncError } = useNoteSyncStatus();
+  const { manualReconnect, paused, stillOfflineNotice } = useFirestoreNetworkState();
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -18,6 +20,19 @@ export function SyncIndicator() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  if (manualReconnect && (paused || !isOnline)) {
+    return (
+      <button
+        type="button"
+        onClick={() => { void manualSyncNow(); }}
+        className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 rounded-full text-[10px] font-semibold text-amber-800 dark:text-amber-300 transition-colors border border-amber-500/30"
+      >
+        <CloudOff className="w-3.5 h-3.5 shrink-0" />
+        <span>{stillOfflineNotice ? 'Still offline — tap Sync now' : 'Offline — tap Sync now'}</span>
+      </button>
+    );
+  }
 
   return (
     <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/60 rounded-full text-[10px] font-medium transition-colors border border-border">

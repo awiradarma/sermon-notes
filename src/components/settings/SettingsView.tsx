@@ -11,6 +11,7 @@ import {
   Moon,
   Monitor,
   SlidersHorizontal,
+  CloudOff,
   HelpCircle,
 } from 'lucide-react';
 import { sendEmailVerification } from 'firebase/auth';
@@ -21,6 +22,7 @@ import { useNotes, usePlanProgress, useUserProfile } from '../../lib/hooks';
 import { DEFAULT_PLAN_ID } from '../../lib/readingPlan';
 import { exportUserDataJson } from '../../lib/exportData';
 import { useTheme, type Theme } from '../theme-provider';
+import { setManualReconnect, useFirestoreNetworkState } from '../../lib/firestoreNetwork';
 import { BIBLE_VERSIONS, normalizeBibleVersion } from '../../lib/bibleApi';
 
 interface SettingsViewProps {
@@ -39,6 +41,7 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
     updateUserProfile,
   } = useUserProfile();
   const { theme, setTheme } = useTheme();
+  const { manualReconnect } = useFirestoreNetworkState();
 
   const [draftDisplayName, setDraftDisplayName] = useState(displayName);
   const [savingName, setSavingName] = useState(false);
@@ -381,6 +384,28 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 />
               </button>
             </div>
+          </div>
+
+          {/* Manual Reconnect Toggle (offline battery control) */}
+          <div className="pt-4 border-t border-border flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <CloudOff className="w-4 h-4 text-primary" /> Manual reconnect
+              </h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Stay paused after going offline to save battery. Tap &ldquo;Sync now&rdquo; in the header when you&apos;re ready to reconnect and sync.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={manualReconnect}
+              aria-label="Manual reconnect"
+              onClick={() => setManualReconnect(!manualReconnect)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${manualReconnect ? 'bg-primary' : 'bg-muted-foreground/30'}`}
+            >
+              <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ${manualReconnect ? 'translate-x-5' : 'translate-x-0'}`} />
+            </button>
           </div>
 
           {/* Reading Plan Start Date */}

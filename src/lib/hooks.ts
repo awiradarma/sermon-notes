@@ -14,6 +14,7 @@ import {
   isOfflineLikeWriteError,
   resetNoteSyncStatus,
 } from './noteSyncStatus';
+import { isSyncOnline } from './firestoreNetwork';
 
 // Convert Firestore timestamps to Dates
 export const mapNote = (docSnap: any): Note => {
@@ -86,6 +87,10 @@ let notesSubscriberCount = 0;
 let notesUnsubscribe: (() => void) | null = null;
 let notesHasFirstSnapshot = false;
 const notesStoreListeners = new Set<() => void>();
+const pendingNoteWriteIds = new Set<string>();
+
+export const hasPendingNoteWrite = (docId?: string): boolean =>
+  Boolean(docId && pendingNoteWriteIds.has(docId));
 
 function notifyNotesStore(): void {
   notesStoreListeners.forEach((fn) => fn());
@@ -99,6 +104,7 @@ function teardownSharedNotes(): void {
   activeNotesUid = null;
   notesSubscriberCount = 0;
   notesHasFirstSnapshot = false;
+  pendingNoteWriteIds.clear();
   sharedNotesState = EMPTY_NOTES_STATE;
 }
 
@@ -125,6 +131,14 @@ function retainSharedNotes(uid: string): () => void {
           snapshot.metadata?.hasPendingWrites ||
             snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
         );
+        if (!pending) {
+          pendingNoteWriteIds.clear();
+        } else {
+          snapshot.docs.forEach((d) => {
+            if (d.metadata?.hasPendingWrites) pendingNoteWriteIds.add(d.id);
+            else if (d.metadata?.hasPendingWrites === false) pendingNoteWriteIds.delete(d.id);
+          });
+        }
         emitNoteSyncStatus({ hasPendingWrites: pending });
         const hasDocChanges =
           !notesHasFirstSnapshot ||
@@ -178,55 +192,74 @@ export function useNotes() {
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
 
-  const trackNoteWrite = useCallback((writePromise: Promise<unknown>) => {
+  const trackNoteWrite = useCallback((docId: string, writePromise: Promise<unknown>) => {
+    pendingNoteWriteIds.add(docId);
     emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
     void Promise.resolve(writePromise).then(
-      () => emitNoteSyncStatus({ syncError: null }),
+      () => {
+        pendingNoteWriteIds.delete(docId);
+        emitNoteSyncStatus({ syncError: null });
+      },
       (err) => {
         console.error('Note sync error:', err);
         if (!isOfflineLikeWriteError(err)) {
+          pendingNoteWriteIds.delete(docId);
           emitNoteSyncStatus({ hasPendingWrites: false, syncError: formatWriteError(err) });
         }
       },
     );
   }, []);
 
-  const addNote = useCallback(async (note: Omit<Note, 'docId' | 'userId' | 'updatedAt' | 'heartCount'>, explicitDocId?: string) => {
+  const addNote = useCallback(async (
+    note: Omit<Note, 'docId' | 'userId' | 'updatedAt' | 'heartCount'>,
+    explicitDocId?: string,
+    options?: { isAutosave?: boolean },
+  ) => {
     if (!user) throw new Error("Must be logged in");
-    
-    // Attempt saving preacher to known list automatically
-    if (note.preacher || (note.tags && note.tags.length > 0)) {
-      saveMetadataToProfile(user.uid, note.preacher, note.tags).catch(console.error);
-    }
-    
     const newDocId = explicitDocId || doc(collection(db, 'notes')).id;
     const ref = doc(db, 'notes', newDocId);
-    
-    trackNoteWrite(setDoc(ref, {
+
+    if (options?.isAutosave && (!isSyncOnline() || pendingNoteWriteIds.has(newDocId))) {
+      return ref;
+    }
+
+    // Never queue profile metadata reads/writes while offline so note mutations are never blocked
+    if (isSyncOnline() && (note.preacher || (note.tags && note.tags.length > 0))) {
+      saveMetadataToProfile(user.uid, note.preacher, note.tags).catch(console.error);
+    }
+
+    trackNoteWrite(newDocId, setDoc(ref, {
       ...note,
       userId: user.uid,
       heartCount: 0,
       updatedAt: serverTimestamp(),
       sermonDate: Timestamp.fromDate(note.sermonDate)
     }, { merge: true }));
-    
+
     return ref;
   }, [user, trackNoteWrite]);
 
-  const updateNote = useCallback(async (docId: string, updates: Partial<Note>) => {
+  const updateNote = useCallback(async (
+    docId: string,
+    updates: Partial<Note>,
+    options?: { isAutosave?: boolean },
+  ) => {
     if (!user) throw new Error("Must be logged in");
+    if (options?.isAutosave && (!isSyncOnline() || pendingNoteWriteIds.has(docId))) {
+      return;
+    }
     const ref = doc(db, 'notes', docId);
-    
-    if (updates.preacher || (updates.tags && updates.tags.length > 0)) {
+
+    if (isSyncOnline() && (updates.preacher || (updates.tags && updates.tags.length > 0))) {
       saveMetadataToProfile(user.uid, updates.preacher, updates.tags).catch(console.error);
     }
-    
+
     const payload: any = { ...updates, updatedAt: serverTimestamp() };
     if (updates.sermonDate) {
       payload.sermonDate = Timestamp.fromDate(updates.sermonDate as Date);
     }
-    
-    trackNoteWrite(setDoc(ref, payload, { merge: true }));
+
+    trackNoteWrite(docId, setDoc(ref, payload, { merge: true }));
   }, [user, trackNoteWrite]);
 
   const removeNote = useCallback(async (docId: string) => {
@@ -238,6 +271,7 @@ export function useNotes() {
 }
 
 export const saveMetadataToProfile = async (userId: string, preacherName?: string, tags?: string[]) => {
+  if (!isSyncOnline()) return;
   if (!preacherName?.trim() && (!tags || tags.length === 0)) return;
   
   const ref = doc(db, 'userProfiles', userId);
@@ -245,19 +279,19 @@ export const saveMetadataToProfile = async (userId: string, preacherName?: strin
   
   if (snap.exists()) {
     const data = snap.data();
-    const knownPreachers = data.knownPreachers || [];
-    const knownTags = data.knownTags || [];
+    const knownPreachers: string[] = Array.isArray(data.knownPreachers) ? data.knownPreachers : [];
+    const knownTags: string[] = Array.isArray(data.knownTags) ? data.knownTags : [];
     
     let needsUpdate = false;
     const updates: any = {};
     
-    if (preacherName && preacherName.trim() && !knownPreachers.includes(preacherName)) {
+    if (preacherName && preacherName.trim() && !knownPreachers.includes(preacherName) && knownPreachers.length < 200) {
       updates.knownPreachers = [...knownPreachers, preacherName];
       needsUpdate = true;
     }
     
-    if (tags && tags.length > 0) {
-      const newTags = tags.filter(t => !knownTags.includes(t));
+    if (tags && tags.length > 0 && knownTags.length < 200) {
+      const newTags = tags.filter(t => !knownTags.includes(t)).slice(0, 200 - knownTags.length);
       if (newTags.length > 0) {
         updates.knownTags = [...knownTags, ...newTags];
         needsUpdate = true;
@@ -273,7 +307,7 @@ export const saveMetadataToProfile = async (userId: string, preacherName?: strin
       userId,
       displayName: "User",
       knownPreachers: preacherName && preacherName.trim() ? [preacherName] : [],
-      knownTags: tags || [],
+      knownTags: (tags || []).slice(0, 200),
       themePreference: "auto"
     });
   }
