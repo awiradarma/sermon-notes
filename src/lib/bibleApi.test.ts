@@ -12,6 +12,7 @@ vi.mock('./firebase', () => ({
 }));
 
 import {
+  ESV_SESSION_CACHE_MAX,
   fetchBibleText,
   fetchBiblePassage,
   clearBiblePassageCache,
@@ -224,5 +225,77 @@ describe('bibleApi (authenticated scripture proxy client)', () => {
     expect(fumsSpy).toHaveBeenCalledWith('trackView', 'tok-window');
     expect(sendBeaconMock).not.toHaveBeenCalled();
     delete (window as Window & { fums?: (action: string, token: string) => void }).fums;
+  });
+
+  it('caches ESV in a bounded 5-passage in-memory LRU, serves offline hits with zero fetch, never writes to localStorage/sessionStorage, and clears on sign-out / UID switch', async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    const lsSetSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const esvOk = (ref: string) =>
+      okResponse({
+        ref,
+        version: 'ESV',
+        html: `<p>ESV text for ${ref}</p>`,
+        copyright: 'ESV Copyright',
+        copyrightUrl: 'https://www.esv.org',
+      });
+
+    try {
+      expect(ESV_SESSION_CACHE_MAX).toBe(5);
+      // Load 5 distinct ESV passages online
+      for (let i = 1; i <= 5; i++) {
+        fetchMock.mockResolvedValueOnce(esvOk(`Psalm ${i}:1`));
+        const res = await fetchBibleText(`Psalm ${i}:1`, { version: 'ESV' });
+        expect(res?.html).toBe(`<p>ESV text for Psalm ${i}:1</p>`);
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      // Zero persistent storage writes for ESV text
+      expect(lsSetSpy).not.toHaveBeenCalled();
+
+      // Promote Psalm 1:1 (normalized whitespace/case) -> cache hit, zero fetch
+      const promoted = await fetchBibleText('  psalm   1:1 ', { version: 'ESV' });
+      expect(promoted?.html).toBe('<p>ESV text for Psalm 1:1</p>');
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+
+      // Load 6th passage -> evicts LRU (Psalm 2:1), keeps Psalm 1:1
+      fetchMock.mockResolvedValueOnce(esvOk('Psalm 6:1'));
+      await fetchBibleText('Psalm 6:1', { version: 'ESV' });
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+
+      // Switch offline: Psalm 1:1 & Psalm 6:1 hit cache with ZERO fetch; evicted Psalm 2:1 misses cleanly with ZERO fetch and ZERO error log
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      const errSpy = vi.mocked(console.error);
+      errSpy.mockClear();
+
+      const offlineHit1 = await fetchBibleText('Psalm 1:1', { version: 'ESV' });
+      const offlineHit6 = await fetchBibleText('Psalm 6:1', { version: 'ESV' });
+      const offlineMissEvicted = await fetchBibleText('Psalm 2:1', { version: 'ESV' });
+
+      expect(offlineHit1?.html).toBe('<p>ESV text for Psalm 1:1</p>');
+      expect(offlineHit6?.html).toBe('<p>ESV text for Psalm 6:1</p>');
+      expect(offlineMissEvicted).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(lsSetSpy).not.toHaveBeenCalled();
+
+      // UID switch clears ESV cache immediately
+      mockAuthState.currentUser = { uid: 'u2', getIdToken: getIdTokenMock };
+      expect(await fetchBibleText('Psalm 1:1', { version: 'ESV' })).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+
+      // Re-populate for u2 online, then sign-out clears cache
+      delete (navigator as { onLine?: boolean }).onLine;
+      if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+      fetchMock.mockResolvedValueOnce(esvOk('Romans 8:1'));
+      expect((await fetchBibleText('Romans 8:1', { version: 'ESV' }))?.html).toContain('Romans 8:1');
+
+      mockAuthState.currentUser = null;
+      expect(await fetchBibleText('Romans 8:1', { version: 'ESV' })).toBeNull();
+      mockAuthState.currentUser = { uid: 'u2', getIdToken: getIdTokenMock };
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      expect(await fetchBibleText('Romans 8:1', { version: 'ESV' })).toBeNull();
+    } finally {
+      delete (navigator as { onLine?: boolean }).onLine;
+      if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+    }
   });
 });

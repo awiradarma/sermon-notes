@@ -821,21 +821,19 @@ export function EditorView({
             reportFums(result.fumsToken);
           }
         } else {
-          lastFetchedKeyRef.current = '';
-          setFetchedScripture(null);
-          setFetchedVerses(null);
+          const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          if (!offline) { lastFetchedKeyRef.current = ''; setFetchedScripture(null); setFetchedVerses(null); }
           setScriptureStatus('error');
-          setScriptureError('Failed to load scripture right now.');
+          setScriptureError(offline ? 'Offline — passage unavailable until you reconnect.' : 'Failed to load scripture right now.');
           setCurrentBibleId(version);
         }
       } catch {
         if (seq !== scriptureFetchSeqRef.current) return;
         inFlightKeyRef.current = '';
-        lastFetchedKeyRef.current = '';
-        setFetchedScripture(null);
-        setFetchedVerses(null);
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (!offline) { lastFetchedKeyRef.current = ''; setFetchedScripture(null); setFetchedVerses(null); }
         setScriptureStatus('error');
-        setScriptureError('Failed to load scripture right now.');
+        setScriptureError(offline ? 'Offline — passage unavailable until you reconnect.' : 'Failed to load scripture right now.');
         setCurrentBibleId(version);
       }
     },

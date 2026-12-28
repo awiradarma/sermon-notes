@@ -1094,4 +1094,55 @@ describe('EditorView', () => {
     expect(addNote).not.toHaveBeenCalled();
     expect(updateNote).not.toHaveBeenCalled();
   });
+
+  it('piece 5: offline cache miss preserves currently displayed ESV verses and shows honest unavailable state when empty', async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    const esvNote: Note = {
+      ...existingNote,
+      docId: 'esv-offline-1',
+      title: 'Offline ESV Note',
+      verses: ['Luke 2:1-20'],
+      scriptureContent: null,
+      bibleVersion: 'ESV',
+      content: '<p>Notes body</p>',
+    };
+    useNotesMock.mockReturnValue({
+      notes: [esvNote],
+      loading: false,
+      addNote,
+      updateNote,
+      removeNote,
+      generateNoteId,
+    });
+
+    try {
+      const user = userEvent.setup();
+      // 1. Load ESV online, then go offline and trigger refresh miss -> displayed verses preserved!
+      fetchBibleTextMock.mockResolvedValueOnce({
+        ref: 'Luke 2:1-20',
+        version: 'ESV',
+        html: '<p>And in the same region there were shepherds...</p>',
+        copyright: 'ESV Copyright',
+        copyrightUrl: 'https://www.esv.org',
+      });
+      const first = render(<EditorView existingNoteId="esv-offline-1" preferredBibleId="ESV" />);
+      expect(await screen.findByText(/there were shepherds/)).toBeInTheDocument();
+
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      fetchBibleTextMock.mockResolvedValueOnce(null);
+      await user.click(screen.getByTitle('Fetch Scripture'));
+      expect(screen.getByText(/there were shepherds/)).toBeInTheDocument();
+      first.unmount();
+
+      // 2. Uncached ESV note opened offline -> honest offline unavailable message
+      fetchBibleTextMock.mockResolvedValueOnce(null);
+      render(<EditorView existingNoteId="esv-offline-1" preferredBibleId="ESV" />);
+      expect(
+        await screen.findByText(/Offline — passage unavailable until you reconnect/i),
+      ).toBeInTheDocument();
+    } finally {
+      delete (navigator as { onLine?: boolean }).onLine;
+      if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+    }
+  });
 });

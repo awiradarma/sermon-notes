@@ -96,11 +96,37 @@ async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> 
   }
 }
 
-// In-memory cache ONLY for non-ESV translations (ESV caching is strictly bounded server-side)
+// Bounded session-only in-memory caches (NEVER persisted to localStorage, IndexedDB, Firestore, or SW cache).
+export const ESV_SESSION_CACHE_MAX = 5;
+const esvSessionCache = new Map<string, ScriptureResult>();
 const nonEsvPassageCache = new Map<string, ScriptureResult>();
+let cachedSessionUid: string | null = null;
+
+export const normalizeScriptureRef = (ref: string): string =>
+  ref.trim().replace(/\s*;\s*/g, '; ').replace(/\s+/g, ' ').toLowerCase();
+
+function getEsvCached(key: string): ScriptureResult | null {
+  const hit = esvSessionCache.get(key);
+  if (!hit) return null;
+  esvSessionCache.delete(key);
+  esvSessionCache.set(key, hit);
+  return hit;
+}
+
+function setEsvCached(key: string, value: ScriptureResult): void {
+  if (esvSessionCache.has(key)) esvSessionCache.delete(key);
+  esvSessionCache.set(key, value);
+  while (esvSessionCache.size > ESV_SESSION_CACHE_MAX) {
+    const oldest = esvSessionCache.keys().next().value;
+    if (oldest === undefined) break;
+    esvSessionCache.delete(oldest);
+  }
+}
 
 export function clearBiblePassageCache(): void {
+  esvSessionCache.clear();
   nonEsvPassageCache.clear();
+  cachedSessionUid = null;
 }
 
 /**
@@ -143,20 +169,38 @@ export async function fetchScripture(
   const trimmedRef = ref?.trim();
   if (!trimmedRef) return null;
 
-  const token = await getFirebaseIdToken(false);
-  if (!token) {
+  const currentUid = auth?.currentUser?.uid ?? null;
+  if (!currentUid) {
+    clearBiblePassageCache();
     return null;
   }
+  if (cachedSessionUid && cachedSessionUid !== currentUid) {
+    clearBiblePassageCache();
+  }
+  cachedSessionUid = currentUid;
 
   const version = options?.version
     ? normalizeBibleVersion(options.version)
     : getPreferredBibleVersion();
 
-  const cacheKey = `${version}:${trimmedRef.toLowerCase()}`;
-  if (version !== 'ESV' && nonEsvPassageCache.has(cacheKey)) {
+  const cacheKey = `${version}:${normalizeScriptureRef(trimmedRef)}`;
+  if (version === 'ESV') {
+    const cachedEsv = getEsvCached(cacheKey);
+    if (cachedEsv) return cachedEsv;
+  } else if (nonEsvPassageCache.has(cacheKey)) {
     const cached = nonEsvPassageCache.get(cacheKey)!;
     reportFums(cached.fumsToken);
     return cached;
+  }
+
+  // Offline cache miss: return null cleanly with zero network attempt and no error storm
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return null;
+  }
+
+  const token = await getFirebaseIdToken(false);
+  if (!token) {
+    return null;
   }
 
   const timeoutMs = options?.timeoutMs ?? SCRIPTURE_TIMEOUT_MS;
@@ -233,9 +277,13 @@ export async function fetchScripture(
       reportFums(result.fumsToken);
     }
 
-    // Never store ESV or fallback responses in client cache
-    if (version !== 'ESV' && !result.fallback) {
-      nonEsvPassageCache.set(cacheKey, result);
+    // Store non-fallback results in memory only (ESV bounded to 5 LRU passages; never persisted)
+    if (!result.fallback) {
+      if (version === 'ESV') {
+        setEsvCached(cacheKey, result);
+      } else {
+        nonEsvPassageCache.set(cacheKey, result);
+      }
     }
 
     return result;

@@ -114,11 +114,14 @@ function AppContent() {
   // Gate Firestore network while offline (battery) and enable+flush on online/resume
   useEffect(() => initFirestoreNetworkLifecycle(), []);
 
-  // Clear client scripture cache on account sign-out / switch
+  // Clear client scripture cache on account sign-out or UID switch
+  const prevAuthUidRef = useRef<string | null>(user?.uid ?? null);
   useEffect(() => {
-    if (!user) {
+    const nextUid = user?.uid ?? null;
+    if (!nextUid || (prevAuthUidRef.current && prevAuthUidRef.current !== nextUid)) {
       clearBiblePassageCache();
     }
+    prevAuthUidRef.current = nextUid;
   }, [user]);
 
   // Listen to browser back/forward for all real URLs & deep links

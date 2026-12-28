@@ -81,11 +81,19 @@ export function NoteReadView({
           setFetchedForVersion(version);
           setScriptureError(null);
         } else {
-          setScriptureError(`Could not load ${version} passage right now.`);
+          setScriptureError(
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? `Offline — ${version} passage unavailable until you reconnect.`
+              : `Could not load ${version} passage right now.`,
+          );
         }
       } catch {
         if (seq !== fetchSeqRef.current) return;
-        setScriptureError(`Could not load ${version} passage right now.`);
+        setScriptureError(
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? `Offline — ${version} passage unavailable until you reconnect.`
+            : `Could not load ${version} passage right now.`,
+        );
       } finally {
         if (seq === fetchSeqRef.current) {
           setLoadingScripture(false);
