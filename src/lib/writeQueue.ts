@@ -3,11 +3,12 @@ import { doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from './firebase';
 import {
   clearEditorDraft,
-  getDraftStorageRevision,
+  getPendingWritesRevision,
   hasPendingWrite,
   readPendingWrites,
   removePendingWrite,
-  subscribeDraftStorage,
+  resetDraftStorageCacheForTests,
+  subscribePendingWrites,
   upsertPendingWrite,
   type QueuedNoteWrite,
   type SerializedNotePayload,
@@ -493,42 +494,85 @@ export function subscribeWriteQueue(listener: () => void): () => void {
   };
 }
 
-// Memoized snapshot per (userId, online, queueRevision, storageRevision) for useSyncExternalStore
-let cachedSnapshotKey = '';
-let cachedSnapshot: SyncStatusState = {
+// Per-user snapshot cache (fixes useSyncExternalStore snapshot identity collision when
+// SyncIndicator and EditorView subscribe simultaneously with different/unset userId args)
+const EMPTY_PENDING_SET: ReadonlySet<string> = new Set<string>();
+const DEFAULT_SYNC_SNAPSHOT: SyncStatusState = {
   isOnline: true,
   pendingCount: 0,
-  pendingNoteIds: new Set<string>(),
+  pendingNoteIds: EMPTY_PENDING_SET,
   isSyncing: false,
   syncError: null,
 };
+const syncSnapshotCacheByUid = new Map<string, { key: string; snapshot: SyncStatusState }>();
 
 function getSyncStatusSnapshot(userId?: string | null): SyncStatusState {
   const resolvedUid = userId !== undefined ? userId : activeUserId;
+  const cacheBucket = resolvedUid ?? '__anon__';
   const online = isOnline();
-  const key = `${resolvedUid ?? ''}|${online}|${queueRevision}|${getDraftStorageRevision()}`;
-  if (key === cachedSnapshotKey) {
-    return cachedSnapshot;
+  const key = `${online}|${queueRevision}|${getPendingWritesRevision()}`;
+  const cached = syncSnapshotCacheByUid.get(cacheBucket);
+  if (cached && cached.key === key) {
+    return cached.snapshot;
   }
   const pendingNoteIds = getPendingNoteIdsForUser(resolvedUid);
-  cachedSnapshotKey = key;
-  cachedSnapshot = {
+  const snapshot: SyncStatusState = {
     isOnline: online,
     pendingCount: pendingNoteIds.size,
     pendingNoteIds,
     isSyncing,
     syncError,
   };
-  return cachedSnapshot;
+  syncSnapshotCacheByUid.set(cacheBucket, { key, snapshot });
+  return snapshot;
+}
+
+export interface NoteSyncStatusState {
+  isOnline: boolean;
+  isPending: boolean;
+  isSyncing: boolean;
+  syncError: string | null;
+}
+
+const DEFAULT_NOTE_SYNC_SNAPSHOT: NoteSyncStatusState = {
+  isOnline: true,
+  isPending: false,
+  isSyncing: false,
+  syncError: null,
+};
+const noteSyncSnapshotCache = new Map<string, { key: string; snapshot: NoteSyncStatusState }>();
+
+function getNoteSyncStatusSnapshot(
+  userId?: string | null,
+  noteId?: string | null,
+): NoteSyncStatusState {
+  const resolvedUid = userId !== undefined ? userId : activeUserId;
+  const cacheBucket = `${resolvedUid ?? '__anon__'}::${noteId ?? ''}`;
+  const online = isOnline();
+  const isPending = isNotePendingSync(resolvedUid, noteId);
+  const effectiveError = isPending || !noteId ? syncError : null;
+  const key = `${online}|${isPending}|${isSyncing}|${effectiveError ?? ''}`;
+  const cached = noteSyncSnapshotCache.get(cacheBucket);
+  if (cached && cached.key === key) {
+    return cached.snapshot;
+  }
+  const snapshot: NoteSyncStatusState = {
+    isOnline: online,
+    isPending,
+    isSyncing,
+    syncError: effectiveError,
+  };
+  noteSyncSnapshotCache.set(cacheBucket, { key, snapshot });
+  return snapshot;
 }
 
 function subscribeAllSyncSources(listener: () => void): () => void {
   const unsubQueue = subscribeWriteQueue(listener);
-  const unsubStorage = subscribeDraftStorage(listener);
+  const unsubPending = subscribePendingWrites(listener);
   const unsubNetwork = subscribeNetworkStatus(listener);
   return () => {
     unsubQueue();
-    unsubStorage();
+    unsubPending();
     unsubNetwork();
   };
 }
@@ -537,7 +581,26 @@ export function useSyncStatus(userId?: string | null) {
   const state = useSyncExternalStore(
     subscribeAllSyncSources,
     () => getSyncStatusSnapshot(userId),
-    () => cachedSnapshot,
+    () => DEFAULT_SYNC_SNAPSHOT,
+  );
+  return {
+    ...state,
+    syncNow: () => manualSyncNow(userId),
+  };
+}
+
+/**
+ * Focused per-note sync status hook for EditorView: only triggers a re-render when
+ * THIS note's online/pending/syncing/error state actually changes.
+ */
+export function useNoteSyncStatus(
+  userId?: string | null,
+  noteId?: string | null,
+) {
+  const state = useSyncExternalStore(
+    subscribeAllSyncSources,
+    () => getNoteSyncStatusSnapshot(userId, noteId),
+    () => DEFAULT_NOTE_SYNC_SNAPSHOT,
   );
   return {
     ...state,
@@ -557,6 +620,8 @@ export function resetWriteQueueForTests(): void {
     reconnectUnsubscribe();
     reconnectUnsubscribe = null;
   }
-  cachedSnapshotKey = '';
+  syncSnapshotCacheByUid.clear();
+  noteSyncSnapshotCache.clear();
+  resetDraftStorageCacheForTests();
   emitQueueChange();
 }

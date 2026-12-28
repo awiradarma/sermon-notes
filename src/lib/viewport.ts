@@ -51,6 +51,15 @@ export function clampViewportMetrics(
   return { width, height, offsetTop, keyboardOpen };
 }
 
+export function isSameViewportMetrics(a: ViewportMetrics, b: ViewportMetrics): boolean {
+  return (
+    a.width === b.width &&
+    a.height === b.height &&
+    a.offsetTop === b.offsetTop &&
+    a.keyboardOpen === b.keyboardOpen
+  );
+}
+
 export function readClampedViewportMetrics(): ViewportMetrics {
   if (typeof window === 'undefined') {
     return { width: 1024, height: 768, offsetTop: 0, keyboardOpen: false };

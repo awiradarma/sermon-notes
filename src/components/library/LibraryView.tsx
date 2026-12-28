@@ -1,5 +1,6 @@
-import { useState, useMemo } from 'react';
+import { memo, useState, useMemo, useCallback } from 'react';
 import { useNotes } from '../../lib/hooks';
+import { doesDraftDifferFromNote, listEditorDrafts } from '../../lib/draftStorage';
 import type { Note } from '../../lib/types';
 import {
   Calendar,
@@ -18,6 +19,138 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { getGroupTheme } from '../../lib/theme';
+
+interface NoteCardProps {
+  note: Note;
+  isSelected: boolean;
+  isPendingSync: boolean;
+  hasUnsavedDraft: boolean;
+  effectiveSelectionMode: boolean;
+  onSelect: (id: string) => void;
+  onOpen: (id: string) => void;
+}
+
+const NoteCard = memo(function NoteCard({
+  note,
+  isSelected,
+  isPendingSync,
+  hasUnsavedDraft,
+  effectiveSelectionMode,
+  onSelect,
+  onOpen,
+}: NoteCardProps) {
+  const docId = note.docId!;
+  const handleActivate = () => {
+    if (effectiveSelectionMode) onSelect(docId);
+    else onOpen(docId);
+  };
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={handleActivate}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleActivate();
+        }
+      }}
+      className={`bg-card border rounded-xl p-5 shadow-sm transition-all cursor-pointer flex flex-col gap-3 group relative overflow-hidden text-left ${
+        isSelected
+          ? 'border-primary ring-1 ring-primary'
+          : 'border-border hover:shadow-md hover:border-primary/50'
+      }`}
+    >
+      {effectiveSelectionMode && (
+        <div className="absolute top-3 right-3 z-10">
+          {isSelected ? (
+            <CheckCircle2 className="w-5 h-5 text-primary fill-primary-foreground" />
+          ) : (
+            <Square className="w-5 h-5 text-muted-foreground opacity-50" />
+          )}
+        </div>
+      )}
+
+      <div className="flex justify-between items-start gap-2">
+        <h3 className="font-bold text-lg text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
+          {note.title}
+        </h3>
+        {!effectiveSelectionMode && (
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {isPendingSync ? (
+              <span
+                data-testid="note-pending-sync-badge"
+                title="Saved on this phone — will sync when online"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full shrink-0"
+              >
+                <Smartphone className="w-3 h-3" /> Saved on this phone
+              </span>
+            ) : hasUnsavedDraft ? (
+              <span
+                data-testid="note-unsaved-draft-badge"
+                title="Unsaved local draft on this phone differs from synced note"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full shrink-0"
+              >
+                <Smartphone className="w-3 h-3" /> Unsaved changes
+              </span>
+            ) : null}
+            {note.isPublic ? (
+              <span
+                title="Public — visible in Community"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0"
+              >
+                <Globe className="w-3 h-3" /> Public
+              </span>
+            ) : (
+              <span
+                title="Private — only visible to you"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0"
+              >
+                <Lock className="w-3 h-3" /> Private
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground font-medium">
+        <span className="flex items-center gap-1.5">
+          <Calendar className="w-3.5 h-3.5" /> {note.sermonDate.toLocaleDateString('default')}
+        </span>
+        {note.preacher && (
+          <span className="flex items-center gap-1.5">
+            <User className="w-3.5 h-3.5" /> {note.preacher}
+          </span>
+        )}
+        <span className="flex items-center gap-1.5">
+          <FolderOpen className="w-3.5 h-3.5" /> {note.seriesTitle?.trim() || 'Standalone'}
+        </span>
+      </div>
+
+      {(note.verses.length > 0 || note.tags.length > 0) && (
+        <div className="flex flex-wrap gap-1.5 mt-auto pt-2">
+          {note.verses.slice(0, 3).map((v) => (
+            <span
+              key={v}
+              className="px-2 py-0.5 bg-secondary text-secondary-foreground rounded text-[10px] uppercase font-bold tracking-wider"
+            >
+              {v}
+            </span>
+          ))}
+          {note.tags.map((t) => (
+            <span
+              key={t}
+              className="px-2 py-0.5 text-primary bg-primary/5 rounded-full text-[10px] font-semibold"
+            >
+              #{t}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
 
 export function LibraryView({
   onOpenNote,
@@ -40,10 +173,33 @@ export function LibraryView({
   const [bulkSeriesInput, setBulkSeriesInput] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const handleOpen = (noteId: string) => {
-    if (onOpenNote) onOpenNote(noteId);
-    else if (onEditNote) onEditNote(noteId);
-  };
+  const handleOpen = useCallback(
+    (noteId: string) => {
+      if (onOpenNote) onOpenNote(noteId);
+      else if (onEditNote) onEditNote(noteId);
+    },
+    [onOpenNote, onEditNote],
+  );
+
+  // Detect any existing notes that have a differing unsaved local draft on this phone (labeling only; never auto-deletes)
+  const unsavedDraftNoteIds = useMemo(() => {
+    const result = new Set<string>();
+    const uid = notes[0]?.userId;
+    if (!uid) return result;
+    const drafts = listEditorDrafts(uid);
+    if (drafts.length === 0) return result;
+    const byId = new Map<string, Note>();
+    for (const n of notes) {
+      if (n.docId) byId.set(n.docId, n);
+    }
+    for (const draft of drafts) {
+      const synced = byId.get(draft.noteId);
+      if (synced && doesDraftDifferFromNote(draft, synced)) {
+        result.add(draft.noteId);
+      }
+    }
+    return result;
+  }, [notes]);
 
   const filteredNotes = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -101,12 +257,14 @@ export function LibraryView({
     }
   };
 
-  const toggleSelectNote = (id: string) => {
-    const newSelected = new Set(selectedIds);
-    if (newSelected.has(id)) newSelected.delete(id);
-    else newSelected.add(id);
-    setSelectedIds(newSelected);
-  };
+  const toggleSelectNote = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const handleBulkAddTag = async () => {
     const tag = bulkTagInput.trim().replace(/^#/, '');
@@ -176,112 +334,6 @@ export function LibraryView({
   }
 
   const effectiveSelectionMode = advancedViews && isSelectionMode;
-
-  const NoteCard = ({ note }: { note: Note }) => {
-    const isSelected = selectedIds.has(note.docId!);
-    const isPendingSync = Boolean(note.docId && pendingNoteIds?.has(note.docId));
-
-    return (
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() =>
-          effectiveSelectionMode ? toggleSelectNote(note.docId!) : handleOpen(note.docId!)
-        }
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            if (effectiveSelectionMode) toggleSelectNote(note.docId!);
-            else handleOpen(note.docId!);
-          }
-        }}
-        className={`bg-card border rounded-xl p-5 shadow-sm transition-all cursor-pointer flex flex-col gap-3 group relative overflow-hidden text-left ${
-          isSelected
-            ? 'border-primary ring-1 ring-primary'
-            : 'border-border hover:shadow-md hover:border-primary/50'
-        }`}
-      >
-        {effectiveSelectionMode && (
-          <div className="absolute top-3 right-3 z-10">
-            {isSelected ? (
-              <CheckCircle2 className="w-5 h-5 text-primary fill-primary-foreground" />
-            ) : (
-              <Square className="w-5 h-5 text-muted-foreground opacity-50" />
-            )}
-          </div>
-        )}
-
-        <div className="flex justify-between items-start gap-2">
-          <h3 className="font-bold text-lg text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
-            {note.title}
-          </h3>
-          {!effectiveSelectionMode && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              {isPendingSync && (
-                <span
-                  data-testid="note-pending-sync-badge"
-                  title="Saved on this phone — will sync when online"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full shrink-0"
-                >
-                  <Smartphone className="w-3 h-3" /> Saved on this phone
-                </span>
-              )}
-              {note.isPublic ? (
-                <span
-                  title="Public — visible in Community"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0"
-                >
-                  <Globe className="w-3 h-3" /> Public
-                </span>
-              ) : (
-                <span
-                  title="Private — only visible to you"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0"
-                >
-                  <Lock className="w-3 h-3" /> Private
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground font-medium">
-          <span className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5" /> {note.sermonDate.toLocaleDateString('default')}
-          </span>
-          {note.preacher && (
-            <span className="flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5" /> {note.preacher}
-            </span>
-          )}
-          <span className="flex items-center gap-1.5">
-            <FolderOpen className="w-3.5 h-3.5" /> {note.seriesTitle?.trim() || 'Standalone'}
-          </span>
-        </div>
-
-        {(note.verses.length > 0 || note.tags.length > 0) && (
-          <div className="flex flex-wrap gap-1.5 mt-auto pt-2">
-            {note.verses.slice(0, 3).map((v) => (
-              <span
-                key={v}
-                className="px-2 py-0.5 bg-secondary text-secondary-foreground rounded text-[10px] uppercase font-bold tracking-wider"
-              >
-                {v}
-              </span>
-            ))}
-            {note.tags.map((t) => (
-              <span
-                key={t}
-                className="px-2 py-0.5 text-primary bg-primary/5 rounded-full text-[10px] font-semibold"
-              >
-                #{t}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background animate-in fade-in duration-500">
@@ -461,7 +513,16 @@ export function LibraryView({
                   {!isCollapsed && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 lg:gap-5 mt-2">
                       {group.items.map((n) => (
-                        <NoteCard key={n.docId!} note={n} />
+                        <NoteCard
+                          key={n.docId!}
+                          note={n}
+                          isSelected={selectedIds.has(n.docId!)}
+                          isPendingSync={Boolean(n.docId && pendingNoteIds?.has(n.docId))}
+                          hasUnsavedDraft={Boolean(n.docId && unsavedDraftNoteIds.has(n.docId))}
+                          effectiveSelectionMode={effectiveSelectionMode}
+                          onSelect={toggleSelectNote}
+                          onOpen={handleOpen}
+                        />
                       ))}
                     </div>
                   )}

@@ -9,9 +9,9 @@ import { useAuth } from '../components/auth/AuthProvider';
 import type { Note, PlanProgress, UserProfile } from './types';
 import { DEFAULT_PLAN_ID, getReadingPlan } from './readingPlan';
 import {
-  getDraftStorageRevision,
+  getPendingWritesRevision,
   mergeNotesWithPendingWrites,
-  subscribeDraftStorage,
+  subscribePendingWrites,
 } from './draftStorage';
 import {
   clearNoteLocalSyncState,
@@ -119,9 +119,9 @@ export function useNotesSubscription(options?: NotesSubscriptionOptions): NotesH
     loaded: boolean;
   }>({ uid: user?.uid ?? null, notes: [], loaded: false });
   const syncStatus = useSyncStatus(user?.uid ?? null);
-  const draftRevision = useSyncExternalStore(
-    subscribeDraftStorage,
-    getDraftStorageRevision,
+  const pendingRevision = useSyncExternalStore(
+    subscribePendingWrites,
+    getPendingWritesRevision,
     () => 0,
   );
 
@@ -189,9 +189,9 @@ export function useNotesSubscription(options?: NotesSubscriptionOptions): NotesH
   const loading = Boolean(user) && !(notesState.uid === user?.uid && notesState.loaded);
 
   const notes = useMemo(() => {
-    void draftRevision;
+    void pendingRevision;
     return mergeNotesWithPendingWrites(user?.uid, firestoreNotes);
-  }, [user?.uid, firestoreNotes, draftRevision]);
+  }, [user?.uid, firestoreNotes, pendingRevision]);
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
 

@@ -54,12 +54,18 @@ export interface QueuedNoteWrite {
   version: number;
 }
 
-const listeners = new Set<() => void>();
-let revision = 0;
+// Separate listener sets so in-progress draft typing NEVER triggers
+// App-wide useNotes() or SyncIndicator re-renders (only pendingWrites changes do).
+const draftListeners = new Set<() => void>();
+const pendingWritesListeners = new Set<() => void>();
+let draftRevision = 0;
+let pendingWritesRevision = 0;
 
-function emitChange(): void {
-  revision += 1;
-  listeners.forEach((listener) => {
+// In-memory fingerprint cache to skip redundant synchronous localStorage.setItem writes
+const lastPersistedDraftFingerprints = new Map<string, string>();
+
+function notifyListeners(set: Set<() => void>): void {
+  set.forEach((listener) => {
     try {
       listener();
     } catch {
@@ -68,15 +74,36 @@ function emitChange(): void {
   });
 }
 
+function emitDraftChange(): void {
+  draftRevision += 1;
+  notifyListeners(draftListeners);
+}
+
+function emitPendingWritesChange(): void {
+  pendingWritesRevision += 1;
+  notifyListeners(pendingWritesListeners);
+}
+
 export function subscribeDraftStorage(listener: () => void): () => void {
-  listeners.add(listener);
+  draftListeners.add(listener);
   return () => {
-    listeners.delete(listener);
+    draftListeners.delete(listener);
   };
 }
 
 export function getDraftStorageRevision(): number {
-  return revision;
+  return draftRevision;
+}
+
+export function subscribePendingWrites(listener: () => void): () => void {
+  pendingWritesListeners.add(listener);
+  return () => {
+    pendingWritesListeners.delete(listener);
+  };
+}
+
+export function getPendingWritesRevision(): number {
+  return pendingWritesRevision;
 }
 
 function getStorage(): Storage | null {
@@ -110,6 +137,75 @@ function stripEsvFromPayload(payload: SerializedNotePayload): SerializedNotePayl
   return payload;
 }
 
+function buildDraftFingerprint(draft: Omit<EditorDraft, 'savedLocallyAt'>): string {
+  return JSON.stringify([
+    draft.noteId,
+    draft.userId,
+    draft.isNewNote,
+    draft.composerKind ?? '',
+    draft.title,
+    draft.preacher,
+    draft.sermonDate,
+    draft.seriesTitle,
+    draft.versesText,
+    draft.tags,
+    draft.content,
+    draft.isPublic,
+    draft.planId ?? '',
+    draft.planDay ?? null,
+    draft.bibleVersion ?? null,
+    Boolean(draft.hasSubmittedSave),
+  ]);
+}
+
+function formatNoteDateIso(date: Date): string {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+}
+
+function normalizeHtmlForComparison(html: string): string {
+  const trimmed = (html || '').trim();
+  if (trimmed === '<p></p>' || trimmed === '<p><br></p>') return '';
+  return trimmed;
+}
+
+/**
+ * Returns true if a local EditorDraft genuinely differs from a synced Firestore Note.
+ * Used to surface clear "Unsaved changes on this phone" status without silently swapping content.
+ */
+export function doesDraftDifferFromNote(draft: EditorDraft, note: Note): boolean {
+  if ((draft.title || '') !== (note.title || '')) return true;
+  if ((draft.preacher || '') !== (note.preacher || '')) return true;
+  if ((draft.seriesTitle || '') !== (note.seriesTitle || '')) return true;
+  if (Boolean(draft.isPublic) !== Boolean(note.isPublic)) return true;
+
+  const noteDateIso = formatNoteDateIso(note.sermonDate);
+  if (noteDateIso && draft.sermonDate && draft.sermonDate !== noteDateIso) return true;
+
+  const draftVerses = (draft.versesText || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const noteVerses = (note.verses || []).map((v) => v.trim()).filter(Boolean);
+  if (draftVerses.length !== noteVerses.length || draftVerses.some((v, i) => v !== noteVerses[i])) {
+    return true;
+  }
+
+  const draftTags = Array.isArray(draft.tags) ? draft.tags : [];
+  const noteTags = Array.isArray(note.tags) ? note.tags : [];
+  if (draftTags.length !== noteTags.length || draftTags.some((t, i) => t !== noteTags[i])) {
+    return true;
+  }
+
+  if (normalizeHtmlForComparison(draft.content) !== normalizeHtmlForComparison(note.content)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function saveEditorDraft(draft: EditorDraft): boolean {
   const storage = getStorage();
   if (!storage || !draft.userId || !draft.noteId) return false;
@@ -133,7 +229,21 @@ export function saveEditorDraft(draft: EditorDraft): boolean {
       savedLocallyAt: draft.savedLocallyAt || Date.now(),
       hasSubmittedSave: Boolean(draft.hasSubmittedSave),
     };
-    storage.setItem(draftStorageKey(draft.userId, draft.noteId), JSON.stringify(cleanDraft));
+
+    const storageKey = draftStorageKey(draft.userId, draft.noteId);
+    const fingerprint = buildDraftFingerprint(cleanDraft);
+
+    // Skip synchronous localStorage write when identical draft is already persisted
+    if (
+      lastPersistedDraftFingerprints.get(storageKey) === fingerprint &&
+      storage.getItem(storageKey) !== null
+    ) {
+      return false;
+    }
+
+    storage.setItem(storageKey, JSON.stringify(cleanDraft));
+    lastPersistedDraftFingerprints.set(storageKey, fingerprint);
+
     if (cleanDraft.isNewNote && !cleanDraft.hasSubmittedSave) {
       storage.setItem(activeNewDraftKey(draft.userId), cleanDraft.noteId);
     } else if (cleanDraft.hasSubmittedSave) {
@@ -142,7 +252,7 @@ export function saveEditorDraft(draft: EditorDraft): boolean {
         storage.removeItem(activeNewDraftKey(draft.userId));
       }
     }
-    emitChange();
+    emitDraftChange();
     return true;
   } catch {
     return false;
@@ -191,7 +301,7 @@ export function clearActiveNewDraftPointer(userId: string, expectedNoteId?: stri
     if (!current) return;
     if (!expectedNoteId || current === expectedNoteId) {
       storage.removeItem(key);
-      emitChange();
+      emitDraftChange();
     }
   } catch {
     // Ignore storage errors
@@ -203,6 +313,7 @@ export function clearEditorDraft(userId: string, noteId: string): boolean {
   if (!storage || !userId || !noteId) return false;
   try {
     const key = draftStorageKey(userId, noteId);
+    lastPersistedDraftFingerprints.delete(key);
     const existed = storage.getItem(key) !== null;
     if (existed) {
       storage.removeItem(key);
@@ -215,7 +326,7 @@ export function clearEditorDraft(userId: string, noteId: string): boolean {
       activeRemoved = true;
     }
     if (existed || activeRemoved) {
-      emitChange();
+      emitDraftChange();
       return true;
     }
     return false;
@@ -273,7 +384,7 @@ function writePendingWritesMap(userId: string, map: Record<string, QueuedNoteWri
     } else {
       storage.setItem(pendingWritesKey(userId), JSON.stringify(map));
     }
-    emitChange();
+    emitPendingWritesChange();
   } catch {
     // Ignore quota/storage errors
   }
@@ -329,6 +440,10 @@ export function removePendingWrite(
 export function hasPendingWrite(userId: string, noteId: string): boolean {
   const current = readPendingWrites(userId);
   return Boolean(current[noteId]);
+}
+
+export function resetDraftStorageCacheForTests(): void {
+  lastPersistedDraftFingerprints.clear();
 }
 
 function parseSafeDate(value?: string | Date | null, fallbackMs?: number): Date {

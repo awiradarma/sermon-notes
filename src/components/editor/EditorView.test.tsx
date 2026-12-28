@@ -56,12 +56,19 @@ vi.mock('./TipTapEditor', async () => {
       ref: React.Ref<unknown>,
     ) {
       const focusedRef = React.useRef(false);
+      const [localVal, setLocalVal] = React.useState(content);
+      const valRef = React.useRef(content);
+      React.useEffect(() => {
+        setLocalVal(content);
+        valRef.current = content;
+      }, [content]);
       React.useImperativeHandle(ref, () => ({
         captureState: () => {
           const custom = mockEditorState.captureState();
           return custom ?? { from: 12, to: 18, wasFocused: focusedRef.current, scrollTop: 95 };
         },
         restoreState: mockEditorState.restoreState,
+        getHTML: () => valRef.current,
         focus: mockEditorState.focus,
         blur: mockEditorState.blur,
       }));
@@ -69,7 +76,7 @@ vi.mock('./TipTapEditor', async () => {
         <div data-focus-mode={phoneFocusMode ? 'true' : 'false'}>
           <textarea
             aria-label="Sermon Body"
-            value={content}
+            value={localVal}
             onFocus={() => {
               focusedRef.current = true;
               onFocusChange?.(true);
@@ -78,7 +85,11 @@ vi.mock('./TipTapEditor', async () => {
               focusedRef.current = false;
               onFocusChange?.(false);
             }}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              valRef.current = e.target.value;
+              setLocalVal(e.target.value);
+              onChange(e.target.value);
+            }}
           />
           {phoneFocusMode && (
             <div data-testid="formatting-toolbar" data-sticky-mode="keyboard">

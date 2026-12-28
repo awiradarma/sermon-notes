@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   forwardRef,
+  memo,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -32,6 +33,7 @@ export interface EditorViewportSnapshot {
 export interface TipTapEditorHandle {
   captureState: () => EditorViewportSnapshot | null;
   restoreState: (snapshot: EditorViewportSnapshot | null) => void;
+  getHTML: () => string;
   focus: () => void;
   blur: () => void;
 }
@@ -45,6 +47,8 @@ export interface TipTapPassageAction {
 export interface TipTapEditorProps {
   content: string;
   onChange: (html: string) => void;
+  onBodyActivity?: (hasText: boolean) => void;
+  deferHtmlOnUpdate?: boolean;
   onFocusChange?: (focused: boolean) => void;
   phoneFocusMode?: boolean;
   isPhoneViewport?: boolean;
@@ -52,11 +56,13 @@ export interface TipTapEditorProps {
   onDone?: () => void;
 }
 
-export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
+export const TipTapEditor = memo(forwardRef<TipTapEditorHandle, TipTapEditorProps>(
   function TipTapEditor(
     {
       content,
       onChange,
+      onBodyActivity,
+      deferHtmlOnUpdate = false,
       onFocusChange,
       phoneFocusMode = false,
       isPhoneViewport = false,
@@ -73,21 +79,36 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
     );
     const [keyboardOffset, setKeyboardOffset] = useState(0);
     const bodyScrollRef = useRef<HTMLDivElement>(null);
+    const lastSyncedExternalContentRef = useRef<string>(content);
+    const onChangeRef = useRef(onChange);
+    const onBodyActivityRef = useRef(onBodyActivity);
+    const deferHtmlRef = useRef(deferHtmlOnUpdate);
+    const onFocusChangeRef = useRef(onFocusChange);
+    useEffect(() => {
+      onChangeRef.current = onChange;
+      onBodyActivityRef.current = onBodyActivity;
+      deferHtmlRef.current = deferHtmlOnUpdate;
+      onFocusChangeRef.current = onFocusChange;
+    }, [onChange, onBodyActivity, deferHtmlOnUpdate, onFocusChange]);
 
     const editor = useEditor({
       extensions: [StarterKit],
       content,
       onUpdate: ({ editor }) => {
-        onChange(editor.getHTML());
+        if (deferHtmlRef.current && onBodyActivityRef.current) {
+          onBodyActivityRef.current(editor.state.doc.textContent.trim().length > 0);
+        } else {
+          onChangeRef.current(editor.getHTML());
+        }
       },
       onFocus: () => {
         setIsEditorFocused(true);
-        onFocusChange?.(true);
+        onFocusChangeRef.current?.(true);
       },
       onBlur: () => {
         setIsEditorFocused(false);
         setIsMoreFormatOpen(false);
-        onFocusChange?.(false);
+        onFocusChangeRef.current?.(false);
       },
       editorProps: {
         attributes: {
@@ -122,6 +143,7 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
             bodyScrollRef.current.scrollTop = snapshot.scrollTop;
           }
         },
+        getHTML: () => editor?.getHTML() ?? '',
         focus: () => {
           editor?.commands.focus();
         },
@@ -132,8 +154,13 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
       [editor],
     );
 
+    // Only sync external content prop into ProseMirror when the prop itself changed
+    // (hydration / restore / note switch), never overwriting user edits on blur.
     useEffect(() => {
-      if (editor && content !== editor.getHTML() && !editor.isFocused) {
+      if (!editor) return;
+      if (content === lastSyncedExternalContentRef.current) return;
+      lastSyncedExternalContentRef.current = content;
+      if (!editor.isFocused && content !== editor.getHTML()) {
         editor.commands.setContent(content);
       }
     }, [content, editor]);
@@ -141,11 +168,14 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
     // Close overflow formatting popover automatically when not in focus mode
     const showMoreFormatPopover = phoneFocusMode && isMoreFormatOpen;
 
-    // Track viewport width & mobile virtual keyboard offset (recalculated on PWA resume and clamped to sane bounds)
+    // Track viewport width & mobile virtual keyboard offset (rAF-throttled on scroll/resize, immediate on resume)
     useEffect(() => {
       if (typeof window === 'undefined') return;
+      let rafId: number | null = null;
+
       const updateViewport = () => {
-        setIsMobile(window.innerWidth < 768);
+        const nextMobile = window.innerWidth < 768;
+        setIsMobile((prev) => (prev === nextMobile ? prev : nextMobile));
         if (window.visualViewport) {
           const vv = window.visualViewport;
           const safeInnerHeight = Math.max(1, Math.round(window.innerHeight || 768));
@@ -161,9 +191,21 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
             0,
             Math.min(safeInnerHeight, Math.round(safeInnerHeight - (clampedHeight + clampedOffsetTop))),
           );
-          setKeyboardOffset(offset);
+          setKeyboardOffset((prev) => (prev === offset ? prev : offset));
         } else {
-          setKeyboardOffset(0);
+          setKeyboardOffset((prev) => (prev === 0 ? prev : 0));
+        }
+      };
+
+      const scheduleViewportUpdate = () => {
+        if (typeof window.requestAnimationFrame === 'function') {
+          if (rafId !== null) return;
+          rafId = window.requestAnimationFrame(() => {
+            rafId = null;
+            updateViewport();
+          });
+        } else {
+          updateViewport();
         }
       };
 
@@ -174,21 +216,24 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
       };
 
       updateViewport();
-      window.addEventListener('resize', updateViewport);
+      window.addEventListener('resize', scheduleViewportUpdate);
       window.addEventListener('orientationchange', updateViewport);
       window.addEventListener('pageshow', updateViewport);
       window.addEventListener('focus', updateViewport);
       document.addEventListener('visibilitychange', handleVisibilityChange);
-      window.visualViewport?.addEventListener('resize', updateViewport);
-      window.visualViewport?.addEventListener('scroll', updateViewport);
+      window.visualViewport?.addEventListener('resize', scheduleViewportUpdate);
+      window.visualViewport?.addEventListener('scroll', scheduleViewportUpdate);
       return () => {
-        window.removeEventListener('resize', updateViewport);
+        if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(rafId);
+        }
+        window.removeEventListener('resize', scheduleViewportUpdate);
         window.removeEventListener('orientationchange', updateViewport);
         window.removeEventListener('pageshow', updateViewport);
         window.removeEventListener('focus', updateViewport);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
-        window.visualViewport?.removeEventListener('resize', updateViewport);
-        window.visualViewport?.removeEventListener('scroll', updateViewport);
+        window.visualViewport?.removeEventListener('resize', scheduleViewportUpdate);
+        window.visualViewport?.removeEventListener('scroll', scheduleViewportUpdate);
       };
     }, []);
 
@@ -559,4 +604,4 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
       </div>
     );
   },
-);
+));

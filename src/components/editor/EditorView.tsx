@@ -1,17 +1,22 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotes, useUserProfile, resolveDisplayName } from '../../lib/hooks';
 import {
   clearActiveNewDraftPointer,
   clearEditorDraft,
+  doesDraftDifferFromNote,
   loadActiveNewDraft,
   loadEditorDraft,
   saveEditorDraft,
   type EditorDraft,
 } from '../../lib/draftStorage';
 import { useOnlineStatus } from '../../lib/networkStatus';
-import { useSyncStatus } from '../../lib/writeQueue';
-import { readClampedViewportMetrics, type ViewportMetrics } from '../../lib/viewport';
+import { useNoteSyncStatus } from '../../lib/writeQueue';
+import {
+  isSameViewportMetrics,
+  readClampedViewportMetrics,
+  type ViewportMetrics,
+} from '../../lib/viewport';
 import {
   fetchBibleText,
   getBibleVersionShortLabel,
@@ -84,6 +89,21 @@ function formatSavedTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+function formatShortIsoDate(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [y, m, d] = iso.split('-').map(Number);
+  const localDate = new Date(y, m - 1, d, 12, 0, 0);
+  if (Number.isNaN(localDate.getTime())) return iso;
+  return localDate.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+const BIBLE_BOOK_PATTERNS = BIBLE_BOOKS.map((book) => ({
+  tag: book.toLowerCase().replace(/\s+/g, ''),
+  regex: new RegExp(`\\b${book}\\b`, 'i'),
+}));
+
+const BIBLE_BOOK_DATALIST_OPTIONS = BIBLE_BOOKS.map((b) => <option key={b} value={b} />);
+
 function hasVisibleBodyText(html: string): boolean {
   return html.replace(/<[^>]+>/g, '').trim().length > 0;
 }
@@ -106,7 +126,7 @@ function readViewportMetrics(): ViewportMetrics {
 
 type ScriptureStatus = 'idle' | 'loading' | 'loaded' | 'error' | 'offline';
 
-export const LOCAL_DRAFT_DEBOUNCE_MS = 500;
+export const LOCAL_DRAFT_DEBOUNCE_MS = 1500;
 export const ONLINE_AUTOSAVE_DEBOUNCE_MS = 15_000;
 
 export function EditorView({
@@ -132,7 +152,6 @@ export function EditorView({
 }) {
   const { user } = useAuth();
   const online = useOnlineStatus();
-  const syncStatus = useSyncStatus(user?.uid ?? null);
   const notesHook = useNotes();
   const { addNote, updateNote, removeNote, notes, generateNoteId } = notesHook;
   const userProfileState = useUserProfile?.();
@@ -180,7 +199,11 @@ export function EditorView({
   const notesRef = useRef<Note[]>(notes);
   notesRef.current = notes;
 
-  // Viewport & phone focus mode metrics
+  // Focused per-note sync subscription (never re-renders EditorView on unrelated notes or draft saves)
+  const activeNoteId = resolvedExistingId || existingNoteId || localNoteId;
+  const noteSyncStatus = useNoteSyncStatus(user?.uid ?? null, activeNoteId);
+
+  // Viewport & phone focus mode metrics (rAF-throttled on scroll/resize, no-op equality guarded)
   const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() => isPhoneWindow());
   const [viewportMetrics, setViewportMetrics] = useState<ViewportMetrics>(() =>
     readViewportMetrics(),
@@ -194,12 +217,21 @@ export function EditorView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let resumeRafId: number | null = null;
+    let viewportRafId: number | null = null;
+    let lastPhone = isPhoneWindow();
+    let lastMetrics = readViewportMetrics();
 
     const syncViewport = (fromResume: boolean) => {
       const phone = isPhoneWindow();
       const metrics = readViewportMetrics();
-      setIsPhoneViewport(phone);
-      setViewportMetrics(metrics);
+      if (phone !== lastPhone) {
+        lastPhone = phone;
+        setIsPhoneViewport(phone);
+      }
+      if (!isSameViewportMetrics(lastMetrics, metrics)) {
+        lastMetrics = metrics;
+        setViewportMetrics(metrics);
+      }
 
       // On PWA resume (e.g. switching back from Apple Notes), if iOS dismissed the keyboard
       // (visualViewport height ≈ innerHeight) while body focus state stayed true, exit focus mode cleanly.
@@ -216,7 +248,26 @@ export function EditorView({
       }
     };
 
-    const handleResizeOrScroll = () => syncViewport(false);
+    let viewportTrailingPending = false;
+    const handleResizeOrScroll = () => {
+      if (typeof window.requestAnimationFrame === 'function') {
+        if (viewportRafId !== null) {
+          viewportTrailingPending = true;
+          return;
+        }
+        // Leading-edge sync for 0ms resize responsiveness; coalesce burst events to 1 trailing rAF check
+        syncViewport(false);
+        viewportRafId = window.requestAnimationFrame(() => {
+          viewportRafId = null;
+          if (viewportTrailingPending) {
+            viewportTrailingPending = false;
+            syncViewport(false);
+          }
+        });
+      } else {
+        syncViewport(false);
+      }
+    };
     const handleResume = () => {
       syncViewport(true);
       if (typeof window.requestAnimationFrame === 'function') {
@@ -244,6 +295,9 @@ export function EditorView({
     window.visualViewport?.addEventListener('resize', handleResizeOrScroll);
     window.visualViewport?.addEventListener('scroll', handleResizeOrScroll);
     return () => {
+      if (viewportRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(viewportRafId);
+      }
       if (resumeRafId !== null && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(resumeRafId);
       }
@@ -288,7 +342,11 @@ export function EditorView({
   const [tags, setTags] = useState<string[]>(
     restoredDraft ? restoredDraft.tags : initialPrefill ? initialPrefill.tags : [],
   );
-  const [content, setContent] = useState(restoredDraft ? restoredDraft.content : '');
+  // External content prop for TipTapEditor (only updated on hydration/restore/reset, NEVER on body typing)
+  const [editorExternalContent, setEditorExternalContent] = useState(
+    restoredDraft ? restoredDraft.content : '',
+  );
+  const contentRef = useRef<string>(restoredDraft ? restoredDraft.content : '');
   const [isPublic, setIsPublic] = useState<boolean>(() =>
     restoredDraft ? restoredDraft.isPublic : initialPrefill ? defaultReflectionPublic : false,
   );
@@ -377,20 +435,44 @@ export function EditorView({
   const versesInputRef = useRef<HTMLInputElement>(null);
   const editorHandleRef = useRef<TipTapEditorHandle>(null);
   const localDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleDraftCallbackIdRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDirty = useRef(Boolean(restoredDraft && !restoredDraft.hasSubmittedSave));
   const userEditedRef = useRef(Boolean(restoredDraft && !restoredDraft.hasSubmittedSave));
+  const dirtyNotifiedRef = useRef(false);
+  const hasStartedTypingRef = useRef(
+    Boolean(restoredDraft && hasVisibleBodyText(restoredDraft.content)),
+  );
+  const hasLocalDraftRef = useRef(Boolean(restoredDraft));
   const suppressDirtyCountRef = useRef(0);
   const isInitialLoad = useRef(true);
   const skipAutoSaveOnUnmount = useRef(false);
+  const loadingRef = useRef(loading);
+  const isSavingRef = useRef(isSaving);
+  const onlineRef = useRef(online);
+  useEffect(() => {
+    loadingRef.current = loading;
+    isSavingRef.current = isSaving;
+    onlineRef.current = online;
+    hasLocalDraftRef.current = hasLocalDraft;
+    hasStartedTypingRef.current = hasStartedTyping;
+  }, [loading, isSaving, online, hasLocalDraft, hasStartedTyping]);
 
-  // Derived passage values
-  const parsedVerses = parseVerseReferences(versesText);
-  const normalizedVersesQuery = parsedVerses.join('; ');
+  // Derived passage values (memoized so unrelated state changes do not re-parse references)
+  const parsedVerses = useMemo(() => parseVerseReferences(versesText), [versesText]);
+  const normalizedVersesQuery = useMemo(() => parsedVerses.join('; '), [parsedVerses]);
   const hasPassage = parsedVerses.length > 0;
-  const desiredFetchKey = normalizedVersesQuery
-    ? normalizeScriptureCacheKey(preferredVersion, normalizedVersesQuery)
-    : '';
+  const desiredFetchKey = useMemo(
+    () =>
+      normalizedVersesQuery
+        ? normalizeScriptureCacheKey(preferredVersion, normalizedVersesQuery)
+        : '',
+    [normalizedVersesQuery, preferredVersion],
+  );
+  const sanitizedFetchedVerses = useMemo(
+    () => (fetchedVerses ? sanitizeHtml(fetchedVerses) : ''),
+    [fetchedVerses],
+  );
 
   // Active phone keyboard-open focus mode
   const isPhoneFocusMode =
@@ -457,13 +539,16 @@ export function EditorView({
     }
     if (!userEditedRef.current) return;
     isDirty.current = true;
-  }, [title, preacher, sermonDate, seriesTitle, versesText, tags, content, isPublic, loading]);
+  }, [title, preacher, sermonDate, seriesTitle, versesText, tags, isPublic, loading]);
 
-  const markUserEdited = () => {
+  const markUserEdited = useCallback(() => {
     userEditedRef.current = true;
     isDirty.current = true;
-    onDirtyChange?.(true);
-  };
+    if (!dirtyNotifiedRef.current) {
+      dirtyNotifiedRef.current = true;
+      onDirtyChange?.(true);
+    }
+  }, [onDirtyChange]);
 
   const buildNotePayload = useCallback(
     (state: {
@@ -527,7 +612,7 @@ export function EditorView({
     seriesTitle,
     versesText,
     isPublic,
-    content,
+    content: contentRef.current,
     verses: parsedVerses,
     tags,
     localNoteId,
@@ -549,8 +634,8 @@ export function EditorView({
       seriesTitle,
       versesText,
       isPublic,
-      content,
-      verses: parseVerseReferences(versesText),
+      content: contentRef.current,
+      verses: parsedVerses,
       tags,
       localNoteId,
       fetchedVerses,
@@ -568,8 +653,8 @@ export function EditorView({
     sermonDate,
     seriesTitle,
     isPublic,
-    content,
     versesText,
+    parsedVerses,
     tags,
     localNoteId,
     fetchedVerses,
@@ -581,25 +666,54 @@ export function EditorView({
     resolvedAuthorName,
   ]);
 
-  const activeNoteId = persistedNoteIdRef.current || resolvedExistingId || localNoteId;
   const isCurrentNotePending = Boolean(
-    syncStatus.pendingNoteIds.has(activeNoteId) || notesHook.pendingNoteIds?.has(activeNoteId),
+    noteSyncStatus.isPending || notesHook.pendingNoteIds?.has(activeNoteId),
   );
   const isCurrentNotePendingRef = useRef(isCurrentNotePending);
-  isCurrentNotePendingRef.current = isCurrentNotePending;
+  useEffect(() => {
+    isCurrentNotePendingRef.current = isCurrentNotePending;
+  }, [isCurrentNotePending]);
+
+  const syncBodyFromEditor = useCallback((): string => {
+    const liveHtml = editorHandleRef.current?.getHTML?.();
+    if (typeof liveHtml === 'string') {
+      contentRef.current = liveHtml;
+      lastState.current.content = liveHtml;
+    }
+    return contentRef.current;
+  }, []);
+
+  const cancelScheduledDraftTimers = useCallback(() => {
+    if (localDraftTimerRef.current) {
+      clearTimeout(localDraftTimerRef.current);
+      localDraftTimerRef.current = null;
+    }
+    if (
+      idleDraftCallbackIdRef.current !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelIdleCallback === 'function'
+    ) {
+      window.cancelIdleCallback(idleDraftCallbackIdRef.current);
+      idleDraftCallbackIdRef.current = null;
+    }
+  }, []);
 
   const persistLocalDraftNow = useCallback(
-    (options?: { submittedSave?: boolean; targetNoteId?: string }): boolean => {
+    (options?: { submittedSave?: boolean; targetNoteId?: string; silentStatusUpdate?: boolean }): boolean => {
       if (!user?.uid) return false;
-      const snapshot = lastState.current;
       const submittedSave = Boolean(options?.submittedSave);
-      if (!submittedSave && !userEditedRef.current) return false;
+      // Never resurrect a previously cleared/synced draft when there are no dirty unsaved edits
+      if (!submittedSave && (!userEditedRef.current || !isDirty.current)) return false;
 
+      const latestContent = syncBodyFromEditor();
+      const snapshot = { ...lastState.current, content: latestContent };
       const noteId = options?.targetNoteId || persistedNoteIdRef.current || snapshot.localNoteId;
+      const isStillUnsavedNewNote = !existingNoteId && !persistedNoteIdRef.current && !submittedSave;
+
       const saved = saveEditorDraft({
         noteId,
         userId: user.uid,
-        isNewNote: !existingNoteId && !persistedNoteIdRef.current,
+        isNewNote: isStillUnsavedNewNote,
         composerKind: snapshot.composerKind,
         title: snapshot.title,
         preacher: snapshot.preacher,
@@ -607,7 +721,7 @@ export function EditorView({
         seriesTitle: snapshot.seriesTitle,
         versesText: snapshot.versesText,
         tags: snapshot.tags,
-        content: snapshot.content,
+        content: latestContent,
         isPublic: snapshot.isPublic,
         planId: snapshot.planId,
         planDay: snapshot.planDay,
@@ -615,31 +729,133 @@ export function EditorView({
         savedLocallyAt: Date.now(),
         hasSubmittedSave: submittedSave,
       });
-      if (saved) {
+      if (saved && (!options?.silentStatusUpdate || !hasLocalDraftRef.current)) {
+        hasLocalDraftRef.current = true;
         setHasLocalDraft(true);
         setLastSavedAt(new Date());
       }
       return saved;
     },
-    [user?.uid, existingNoteId],
+    [user?.uid, existingNoteId, syncBodyFromEditor],
   );
 
-  // Local-first draft persistence (~500ms debounce, completely independent of Firestore)
-  useEffect(() => {
-    if (loading || !user?.uid || !userEditedRef.current) return;
-
-    if (localDraftTimerRef.current) {
-      clearTimeout(localDraftTimerRef.current);
+  const canAutosaveSnapshot = useCallback((snapshot: typeof lastState.current) => {
+    if (!isDirty.current || !userEditedRef.current) return false;
+    if (!snapshot.title.trim()) return false;
+    const isUnsavedReflection =
+      !persistedNoteIdRef.current && (snapshot.isReflection || Boolean(snapshot.planId));
+    if (isUnsavedReflection && !hasVisibleBodyText(snapshot.content)) {
+      return false;
     }
+    return true;
+  }, []);
 
+  const runOnlineAutosave = useCallback(async () => {
+    const latestContent = syncBodyFromEditor();
+    const snapshot = { ...lastState.current, content: latestContent };
+    if (!canAutosaveSnapshot(snapshot)) return;
+    // Always persist the local draft first
+    persistLocalDraftNow();
+    // Do not queue another Firestore write while offline or while a write for this note is already pending
+    if (!onlineRef.current || isCurrentNotePendingRef.current) return;
+
+    setIsAutoSaving(true);
+    try {
+      const payload = buildNotePayload(snapshot);
+      // 1:1 plan reflection guard: reuse existing day note if present, never duplicate
+      if (!persistedNoteIdRef.current && snapshot.planId && snapshot.planDay != null) {
+        const existingDay = findPlanDayNote(notesRef.current, snapshot.planId, snapshot.planDay);
+        if (existingDay?.docId) {
+          persistedNoteIdRef.current = existingDay.docId;
+          setResolvedExistingId(existingDay.docId);
+        }
+      }
+      if (persistedNoteIdRef.current) {
+        persistLocalDraftNow({ submittedSave: true, targetNoteId: persistedNoteIdRef.current });
+        await updateNote(persistedNoteIdRef.current, payload, { isAutosave: true });
+      } else {
+        persistedNoteIdRef.current = snapshot.localNoteId;
+        createdInSessionRef.current = true;
+        setResolvedExistingId(snapshot.localNoteId);
+        if (user?.uid) {
+          clearActiveNewDraftPointer(user.uid, snapshot.localNoteId);
+        }
+        persistLocalDraftNow({ submittedSave: true, targetNoteId: snapshot.localNoteId });
+        await addNote(payload, snapshot.localNoteId, { isAutosave: true });
+        onNoteCreated?.(snapshot.localNoteId);
+      }
+      isDirty.current = false;
+      userEditedRef.current = false;
+      dirtyNotifiedRef.current = false;
+      onDirtyChange?.(false);
+      setHasSavedOnce(true);
+      setLocalSyncError(null);
+      setLastSavedAt(new Date());
+    } catch (err) {
+      console.error('Autosave sync queue error (draft preserved locally):', err);
+      setLocalSyncError('Saved on this phone — will sync');
+    } finally {
+      setIsAutoSaving(false);
+    }
+  }, [
+    user?.uid,
+    syncBodyFromEditor,
+    canAutosaveSnapshot,
+    persistLocalDraftNow,
+    buildNotePayload,
+    updateNote,
+    addNote,
+    onNoteCreated,
+    onDirtyChange,
+  ]);
+
+  const scheduleDraftAndAutosave = useCallback(() => {
+    if (loadingRef.current || !user?.uid || !userEditedRef.current) return;
+
+    // 1. Debounced local-first draft save (1500ms + idle callback when available; skip-if-unchanged inside saveEditorDraft)
+    cancelScheduledDraftTimers();
     localDraftTimerRef.current = setTimeout(() => {
-      persistLocalDraftNow();
+      localDraftTimerRef.current = null;
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        idleDraftCallbackIdRef.current = window.requestIdleCallback(
+          () => {
+            idleDraftCallbackIdRef.current = null;
+            persistLocalDraftNow({ silentStatusUpdate: true });
+          },
+          { timeout: 1000 },
+        );
+      } else {
+        persistLocalDraftNow({ silentStatusUpdate: true });
+      }
     }, LOCAL_DRAFT_DEBOUNCE_MS);
 
+    // 2. Online-only idle Firestore autosave (15s debounce, coalesced, never runs offline)
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    if (!isSavingRef.current && onlineRef.current) {
+      autosaveTimerRef.current = setTimeout(() => {
+        autosaveTimerRef.current = null;
+        void runOnlineAutosave();
+      }, ONLINE_AUTOSAVE_DEBOUNCE_MS);
+    }
+  }, [user?.uid, cancelScheduledDraftTimers, persistLocalDraftNow, runOnlineAutosave]);
+
+  const scheduleDraftAndAutosaveRef = useRef(scheduleDraftAndAutosave);
+  useEffect(() => {
+    scheduleDraftAndAutosaveRef.current = scheduleDraftAndAutosave;
+  }, [scheduleDraftAndAutosave]);
+
+  // Schedule local draft & online autosave when metadata fields change (body typing schedules imperatively with 0 re-renders)
+  useEffect(() => {
+    if (loading || !user?.uid || !userEditedRef.current) return;
+    scheduleDraftAndAutosave();
     return () => {
-      if (localDraftTimerRef.current) {
-        clearTimeout(localDraftTimerRef.current);
-        localDraftTimerRef.current = null;
+      cancelScheduledDraftTimers();
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
       }
     };
   }, [
@@ -649,14 +865,16 @@ export function EditorView({
     seriesTitle,
     versesText,
     tags,
-    content,
     isPublic,
     planId,
     planDay,
     composerKind,
     loading,
+    isSaving,
+    online,
     user?.uid,
-    persistLocalDraftNow,
+    scheduleDraftAndAutosave,
+    cancelScheduledDraftTimers,
   ]);
 
   // Flush local draft synchronously on visibilitychange / pagehide so crashes or app switches never lose typing
@@ -664,10 +882,7 @@ export function EditorView({
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const flushNow = () => {
       if (skipAutoSaveOnUnmount.current) return;
-      if (localDraftTimerRef.current) {
-        clearTimeout(localDraftTimerRef.current);
-        localDraftTimerRef.current = null;
-      }
+      cancelScheduledDraftTimers();
       persistLocalDraftNow();
     };
     const handleVisibilityChange = () => {
@@ -681,97 +896,7 @@ export function EditorView({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', flushNow);
     };
-  }, [persistLocalDraftNow]);
-
-  const canAutosaveSnapshot = useCallback((snapshot: typeof lastState.current) => {
-    if (!isDirty.current || !userEditedRef.current) return false;
-    if (!snapshot.title.trim()) return false;
-    const isUnsavedReflection =
-      !persistedNoteIdRef.current && (snapshot.isReflection || Boolean(snapshot.planId));
-    if (isUnsavedReflection && !hasVisibleBodyText(snapshot.content)) {
-      return false;
-    }
-    return true;
-  }, []);
-
-  // Online-only idle Firestore autosave (long debounce, coalesced, never runs offline or while pending)
-  useEffect(() => {
-    if (loading || isSaving || !online) return;
-    if (!canAutosaveSnapshot(lastState.current)) return;
-
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current);
-    }
-
-    autosaveTimerRef.current = setTimeout(async () => {
-      const snapshot = lastState.current;
-      if (!canAutosaveSnapshot(snapshot)) return;
-      // Always persist the local draft first
-      persistLocalDraftNow();
-      // Do not queue another Firestore write while offline or while a write for this note is already pending
-      if (!online || isCurrentNotePendingRef.current) return;
-
-      setIsAutoSaving(true);
-      try {
-        const payload = buildNotePayload(snapshot);
-        // 1:1 plan reflection guard: reuse existing day note if present, never duplicate
-        if (!persistedNoteIdRef.current && snapshot.planId && snapshot.planDay != null) {
-          const existingDay = findPlanDayNote(notesRef.current, snapshot.planId, snapshot.planDay);
-          if (existingDay?.docId) {
-            persistedNoteIdRef.current = existingDay.docId;
-            setResolvedExistingId(existingDay.docId);
-          }
-        }
-        if (persistedNoteIdRef.current) {
-          persistLocalDraftNow({ submittedSave: true, targetNoteId: persistedNoteIdRef.current });
-          await updateNote(persistedNoteIdRef.current, payload, { isAutosave: true });
-        } else {
-          persistedNoteIdRef.current = snapshot.localNoteId;
-          createdInSessionRef.current = true;
-          setResolvedExistingId(snapshot.localNoteId);
-          persistLocalDraftNow({ submittedSave: true, targetNoteId: snapshot.localNoteId });
-          await addNote(payload, snapshot.localNoteId, { isAutosave: true });
-          onNoteCreated?.(snapshot.localNoteId);
-        }
-        isDirty.current = false;
-        onDirtyChange?.(false);
-        setHasSavedOnce(true);
-        setLocalSyncError(null);
-        setLastSavedAt(new Date());
-      } catch (err) {
-        console.error('Autosave sync queue error (draft preserved locally):', err);
-        setLocalSyncError('Saved on this phone — will sync');
-      } finally {
-        setIsAutoSaving(false);
-      }
-    }, ONLINE_AUTOSAVE_DEBOUNCE_MS);
-
-    return () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-    };
-  }, [
-    title,
-    preacher,
-    sermonDate,
-    seriesTitle,
-    versesText,
-    tags,
-    content,
-    isPublic,
-    loading,
-    isSaving,
-    online,
-    addNote,
-    updateNote,
-    onNoteCreated,
-    onDirtyChange,
-    buildNotePayload,
-    canAutosaveSnapshot,
-    persistLocalDraftNow,
-  ]);
+  }, [cancelScheduledDraftTimers, persistLocalDraftNow]);
 
   const hydrateFromExistingNote = useCallback(
     (note: Note) => {
@@ -798,7 +923,9 @@ export function EditorView({
         .join('; ');
       setVersesText(joinedVerses);
       setTags(note.tags);
-      setContent(note.content);
+      contentRef.current = note.content;
+      lastState.current.content = note.content;
+      setEditorExternalContent(note.content);
       setIsPublic(note.isPublic);
       setPlanId(note.planId);
       setPlanDay(note.planDay);
@@ -947,18 +1074,18 @@ export function EditorView({
     }
   };
 
-  // Verse auto-tagging
+  // Verse auto-tagging (uses precompiled patterns and functional setTags)
   useEffect(() => {
-    const extractedTags = new Set(tags);
-    BIBLE_BOOKS.forEach((book) => {
-      const regex = new RegExp(`\\b${book}\\b`, 'i');
-      if (regex.test(versesText)) {
-        extractedTags.add(book.toLowerCase().replace(/\s+/g, ''));
+    if (!versesText) return;
+    setTags((prevTags) => {
+      const extracted = new Set(prevTags);
+      for (const { tag, regex } of BIBLE_BOOK_PATTERNS) {
+        if (regex.test(versesText)) {
+          extracted.add(tag);
+        }
       }
+      return extracted.size > prevTags.length ? Array.from(extracted) : prevTags;
     });
-    if (extractedTags.size > tags.length) {
-      setTags(Array.from(extractedTags));
-    }
   }, [versesText]);
 
   // Display-only scripture fetcher (deduplicated via lastFetchedKeyRef + inFlightKeyRef + module-level session cache)
@@ -1156,18 +1283,17 @@ export function EditorView({
   // Auto-save on unmount: persist local draft synchronously and enqueue coalesced write (never blank reflections)
   useEffect(() => {
     return () => {
-      if (localDraftTimerRef.current) {
-        clearTimeout(localDraftTimerRef.current);
-      }
+      cancelScheduledDraftTimers();
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
       if (skipAutoSaveOnUnmount.current) return;
-      const state = lastState.current;
+      const latestContent = syncBodyFromEditor();
+      const state = { ...lastState.current, content: latestContent };
 
       if (!canAutosaveSnapshot(state)) {
-        // Still preserve untitled / in-progress edits as a local draft so reload/crash restores verbatim
-        if (userEditedRef.current) {
+        // Still preserve genuine dirty untitled / in-progress edits as a local draft (never resurrect clean synced drafts)
+        if (userEditedRef.current && isDirty.current) {
           persistLocalDraftNow();
         }
         return;
@@ -1206,7 +1332,9 @@ export function EditorView({
     onNoteCreated,
     buildNotePayload,
     canAutosaveSnapshot,
+    cancelScheduledDraftTimers,
     persistLocalDraftNow,
+    syncBodyFromEditor,
   ]);
 
   const handleDelete = async () => {
@@ -1216,7 +1344,8 @@ export function EditorView({
     if (window.confirm('Are you sure you want to delete this note?')) {
       skipAutoSaveOnUnmount.current = true;
       isDirty.current = false;
-      if (localDraftTimerRef.current) clearTimeout(localDraftTimerRef.current);
+      userEditedRef.current = false;
+      cancelScheduledDraftTimers();
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
       if (user?.uid) {
         clearEditorDraft(user.uid, targetId);
@@ -1231,10 +1360,7 @@ export function EditorView({
       alert('Title is required');
       return;
     }
-    if (localDraftTimerRef.current) {
-      clearTimeout(localDraftTimerRef.current);
-      localDraftTimerRef.current = null;
-    }
+    cancelScheduledDraftTimers();
     if (autosaveTimerRef.current) {
       clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
@@ -1242,6 +1368,7 @@ export function EditorView({
     setIsSaving(true);
     setLocalSyncError(null);
     try {
+      const latestContent = syncBodyFromEditor();
       // Use already-loaded author name directly; never block save on a profile getDoc
       const noteData = buildNotePayload({
         title,
@@ -1251,7 +1378,7 @@ export function EditorView({
         seriesTitle,
         verses: parseVerseReferences(versesText),
         tags,
-        content,
+        content: latestContent,
         isPublic,
         fetchedVerses,
         isFallback: Boolean(fetchedScripture?.fallback),
@@ -1293,6 +1420,7 @@ export function EditorView({
       setLastSavedAt(new Date());
       isDirty.current = false;
       userEditedRef.current = false;
+      dirtyNotifiedRef.current = false;
       onDirtyChange?.(false);
       if (onSaved) onSaved(savedId);
     } catch (err) {
@@ -1311,13 +1439,33 @@ export function EditorView({
     else if (onSaved) onSaved(existingNoteId);
   };
 
-  const handleContentChange = (html: string) => {
-    markUserEdited();
-    setContent(html);
-    if (!hasStartedTyping && hasVisibleBodyText(html)) {
-      setHasStartedTyping(true);
-    }
-  };
+  // Keystroke hot path: updates refs & schedules debounced draft/autosave with ZERO EditorView re-renders
+  const handleContentChange = useCallback(
+    (html: string) => {
+      markUserEdited();
+      contentRef.current = html;
+      lastState.current.content = html;
+      if (!hasStartedTypingRef.current && hasVisibleBodyText(html)) {
+        hasStartedTypingRef.current = true;
+        setHasStartedTyping(true);
+      }
+      scheduleDraftAndAutosaveRef.current();
+    },
+    [markUserEdited],
+  );
+
+  // Pull-based keystroke hot path for real TipTap (skips editor.getHTML() serialization on every keystroke)
+  const handleBodyActivity = useCallback(
+    (hasText: boolean) => {
+      markUserEdited();
+      if (!hasStartedTypingRef.current && hasText) {
+        hasStartedTypingRef.current = true;
+        setHasStartedTyping(true);
+      }
+      scheduleDraftAndAutosaveRef.current();
+    },
+    [markUserEdited],
+  );
 
   // Phone Scripture Sheet open/close — preserves selection, caret, and scroll without saving/reloading
   const openScriptureSheet = useCallback(() => {
@@ -1412,17 +1560,20 @@ export function EditorView({
   };
 
   // Open Details (sheet on phone, inline panel on desktop), optionally focused on Verses
-  const openDetails = (options?: { focusVerses?: boolean }) => {
-    if (options?.focusVerses) {
-      focusVersesOnOpenRef.current = true;
-    }
-    if (isPhoneViewport) {
-      setIsScriptureSheetOpen(false);
-      setIsDetailsSheetOpen(true);
-    } else {
-      setIsHeaderCollapsed(false);
-    }
-  };
+  const openDetails = useCallback(
+    (options?: { focusVerses?: boolean }) => {
+      if (options?.focusVerses) {
+        focusVersesOnOpenRef.current = true;
+      }
+      if (isPhoneViewport) {
+        setIsScriptureSheetOpen(false);
+        setIsDetailsSheetOpen(true);
+      } else {
+        setIsHeaderCollapsed(false);
+      }
+    },
+    [isPhoneViewport],
+  );
 
   // Close active sheets on Escape key
   useEffect(() => {
@@ -1437,27 +1588,45 @@ export function EditorView({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isScriptureSheetOpen, isDetailsSheetOpen, closeScriptureSheet]);
 
-  const handleEditorFocusChange = (focused: boolean) => {
-    if (focused) {
-      setIsBodyFocused(true);
-      if (!hasStartedTyping && hasVisibleBodyText(content)) {
-        setHasStartedTyping(true);
+  const handleEditorFocusChange = useCallback(
+    (focused: boolean) => {
+      if (focused) {
+        setIsBodyFocused(true);
+        if (!hasStartedTypingRef.current && hasVisibleBodyText(syncBodyFromEditor())) {
+          hasStartedTypingRef.current = true;
+          setHasStartedTyping(true);
+        }
+        if (isPhoneViewport && isDetailsSheetOpen) {
+          setIsDetailsSheetOpen(false);
+        }
+      } else {
+        // While the Scripture sheet is open, keep returnToFocusModeRef intact without jarring layout jump
+        if (!isScriptureSheetOpen) {
+          setIsBodyFocused(false);
+        }
       }
-      if (isPhoneViewport && isDetailsSheetOpen) {
-        setIsDetailsSheetOpen(false);
-      }
-    } else {
-      // While the Scripture sheet is open, keep returnToFocusModeRef intact without jarring layout jump
-      if (!isScriptureSheetOpen) {
-        setIsBodyFocused(false);
-      }
-    }
-  };
+    },
+    [isPhoneViewport, isDetailsSheetOpen, isScriptureSheetOpen, syncBodyFromEditor],
+  );
 
-  const handleKeyboardDone = () => {
+  const handleKeyboardDone = useCallback(() => {
     returnToFocusModeRef.current = false;
     setIsBodyFocused(false);
-  };
+  }, []);
+
+  const tipTapPassageAction = useMemo(
+    () =>
+      isPhoneFocusMode
+        ? {
+            label: hasPassage ? 'Passage' : '+ Passage',
+            hasPassage,
+            onClick: hasPassage
+              ? openScriptureSheet
+              : () => openDetails({ focusVerses: true }),
+          }
+        : undefined,
+    [isPhoneFocusMode, hasPassage, openScriptureSheet, openDetails],
+  );
 
   const preventFocusLoss = (e: React.MouseEvent) => {
     if (isPhoneFocusMode) {
@@ -1680,11 +1849,7 @@ export function EditorView({
                     }}
                     className={`bg-transparent border-none outline-none focus:ring-0 py-1.5 sm:py-1 px-1 ${inputSizeClass} w-full min-w-0`}
                   />
-                  <datalist id="bible-books-list">
-                    {BIBLE_BOOKS.map((b) => (
-                      <option key={b} value={b} />
-                    ))}
-                  </datalist>
+                  <datalist id="bible-books-list">{BIBLE_BOOK_DATALIST_OPTIONS}</datalist>
                   <button
                     type="button"
                     className="p-1.5 hover:bg-muted-foreground/10 rounded transition-colors shrink-0"
@@ -1875,7 +2040,7 @@ export function EditorView({
           <div
             data-testid="scripture-passage-text"
             className="prose dark:prose-invert prose-sm sm:prose-base max-w-none text-foreground/90 leading-relaxed"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(fetchedVerses) }}
+            dangerouslySetInnerHTML={{ __html: sanitizedFetchedVerses }}
           />
           {fetchedScripture && <ScriptureCopyrightFooter scripture={fetchedScripture} compact />}
         </div>
@@ -1897,16 +2062,62 @@ export function EditorView({
     );
   };
 
-  const focusHeaderLabel = title.trim() || compactPassageRef || modeLabel;
+  // Clear note identity & draft-vs-synced awareness (Part B: always obvious, never auto-deletes)
+  const syncedExistingNote = useMemo(
+    () => (existingNoteId ? notes.find((n) => n.docId === existingNoteId) : undefined),
+    [existingNoteId, notes],
+  );
+  const isRestoredNewDraft = !existingNoteId && !hasSavedOnce && Boolean(restoredDraft);
+  const hasDivergedLocalDraft = useMemo(
+    () =>
+      Boolean(
+        existingNoteId &&
+          restoredDraft &&
+          syncedExistingNote &&
+          doesDraftDifferFromNote(restoredDraft, syncedExistingNote),
+      ),
+    [existingNoteId, restoredDraft, syncedExistingNote],
+  );
+  const restoredDraftMatchesSynced = Boolean(
+    existingNoteId &&
+      restoredDraft &&
+      syncedExistingNote &&
+      !hasDivergedLocalDraft &&
+      !isCurrentNotePending,
+  );
+  const shortDateLabel = formatShortIsoDate(sermonDate);
+  const trimmedTitle = title.trim();
+  const isExistingSavedNote = Boolean(existingNoteId || resolvedExistingId || hasSavedOnce);
+
+  // Compact identity label shown in phone focus mode (always includes identity + date)
+  const focusHeaderLabel = isRestoredNewDraft
+    ? trimmedTitle
+      ? `Restored draft · ${trimmedTitle} · ${shortDateLabel}`
+      : `Restored draft · ${shortDateLabel}`
+    : isExistingSavedNote
+      ? `${trimmedTitle || compactPassageRef || modeLabel} · ${shortDateLabel}`
+      : trimmedTitle
+        ? `${trimmedTitle} · ${shortDateLabel}`
+        : `New · ${shortDateLabel}`;
+
+  // Clear identity line shown in non-focus mode (desktop + phone)
+  const noteIdentitySummary = isRestoredNewDraft
+    ? `Restored draft · ${shortDateLabel}`
+    : isExistingSavedNote
+      ? `Editing note · ${trimmedTitle || 'Untitled'} · ${shortDateLabel}`
+      : `New ${modeLabel.toLowerCase()} · ${shortDateLabel}`;
+
+  const effectiveSyncError = noteSyncStatus.syncError || localSyncError;
   const isSavedLocallyPending =
     isCurrentNotePending ||
-    Boolean(localSyncError) ||
-    (hasLocalDraft && (!hasSavedOnce || isDirty.current)) ||
+    Boolean(effectiveSyncError) ||
+    hasDivergedLocalDraft ||
+    (hasLocalDraft && !restoredDraftMatchesSynced && (!hasSavedOnce || isDirty.current)) ||
     (!online && (hasLocalDraft || isDirty.current));
   const showManualSyncNow =
     online &&
     (Boolean(localSyncError) ||
-      Boolean(syncStatus.syncError && isCurrentNotePending) ||
+      Boolean(noteSyncStatus.syncError && isCurrentNotePending) ||
       isCurrentNotePending);
 
   return (
@@ -2018,6 +2229,7 @@ export function EditorView({
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <span
               data-testid="last-saved-indicator"
+              title={effectiveSyncError || undefined}
               className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
             >
               {isSaving || isAutoSaving ? (
@@ -2025,6 +2237,21 @@ export function EditorView({
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" aria-label="Saving" />
                 ) : (
                   <span>Saving…</span>
+                )
+              ) : effectiveSyncError ? (
+                isPhoneFocusMode ? (
+                  <AlertCircle
+                    className="w-3.5 h-3.5 text-destructive shrink-0"
+                    aria-label={effectiveSyncError}
+                  />
+                ) : (
+                  <>
+                    <AlertCircle className="w-3 h-3 text-destructive shrink-0" />
+                    <span className="text-destructive font-semibold sm:hidden">Sync issue</span>
+                    <span className="text-destructive font-semibold hidden sm:inline max-w-[200px] truncate">
+                      {effectiveSyncError}
+                    </span>
+                  </>
                 )
               ) : isSavedLocallyPending ? (
                 isPhoneFocusMode ? (
@@ -2066,13 +2293,13 @@ export function EditorView({
                 onMouseDown={preventFocusLoss}
                 onClick={() => {
                   setLocalSyncError(null);
-                  void syncStatus.syncNow();
+                  void noteSyncStatus.syncNow();
                 }}
-                disabled={syncStatus.isSyncing}
+                disabled={noteSyncStatus.isSyncing}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-semibold text-foreground hover:bg-muted transition-colors disabled:opacity-60"
               >
                 <RefreshCw
-                  className={`w-3 h-3 ${syncStatus.isSyncing ? 'animate-spin' : ''}`}
+                  className={`w-3 h-3 ${noteSyncStatus.isSyncing ? 'animate-spin' : ''}`}
                 />
                 <span>Sync now</span>
               </button>
@@ -2205,6 +2432,38 @@ export function EditorView({
             </div>
           )}
 
+        {/* Compact note identity line (always distinguishes existing note vs new note vs restored draft) */}
+        {!isPhoneFocusMode && (
+          <div className="mb-1.5 flex flex-col gap-1.5 shrink-0">
+            <div
+              data-testid="editor-note-identity"
+              className="flex items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground"
+            >
+              <span className="truncate">{noteIdentitySummary}</span>
+              {isRestoredNewDraft && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold shrink-0">
+                  Restored draft
+                </span>
+              )}
+            </div>
+
+            {(isRestoredNewDraft || hasDivergedLocalDraft) && restoredDraft && (
+              <div
+                data-testid="editor-draft-banner"
+                role="status"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-foreground"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  {isRestoredNewDraft
+                    ? `Restored unsaved draft from ${formatShortIsoDate(restoredDraft.sermonDate)} (${formatSavedTime(new Date(restoredDraft.savedLocallyAt))}). Tap Save when ready to keep it.`
+                    : `Unsaved changes on this phone (local draft from ${formatSavedTime(new Date(restoredDraft.savedLocallyAt))} differs from synced note). Tap Save to sync.`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Title input — collapsed into sticky bar during phone focus mode */}
         {!isPhoneFocusMode && (
           <input
@@ -2336,22 +2595,14 @@ export function EditorView({
         <TipTapEditor
           key="main-body-editor"
           ref={editorHandleRef}
-          content={content}
+          content={editorExternalContent}
           onChange={handleContentChange}
+          onBodyActivity={handleBodyActivity}
+          deferHtmlOnUpdate={true}
           onFocusChange={handleEditorFocusChange}
           phoneFocusMode={isPhoneFocusMode}
           isPhoneViewport={isPhoneViewport}
-          passageAction={
-            isPhoneFocusMode
-              ? {
-                  label: hasPassage ? 'Passage' : '+ Passage',
-                  hasPassage,
-                  onClick: hasPassage
-                    ? openScriptureSheet
-                    : () => openDetails({ focusVerses: true }),
-                }
-              : undefined
-          }
+          passageAction={tipTapPassageAction}
           onDone={isPhoneFocusMode ? handleKeyboardDone : undefined}
         />
       </div>
