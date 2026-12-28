@@ -37,7 +37,11 @@ import { resetNoteSyncStatus, useNoteSyncStatus } from './noteSyncStatus'
 
 const user = { uid: 'user-1' }
 
-type SnapshotCb = (snap: { docs: unknown[]; metadata?: { hasPendingWrites?: boolean } }) => void
+type SnapshotCb = (snap: {
+  docs: unknown[]
+  metadata?: { hasPendingWrites?: boolean }
+  docChanges?: () => unknown[]
+}) => void
 type ErrorCb = (err: Error) => void
 
 const snapDoc = (id: string, data: Record<string, unknown>) => ({ id, data: () => data })
@@ -282,6 +286,86 @@ describe('useNotes', () => {
       expect(result.current.sync.syncError).toBe('Sync issue: permission denied'),
     )
     expect(result.current.sync.hasPendingWrites).toBe(false)
+  })
+
+  it('deduplicates concurrent useNotes listeners to 1 onSnapshot and skips re-renders on metadata-only snapshots', () => {
+    let cb!: SnapshotCb
+    const unsub = vi.fn()
+    fs.onSnapshot.mockImplementation((_q: unknown, _opts: unknown, onNext: SnapshotCb) => {
+      cb = onNext
+      return unsub
+    })
+
+    let appRenders = 0
+    let libraryRenders = 0
+    const appHook = renderHook(() => {
+      appRenders += 1
+      return useNotes()
+    })
+    const libraryHook = renderHook(() => {
+      libraryRenders += 1
+      return useNotes()
+    })
+    const syncHook = renderHook(() => useNoteSyncStatus())
+
+    // Two concurrent useNotes() callers (App + LibraryView) share ONE Firestore listener
+    expect(fs.onSnapshot).toHaveBeenCalledTimes(1)
+
+    // Initial snapshot with pending write delivers notes to both consumers
+    act(() =>
+      cb({
+        docs: [snapDoc('a', noteData())],
+        metadata: { hasPendingWrites: true },
+        docChanges: () => [{ type: 'added' }],
+      }),
+    )
+    expect(appHook.result.current.loading).toBe(false)
+    expect(libraryHook.result.current.loading).toBe(false)
+    expect(libraryHook.result.current.notes).toHaveLength(1)
+    expect(syncHook.result.current.hasPendingWrites).toBe(true)
+
+    const appRendersAfterLoad = appRenders
+    const libraryRendersAfterLoad = libraryRenders
+
+    // Metadata-only snapshots (docChanges === []) update sync status with ZERO note-consumer re-renders
+    act(() =>
+      cb({
+        docs: [snapDoc('a', noteData())],
+        metadata: { hasPendingWrites: false },
+        docChanges: () => [],
+      }),
+    )
+    act(() =>
+      cb({
+        docs: [snapDoc('a', noteData())],
+        metadata: { hasPendingWrites: true },
+        docChanges: () => [],
+      }),
+    )
+    act(() =>
+      cb({
+        docs: [snapDoc('a', noteData())],
+        metadata: { hasPendingWrites: false },
+        docChanges: () => [],
+      }),
+    )
+    expect(syncHook.result.current.hasPendingWrites).toBe(false)
+    expect(appRenders).toBe(appRendersAfterLoad)
+    expect(libraryRenders).toBe(libraryRendersAfterLoad)
+
+    // Tab switch (unmount LibraryView, mount another tab) keeps single listener alive with instant notes
+    libraryHook.unmount()
+    expect(unsub).not.toHaveBeenCalled()
+    const editorHook = renderHook(() => useNotes())
+    expect(fs.onSnapshot).toHaveBeenCalledTimes(1)
+    expect(editorHook.result.current.loading).toBe(false)
+    expect(editorHook.result.current.notes).toHaveLength(1)
+
+    // Unsubscribes only when last consumer unmounts
+    editorHook.unmount()
+    expect(unsub).not.toHaveBeenCalled()
+    appHook.unmount()
+    expect(unsub).toHaveBeenCalledTimes(1)
   })
 
   it('unsubscribes on unmount', () => {

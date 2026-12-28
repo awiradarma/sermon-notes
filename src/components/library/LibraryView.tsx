@@ -176,11 +176,12 @@ export function LibraryView({
 
   const effectiveSelectionMode = advancedViews && isSelectionMode;
 
-  const NoteCard = ({ note }: { note: Note }) => {
+  const renderNoteCard = (note: Note) => {
     const isSelected = selectedIds.has(note.docId!);
 
     return (
       <div
+        key={note.docId!}
         role="button"
         tabIndex={0}
         onClick={() =>
@@ -446,9 +447,7 @@ export function LibraryView({
 
                   {!isCollapsed && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 lg:gap-5 mt-2">
-                      {group.items.map((n) => (
-                        <NoteCard key={n.docId!} note={n} />
-                      ))}
+                      {group.items.map((n) => renderNoteCard(n))}
                     </div>
                   )}
                 </div>

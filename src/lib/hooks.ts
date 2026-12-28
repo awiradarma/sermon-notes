@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { db } from './firebase';
 import { 
   collection, doc, setDoc, getDoc, updateDoc, deleteDoc, 
@@ -73,41 +73,108 @@ export function usePublicNotes() {
   return { publicNotes, loading, likeNote };
 }
 
+interface SharedNotesState {
+  uid: string | null;
+  notes: Note[];
+  loading: boolean;
+}
+
+const EMPTY_NOTES_STATE: SharedNotesState = { uid: null, notes: [], loading: false };
+let sharedNotesState: SharedNotesState = EMPTY_NOTES_STATE;
+let activeNotesUid: string | null = null;
+let notesSubscriberCount = 0;
+let notesUnsubscribe: (() => void) | null = null;
+let notesHasFirstSnapshot = false;
+const notesStoreListeners = new Set<() => void>();
+
+function notifyNotesStore(): void {
+  notesStoreListeners.forEach((fn) => fn());
+}
+
+function teardownSharedNotes(): void {
+  if (notesUnsubscribe) {
+    notesUnsubscribe();
+    notesUnsubscribe = null;
+  }
+  activeNotesUid = null;
+  notesSubscriberCount = 0;
+  notesHasFirstSnapshot = false;
+  sharedNotesState = EMPTY_NOTES_STATE;
+}
+
+function retainSharedNotes(uid: string): () => void {
+  if (activeNotesUid !== uid) {
+    teardownSharedNotes();
+    activeNotesUid = uid;
+    sharedNotesState = { uid, notes: [], loading: true };
+    notifyNotesStore();
+  }
+  notesSubscriberCount += 1;
+  if (!notesUnsubscribe) {
+    const q = query(
+      collection(db, 'notes'),
+      where('userId', '==', uid),
+      orderBy('sermonDate', 'desc'),
+    );
+    notesUnsubscribe = onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (activeNotesUid !== uid) return;
+        const pending = Boolean(
+          snapshot.metadata?.hasPendingWrites ||
+            snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
+        );
+        emitNoteSyncStatus({ hasPendingWrites: pending });
+        const hasDocChanges =
+          !notesHasFirstSnapshot ||
+          typeof snapshot.docChanges !== 'function' ||
+          snapshot.docChanges().length > 0;
+        if (!hasDocChanges) return;
+        notesHasFirstSnapshot = true;
+        sharedNotesState = { uid, notes: snapshot.docs.map(mapNote), loading: false };
+        notifyNotesStore();
+      },
+      (err) => {
+        console.error('Error fetching notes:', err);
+        if (activeNotesUid !== uid) return;
+        sharedNotesState = { ...sharedNotesState, loading: false };
+        notifyNotesStore();
+      },
+    );
+  }
+  return () => {
+    if (activeNotesUid !== uid) return;
+    notesSubscriberCount = Math.max(0, notesSubscriberCount - 1);
+    if (notesSubscriberCount === 0) {
+      teardownSharedNotes();
+    }
+  };
+}
+
 export function useNotes() {
   const { user } = useAuth();
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [loading, setLoading] = useState(true);
+  const snapshot = useSyncExternalStore(
+    (cb) => {
+      notesStoreListeners.add(cb);
+      return () => notesStoreListeners.delete(cb);
+    },
+    () => sharedNotesState,
+    () => sharedNotesState,
+  );
 
   useEffect(() => {
     if (!user) {
-      setNotes([]);
-      setLoading(false);
+      teardownSharedNotes();
       resetNoteSyncStatus();
+      notifyNotesStore();
       return;
     }
-
-    const q = query(
-      collection(db, 'notes'),
-      where('userId', '==', user.uid),
-      orderBy('sermonDate', 'desc')
-    );
-
-    const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
-      const fetchedNotes = snapshot.docs.map(mapNote);
-      setNotes(fetchedNotes);
-      setLoading(false);
-      const pending = Boolean(
-        snapshot.metadata?.hasPendingWrites ||
-          snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
-      );
-      emitNoteSyncStatus({ hasPendingWrites: pending });
-    }, (err) => {
-      console.error("Error fetching notes:", err);
-      setLoading(false);
-    });
-
-    return unsubscribe;
+    return retainSharedNotes(user.uid);
   }, [user]);
+
+  const notes = user && snapshot.uid === user.uid ? snapshot.notes : [];
+  const loading = Boolean(user) && (snapshot.uid !== user?.uid || snapshot.loading);
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
 
