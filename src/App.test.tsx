@@ -35,6 +35,7 @@ vi.mock('./lib/firebase', () => ({
   AUTH_SYNC_CHANNEL: 'sanctuary_auth_sync',
 }));
 vi.mock('./lib/hooks', () => ({
+  hasPendingNoteWrite: () => false,
   useNotes: () => ({
     notes: [
       {

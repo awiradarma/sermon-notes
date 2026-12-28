@@ -13,8 +13,8 @@ import { GraphView } from './components/graph/GraphView';
 import { PlanView } from './components/plan/PlanView';
 import { SettingsView } from './components/settings/SettingsView';
 import { MoreView } from './components/more/MoreView';
-import { useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
-import { initFirestoreNetworkLifecycle } from './lib/firestoreNetwork';
+import { hasPendingNoteWrite, useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
+import { initFirestoreNetworkLifecycle, isSyncOnline } from './lib/firestoreNetwork';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
@@ -50,9 +50,9 @@ function AppContent() {
 
   // Safely clean up any blank/identical duplicate reading-plan day reflections (keeps edited note)
   useEffect(() => {
-    if (!user || !removeNote || notes.length < 2) return;
+    if (!user || !removeNote || notes.length < 2 || !isSyncOnline()) return;
     const dupIds = findSafeDuplicatePlanNoteIds(notes).filter(
-      (id) => !cleanedDuplicateIdsRef.current.has(id),
+      (id) => !cleanedDuplicateIdsRef.current.has(id) && !hasPendingNoteWrite?.(id),
     );
     if (dupIds.length === 0) return;
 

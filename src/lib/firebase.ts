@@ -55,6 +55,8 @@ function clearUserScopedLocalStorage(): void {
       "sanctuary_display_name_",
       "sanctuary_advanced_views_",
       "sanctuary_editor_scripture_collapsed_",
+      "sanctuary_offline_edits_v2_",
+      "sanctuary_pending_note_edits_",
     ];
     for (let i = window.localStorage.length - 1; i >= 0; i--) {
       const key = window.localStorage.key(i);
