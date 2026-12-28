@@ -200,7 +200,6 @@ export function EditorView({
   const [versesText, setVersesText] = useState(prefillVersesString);
   const [tags, setTags] = useState<string[]>(initialPrefill ? initialPrefill.tags : []);
   const [content, setContent] = useState('');
-  const latestContentRef = useRef('');
   const [isPublic, setIsPublic] = useState<boolean>(() =>
     initialPrefill ? defaultReflectionPublic : false,
   );
@@ -602,7 +601,6 @@ export function EditorView({
       setVersesText(joinedVerses);
       setTags(note.tags);
       setContent(note.content);
-      latestContentRef.current = note.content;
       setIsPublic(note.isPublic);
       setPlanId(note.planId);
       setPlanDay(note.planDay);
@@ -652,7 +650,6 @@ export function EditorView({
       // Never overwrite in-progress session edits when autosave triggers onNoteCreated / snapshot update
       if (
         hydratedNoteIdRef.current === existingNoteId ||
-        userEditedRef.current ||
         (createdInSessionRef.current && persistedNoteIdRef.current === existingNoteId)
       ) {
         setLoading(false);
@@ -919,7 +916,7 @@ export function EditorView({
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
-      if (skipAutoSaveOnUnmount.current) return;
+      if (skipAutoSaveOnUnmount.current || !isSyncOnline()) return;
       const state = lastState.current;
       if (!canAutosaveSnapshot(state)) return;
 
@@ -933,14 +930,12 @@ export function EditorView({
         targetId = findPlanDayNote(notesRef.current, state.planId, state.planDay)?.docId;
       }
 
-      const online = isSyncOnline();
-      if (online && hasPendingNoteWrite?.(targetId || state.localNoteId)) return;
-      const writeOpts = online ? { isAutosave: true } : undefined;
+      if (hasPendingNoteWrite?.(targetId || state.localNoteId)) return;
 
       if (targetId) {
-        updateNote(targetId, payload, writeOpts).catch(console.error);
+        updateNote(targetId, payload, { isAutosave: true }).catch(console.error);
       } else {
-        addNote(payload, state.localNoteId, writeOpts)
+        addNote(payload, state.localNoteId, { isAutosave: true })
           .then((ref) => {
             if (onNoteCreated) onNoteCreated(ref.id);
           })
@@ -1000,7 +995,7 @@ export function EditorView({
         seriesTitle,
         verses: parseVerseReferences(versesText),
         tags,
-        content: latestContentRef.current,
+        content,
         isPublic,
         fetchedVerses,
         isFallback: Boolean(fetchedScripture?.fallback),
@@ -1049,8 +1044,6 @@ export function EditorView({
   };
 
   const handleContentChange = (html: string) => {
-    latestContentRef.current = html;
-    lastState.current.content = html;
     markUserEdited();
     setContent(html);
     if (!hasStartedTyping && hasVisibleBodyText(html)) {

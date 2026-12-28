@@ -14,8 +14,7 @@ import {
   isOfflineLikeWriteError,
   resetNoteSyncStatus,
 } from './noteSyncStatus';
-import { isSyncOnline, registerNetworkEnableFlush } from './firestoreNetwork';
-import * as offlineJournal from './offlineNoteJournal';
+import { isSyncOnline } from './firestoreNetwork';
 
 // Convert Firestore timestamps to Dates
 export const mapNote = (docSnap: any): Note => {
@@ -88,41 +87,10 @@ let notesSubscriberCount = 0;
 let notesUnsubscribe: (() => void) | null = null;
 let notesHasFirstSnapshot = false;
 const notesStoreListeners = new Set<() => void>();
-const pendingNoteWriteIds = new Set<string>(), inSessionWriteDocs = new Set<string>(), writeGenByDocId = new Map<string, number>();
-let writeSeq = 0, networkFlushUnsub: (() => void) | null = null, lastServerDocIds: Set<string> | null = null, replayedOnServerSnap = false;
+const pendingNoteWriteIds = new Set<string>();
 
 export const hasPendingNoteWrite = (docId?: string): boolean =>
-  Boolean(docId && (pendingNoteWriteIds.has(docId) || (activeNotesUid && offlineJournal.hasOfflineEdit(activeNotesUid, docId))));
-
-function stageOfflineEdit(uid: string, docId: string, updates: Partial<Note>, isCreate: boolean): void {
-  const note = offlineJournal.recordOfflineEdit(uid, docId, updates, sharedNotesState.uid === uid ? sharedNotesState.notes.find((n) => n.docId === docId) : undefined, isCreate);
-  if (activeNotesUid !== uid) return;
-  const idx = sharedNotesState.notes.findIndex((n) => n.docId === docId);
-  const next = idx >= 0 ? sharedNotesState.notes.map((n, i) => (i === idx ? note : n)) : [note, ...sharedNotesState.notes].sort((a, b) => b.sermonDate.getTime() - a.sermonDate.getTime());
-  sharedNotesState = { uid, notes: next, loading: false };
-  notifyNotesStore();
-}
-
-function trackSharedNoteWrite(uid: string, docId: string, writePromise: Promise<unknown>): void {
-  const gen = ++writeSeq;
-  writeGenByDocId.set(docId, gen); pendingNoteWriteIds.add(docId); inSessionWriteDocs.add(docId);
-  emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
-  void Promise.resolve(writePromise).then(
-    () => { if (writeGenByDocId.get(docId) === gen) { pendingNoteWriteIds.delete(docId); inSessionWriteDocs.delete(docId); offlineJournal.clearOfflineEdit(uid, docId); emitNoteSyncStatus({ hasPendingWrites: pendingNoteWriteIds.size > 0 || offlineJournal.hasOfflineEdits(uid), syncError: null }); } },
-    (err) => { console.error('Note sync error:', err); if (writeGenByDocId.get(docId) !== gen) return; if (isOfflineLikeWriteError(err)) { inSessionWriteDocs.delete(docId); return; } pendingNoteWriteIds.delete(docId); inSessionWriteDocs.delete(docId); offlineJournal.clearOfflineEdit(uid, docId); emitNoteSyncStatus({ hasPendingWrites: pendingNoteWriteIds.size > 0 || offlineJournal.hasOfflineEdits(uid), syncError: formatWriteError(err) }); },
-  );
-}
-
-function flushUnqueuedOfflineEdits(allowReset = false): void {
-  const uid = activeNotesUid;
-  if (allowReset) replayedOnServerSnap = false;
-  if (!uid || !isSyncOnline() || !notesHasFirstSnapshot) return;
-  for (const e of offlineJournal.getOfflineEdits(uid)) {
-    if (inSessionWriteDocs.has(e.docId) || pendingNoteWriteIds.has(e.docId)) continue;
-    const payload = offlineJournal.buildReplayPayload(uid, e, lastServerDocIds ? !lastServerDocIds.has(e.docId) : e.isCreate, (d) => Timestamp.fromDate(d), serverTimestamp);
-    trackSharedNoteWrite(uid, e.docId, setDoc(doc(db, 'notes', e.docId), payload, { merge: true }));
-  }
-}
+  Boolean(docId && pendingNoteWriteIds.has(docId));
 
 function notifyNotesStore(): void {
   notesStoreListeners.forEach((fn) => fn());
@@ -133,11 +101,10 @@ function teardownSharedNotes(): void {
     notesUnsubscribe();
     notesUnsubscribe = null;
   }
-  if (networkFlushUnsub) { networkFlushUnsub(); networkFlushUnsub = null; }
   activeNotesUid = null;
   notesSubscriberCount = 0;
   notesHasFirstSnapshot = false;
-  pendingNoteWriteIds.clear(); inSessionWriteDocs.clear(); writeGenByDocId.clear(); lastServerDocIds = null; replayedOnServerSnap = false;
+  pendingNoteWriteIds.clear();
   sharedNotesState = EMPTY_NOTES_STATE;
 }
 
@@ -146,11 +113,9 @@ function retainSharedNotes(uid: string): () => void {
     teardownSharedNotes();
     activeNotesUid = uid;
     sharedNotesState = { uid, notes: [], loading: true };
-    if (offlineJournal.hasOfflineEdits(uid)) emitNoteSyncStatus({ hasPendingWrites: true });
     notifyNotesStore();
   }
   notesSubscriberCount += 1;
-  if (!networkFlushUnsub && typeof registerNetworkEnableFlush === 'function') networkFlushUnsub = registerNetworkEnableFlush(() => flushUnqueuedOfflineEdits(true));
   if (!notesUnsubscribe) {
     const q = query(
       collection(db, 'notes'),
@@ -162,33 +127,26 @@ function retainSharedNotes(uid: string): () => void {
       { includeMetadataChanges: true },
       (snapshot) => {
         if (activeNotesUid !== uid) return;
-        const snapPending = Boolean(
+        const pending = Boolean(
           snapshot.metadata?.hasPendingWrites ||
             snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
         );
-        const serverSnap = isSyncOnline() && !snapshot.metadata?.fromCache;
-        const mapped = snapshot.docs.map(mapNote);
-        if (serverSnap) lastServerDocIds = new Set(mapped.map((n) => n.docId!).filter(Boolean));
-        const clearedAny = serverSnap && offlineJournal.reconcileAuthoritativeSnapshot(uid, mapped, snapshot);
-        const pending = snapPending || offlineJournal.hasOfflineEdits(uid);
         if (!pending) {
           pendingNoteWriteIds.clear();
         } else {
           snapshot.docs.forEach((d) => {
             if (d.metadata?.hasPendingWrites) pendingNoteWriteIds.add(d.id);
-            else if (d.metadata?.hasPendingWrites === false && !offlineJournal.hasOfflineEdit(uid, d.id)) pendingNoteWriteIds.delete(d.id);
+            else if (d.metadata?.hasPendingWrites === false) pendingNoteWriteIds.delete(d.id);
           });
         }
         emitNoteSyncStatus({ hasPendingWrites: pending });
         const hasDocChanges =
           !notesHasFirstSnapshot ||
-          clearedAny ||
           typeof snapshot.docChanges !== 'function' ||
           snapshot.docChanges().length > 0;
-        notesHasFirstSnapshot = true;
-        if (serverSnap && !replayedOnServerSnap && offlineJournal.hasOfflineEdits(uid)) { replayedOnServerSnap = true; flushUnqueuedOfflineEdits(); }
         if (!hasDocChanges) return;
-        sharedNotesState = { uid, notes: offlineJournal.applyOfflineEditsToNotes(uid, mapped), loading: false };
+        notesHasFirstSnapshot = true;
+        sharedNotesState = { uid, notes: snapshot.docs.map(mapNote), loading: false };
         notifyNotesStore();
       },
       (err) => {
@@ -234,6 +192,24 @@ export function useNotes() {
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
 
+  const trackNoteWrite = useCallback((docId: string, writePromise: Promise<unknown>) => {
+    pendingNoteWriteIds.add(docId);
+    emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
+    void Promise.resolve(writePromise).then(
+      () => {
+        pendingNoteWriteIds.delete(docId);
+        emitNoteSyncStatus({ syncError: null });
+      },
+      (err) => {
+        console.error('Note sync error:', err);
+        if (!isOfflineLikeWriteError(err)) {
+          pendingNoteWriteIds.delete(docId);
+          emitNoteSyncStatus({ hasPendingWrites: false, syncError: formatWriteError(err) });
+        }
+      },
+    );
+  }, []);
+
   const addNote = useCallback(async (
     note: Omit<Note, 'docId' | 'userId' | 'updatedAt' | 'heartCount'>,
     explicitDocId?: string,
@@ -247,14 +223,12 @@ export function useNotes() {
       return ref;
     }
 
-    if (!isSyncOnline() || offlineJournal.hasOfflineEdit(user.uid, newDocId)) stageOfflineEdit(user.uid, newDocId, note, true);
-
     // Never queue profile metadata reads/writes while offline so note mutations are never blocked
     if (isSyncOnline() && (note.preacher || (note.tags && note.tags.length > 0))) {
       saveMetadataToProfile(user.uid, note.preacher, note.tags).catch(console.error);
     }
 
-    trackSharedNoteWrite(user.uid, newDocId, setDoc(ref, {
+    trackNoteWrite(newDocId, setDoc(ref, {
       ...note,
       userId: user.uid,
       heartCount: 0,
@@ -263,7 +237,7 @@ export function useNotes() {
     }, { merge: true }));
 
     return ref;
-  }, [user]);
+  }, [user, trackNoteWrite]);
 
   const updateNote = useCallback(async (
     docId: string,
@@ -275,7 +249,6 @@ export function useNotes() {
       return;
     }
     const ref = doc(db, 'notes', docId);
-    if (!isSyncOnline() || offlineJournal.hasOfflineEdit(user.uid, docId)) stageOfflineEdit(user.uid, docId, updates, false);
 
     if (isSyncOnline() && (updates.preacher || (updates.tags && updates.tags.length > 0))) {
       saveMetadataToProfile(user.uid, updates.preacher, updates.tags).catch(console.error);
@@ -286,19 +259,12 @@ export function useNotes() {
       payload.sermonDate = Timestamp.fromDate(updates.sermonDate as Date);
     }
 
-    trackSharedNoteWrite(user.uid, docId, setDoc(ref, payload, { merge: true }));
-  }, [user]);
+    trackNoteWrite(docId, setDoc(ref, payload, { merge: true }));
+  }, [user, trackNoteWrite]);
 
   const removeNote = useCallback(async (docId: string) => {
     if (!user) throw new Error("Must be logged in");
-    const hadJournal = offlineJournal.clearOfflineEdit(user.uid, docId), wasQueued = inSessionWriteDocs.has(docId);
-    pendingNoteWriteIds.delete(docId); inSessionWriteDocs.delete(docId);
-    if (activeNotesUid === user.uid) { sharedNotesState = { ...sharedNotesState, notes: sharedNotesState.notes.filter((n) => n.docId !== docId) }; notifyNotesStore(); }
-    if (hadJournal && !wasQueued && lastServerDocIds !== null && !lastServerDocIds.has(docId)) {
-      emitNoteSyncStatus({ hasPendingWrites: pendingNoteWriteIds.size > 0 || offlineJournal.hasOfflineEdits(user.uid), syncError: null });
-      return;
-    }
-    trackSharedNoteWrite(user.uid, docId, deleteDoc(doc(db, 'notes', docId)));
+    return await deleteDoc(doc(db, 'notes', docId));
   }, [user]);
 
   return { notes, loading, generateNoteId, addNote, updateNote, removeNote };
