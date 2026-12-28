@@ -114,4 +114,91 @@ describe('SyncIndicator', () => {
     removePendingWrite('u1', 'note-1')
     reconcileSnapshotPendingState('u1', [{ docId: 'note-1', hasPendingWrites: false }])
   })
+
+  it('opens SyncDetailSheet on phone viewport (375px) when tapping Sync issue, shows exact code+message & pending title, and Copy diagnostics excludes note/scripture content', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const origWidth = window.innerWidth
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    })
+
+    try {
+      setOnline(false)
+      setActiveSyncUser('u1')
+      upsertPendingWrite('u1', 'dec27-judge', 'update', {
+        title: 'Judge Not?',
+        preacher: 'Daniel Mollenkopf',
+        verses: ['Matthew 7:1-6'],
+        tags: ['matthew'],
+        content: '<p>PRIVATE_SERMON_NOTES_BODY_NEVER_IN_DIAGNOSTICS</p>',
+        scriptureContent: '<p>ESV_VERSES_NEVER_IN_DIAGNOSTICS</p>',
+        bibleVersion: 'ESV',
+      })
+
+      render(<SyncIndicator />)
+
+      // Reconnect triggers a permission-denied error
+      fsMocks.setDoc.mockRejectedValueOnce(
+        Object.assign(new Error('Missing or insufficient permissions.'), {
+          code: 'permission-denied',
+        }),
+      )
+      act(() => {
+        setOnline(true)
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(screen.getByTestId('sync-status-btn')).toBeInTheDocument())
+      expect(screen.getByText('Sync issue')).toBeInTheDocument()
+
+      // Tap "Sync issue" on phone -> opens detail sheet with exact code, message, last attempt, pending title
+      fireEvent.click(screen.getByTestId('sync-status-btn'))
+      const sheet = await screen.findByTestId('sync-detail-sheet')
+      expect(sheet).toBeInTheDocument()
+      expect(screen.getByTestId('sync-detail-error-code')).toHaveTextContent('permission-denied')
+      expect(screen.getByTestId('sync-detail-error-message')).toHaveTextContent(
+        'Missing or insufficient permissions.',
+      )
+      expect(screen.getByTestId('sync-detail-pending-notes')).toHaveTextContent('Judge Not?')
+      expect(screen.getByTestId('sync-detail-last-attempt').textContent).not.toBe(
+        'No sync attempt yet',
+      )
+
+      // Tap Copy diagnostics -> clipboard receives metadata JSON with ZERO note content / scripture / title text
+      fireEvent.click(screen.getByTestId('copy-diagnostics-btn'))
+      await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(1))
+      const copiedText = writeTextMock.mock.calls[0][0] as string
+      const parsed = JSON.parse(copiedText)
+      expect(parsed.error.code).toBe('permission-denied')
+      expect(parsed.isOnline).toBe(true)
+      expect(parsed.queuedWritesCount).toBe(1)
+      expect(parsed.queuedWrites[0].operation).toBe('update')
+      expect(parsed.queuedWrites[0].payloadMeta.titleLength).toBe('Judge Not?'.length)
+      expect(parsed.queuedWrites[0].payloadMeta.contentLength).toBe(
+        '<p>PRIVATE_SERMON_NOTES_BODY_NEVER_IN_DIAGNOSTICS</p>'.length,
+      )
+      expect(parsed.queuedWrites[0].payloadMeta.tagsCount).toBe(1)
+      expect(parsed.queuedWrites[0].payloadMeta.versesCount).toBe(1)
+      expect(parsed.queuedWrites[0].payloadMeta.preacherLength).toBe('Daniel Mollenkopf'.length)
+      expect(parsed.firestorePending).toEqual({
+        hasPendingWrites: false,
+        count: 0,
+        noteIds: [],
+      })
+      // Privacy & ESV hard check: no note body, no scripture text, no note title or preacher in diagnostics
+      expect(copiedText).not.toContain('PRIVATE_SERMON_NOTES_BODY_NEVER_IN_DIAGNOSTICS')
+      expect(copiedText).not.toContain('ESV_VERSES_NEVER_IN_DIAGNOSTICS')
+      expect(copiedText).not.toContain('Judge Not?')
+      expect(copiedText).not.toContain('Daniel Mollenkopf')
+
+      // Close sheet cleanly
+      fireEvent.click(screen.getByTestId('sync-detail-close'))
+      expect(screen.queryByTestId('sync-detail-sheet')).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
+    }
+  })
 })

@@ -421,6 +421,29 @@ export function upsertPendingWrite(
   return entry;
 }
 
+/**
+ * Persists a safe, lossless preflight repair onto the queued payload ONLY
+ * (never alters local editor drafts and preserves the entry's version).
+ */
+export function replacePendingWritePayload(
+  userId: string,
+  noteId: string,
+  expectedVersion: number,
+  repairedPayload: SerializedNotePayload,
+): boolean {
+  const current = readPendingWrites(userId);
+  const existing = current[noteId];
+  if (!existing || existing.version !== expectedVersion) {
+    return false;
+  }
+  current[noteId] = {
+    ...existing,
+    payload: stripEsvFromPayload(repairedPayload),
+  };
+  writePendingWritesMap(userId, current);
+  return true;
+}
+
 export function removePendingWrite(
   userId: string,
   noteId: string,

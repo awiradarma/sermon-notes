@@ -7,6 +7,7 @@ import {
   hasPendingWrite,
   readPendingWrites,
   removePendingWrite,
+  replacePendingWritePayload,
   resetDraftStorageCacheForTests,
   subscribePendingWrites,
   upsertPendingWrite,
@@ -20,9 +21,41 @@ import {
   subscribeNetworkStatus,
   waitForFirestoreSyncWithTimeout,
 } from './networkStatus';
+import {
+  preflightAndRepairQueuedPayload,
+  summarizePayloadForDiagnostics,
+  type PreflightRepair,
+  type PreflightViolation,
+} from './notePreflight';
 import type { Note } from './types';
 
 export const FLUSH_SYNC_TIMEOUT_MS = 8_000;
+export const CONNECTION_BACKOFF_BASE_MS = 2_000;
+export const CONNECTION_BACKOFF_MAX_MS = 30_000;
+
+export type SyncErrorCategory =
+  | 'preflight'
+  | 'permission-denied'
+  | 'connection'
+  | 'unauthenticated'
+  | 'unknown';
+
+export interface SyncErrorDetail {
+  category: SyncErrorCategory;
+  code: string;
+  message: string;
+  plainSummary: string;
+  noteId?: string;
+  violations?: PreflightViolation[];
+  occurredAt: number;
+}
+
+export interface PendingNoteSummary {
+  noteId: string;
+  title: string;
+  operation?: 'add' | 'update';
+  source: 'queue' | 'firestore';
+}
 
 export interface SnapshotDocSyncState {
   docId: string;
@@ -35,6 +68,9 @@ export interface SyncStatusState {
   pendingNoteIds: ReadonlySet<string>;
   isSyncing: boolean;
   syncError: string | null;
+  syncErrorDetail: SyncErrorDetail | null;
+  lastAttemptAt: number | null;
+  nextRetryAllowedAt: number | null;
 }
 
 // Per-note in-flight version & promise tracker (at most one active setDoc per noteId)
@@ -47,10 +83,19 @@ const firestorePendingByUser = new Map<string, Set<string>>();
 const firestoreConfirmedSyncedByUser = new Map<string, Set<string>>();
 // Tracks whether the one-shot startup auto-flush has already run for each signed-in user
 const startupFlushAttemptedUsers = new Set<string>();
+// Tracks notes paused by permission-denied for a specific queued version (stops blind retries)
+const permissionDeniedByNote = new Map<string, { version: number; manualRetried: boolean }>();
+// Tracks latest preflight repairs & violations per note for diagnostics (in-memory only)
+const lastPreflightRepairsByNote = new Map<string, PreflightRepair[]>();
+const lastPreflightViolationsByNote = new Map<string, PreflightViolation[]>();
 
 let activeUserId: string | null = null;
 let isSyncing = false;
 let syncError: string | null = null;
+let syncErrorDetail: SyncErrorDetail | null = null;
+let lastAttemptAt: number | null = null;
+let consecutiveConnectionFailures = 0;
+let nextRetryAllowedAt: number | null = null;
 let queueRevision = 0;
 let activeFlushPromise: Promise<boolean> | null = null;
 let activeFlushUserId: string | null = null;
@@ -69,23 +114,145 @@ function emitQueueChange(): void {
   });
 }
 
-function formatSyncError(err: unknown, fallback: string): string {
-  if (err && typeof err === 'object') {
-    const code = 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code.trim()
-      : '';
-    const message = 'message' in err && typeof (err as { message?: unknown }).message === 'string'
-      ? (err as { message: string }).message.trim()
-      : '';
-    if (code) {
-      return `Sync failed (${code}) — tap Sync now.`;
-    }
-    if (message) {
-      const compact = message.length > 80 ? `${message.slice(0, 77)}…` : message;
-      return `Sync failed: ${compact}`;
-    }
+function setErrorState(detail: SyncErrorDetail | null): void {
+  syncErrorDetail = detail;
+  syncError = detail ? detail.plainSummary : null;
+}
+
+function recordConnectionBackoff(): void {
+  consecutiveConnectionFailures += 1;
+  const delay = Math.min(
+    CONNECTION_BACKOFF_MAX_MS,
+    CONNECTION_BACKOFF_BASE_MS * 2 ** (consecutiveConnectionFailures - 1),
+  );
+  nextRetryAllowedAt = Date.now() + delay;
+}
+
+function clearConnectionBackoff(): void {
+  consecutiveConnectionFailures = 0;
+  nextRetryAllowedAt = null;
+}
+
+export function classifySyncError(
+  err: unknown,
+  context?: { noteId?: string; isTimeout?: boolean; fallbackMessage?: string },
+): SyncErrorDetail {
+  const occurredAt = Date.now();
+  if (context?.isTimeout) {
+    return {
+      category: 'connection',
+      code: 'timeout',
+      message: context.fallbackMessage || 'Firestore sync timed out while waiting for acknowledgement.',
+      plainSummary:
+        'Sync timed out — saved on this phone. Check your Wi-Fi or VPN connection, then tap Sync now.',
+      noteId: context.noteId,
+      occurredAt,
+    };
   }
-  return fallback;
+
+  let rawCode = '';
+  let rawMessage = '';
+  if (err && typeof err === 'object') {
+    if ('code' in err && typeof (err as { code?: unknown }).code === 'string') {
+      rawCode = (err as { code: string }).code.trim();
+    }
+    if ('message' in err && typeof (err as { message?: unknown }).message === 'string') {
+      rawMessage = (err as { message: string }).message.trim();
+    }
+  } else if (typeof err === 'string') {
+    rawMessage = err.trim();
+  }
+
+  const normalizedCode = rawCode.toLowerCase();
+  const normalizedMsg = rawMessage.toLowerCase();
+
+  if (
+    normalizedCode === 'unauthenticated' ||
+    normalizedCode.startsWith('auth/') ||
+    normalizedMsg.includes('unauthenticated')
+  ) {
+    return {
+      category: 'unauthenticated',
+      code: rawCode || 'unauthenticated',
+      message: rawMessage || 'Authentication required to sync notes.',
+      plainSummary:
+        'Sign-in expired (unauthenticated). Sign out and sign back in to resume syncing — your notes stay saved on this phone.',
+      noteId: context?.noteId,
+      occurredAt,
+    };
+  }
+
+  if (
+    normalizedCode === 'permission-denied' ||
+    normalizedCode === 'invalid-argument' ||
+    normalizedCode === 'failed-precondition' ||
+    normalizedMsg.includes('missing or insufficient permissions')
+  ) {
+    const code = rawCode || 'permission-denied';
+    return {
+      category: 'permission-denied',
+      code,
+      message: rawMessage || 'Firestore rejected this note write.',
+      plainSummary: `Sync blocked (${code}) — automatic retries paused. Tap Sync issue for field details.`,
+      noteId: context?.noteId,
+      occurredAt,
+    };
+  }
+
+  if (
+    normalizedCode === 'unavailable' ||
+    normalizedCode === 'deadline-exceeded' ||
+    normalizedCode === 'aborted' ||
+    normalizedCode === 'cancelled' ||
+    normalizedCode === 'resource-exhausted' ||
+    normalizedMsg.includes('network') ||
+    normalizedMsg.includes('timeout') ||
+    normalizedMsg.includes('unavailable') ||
+    normalizedMsg.includes('failed to fetch')
+  ) {
+    const code = rawCode || 'unavailable';
+    return {
+      category: 'connection',
+      code,
+      message: rawMessage || 'Could not reach Firestore right now.',
+      plainSummary: `Connection issue (${code}) — saved on this phone. Check your VPN or Wi-Fi, then try Sync now.`,
+      noteId: context?.noteId,
+      occurredAt,
+    };
+  }
+
+  const compact =
+    rawMessage.length > 100 ? `${rawMessage.slice(0, 97)}…` : rawMessage;
+  return {
+    category: 'unknown',
+    code: rawCode || 'sync-error',
+    message: rawMessage || context?.fallbackMessage || 'Unknown sync error.',
+    plainSummary: rawCode
+      ? `Sync failed (${rawCode}) — tap Sync issue for details.`
+      : compact
+        ? `Sync failed: ${compact}`
+        : context?.fallbackMessage || 'Saved on this phone — could not sync yet.',
+    noteId: context?.noteId,
+    occurredAt,
+  };
+}
+
+function buildPreflightErrorDetail(
+  noteId: string,
+  violations: PreflightViolation[],
+): SyncErrorDetail {
+  const first = violations[0];
+  return {
+    category: 'preflight',
+    code: first ? `preflight/${first.field}` : 'preflight/invalid-note-shape',
+    message: violations.map((v) => `${v.field}: ${v.message}`).join(' '),
+    plainSummary: first
+      ? `Cannot sync yet (${first.field}): ${first.message}`
+      : 'Note failed validation before sync — tap Sync issue for details.',
+    noteId,
+    violations,
+    occurredAt: Date.now(),
+  };
 }
 
 function ensureReconnectWired(): void {
@@ -118,7 +285,9 @@ export function setActiveSyncUser(userId: string | null): void {
     startupFlushAttemptedUsers.delete(activeUserId);
   }
   activeUserId = userId;
-  syncError = null;
+  setErrorState(null);
+  clearConnectionBackoff();
+  permissionDeniedByNote.clear();
   if (userId) {
     ensureReconnectWired();
     // Auto-flush once on app start if online with queued pending writes from a prior session/update
@@ -209,7 +378,11 @@ function buildFirestoreDocumentPayload(entry: QueuedNoteWrite): Record<string, u
   return firestorePayload;
 }
 
-function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> {
+function dispatchSingleNoteWrite(
+  userId: string,
+  noteId: string,
+  options?: { manual?: boolean },
+): Promise<void> {
   if (!isOnline()) {
     return Promise.resolve();
   }
@@ -226,12 +399,54 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
     return Promise.resolve();
   }
 
+  // Respect unauthenticated state: never blindly hammer Firestore until user signs in again
+  if (syncErrorDetail?.category === 'unauthenticated') {
+    return Promise.resolve();
+  }
+
+  // Respect permission-denied stop-retry policy for the same unchanged queued version
+  const permState = permissionDeniedByNote.get(noteId);
+  if (permState && permState.version === entry.version) {
+    if (!options?.manual || permState.manualRetried) {
+      return Promise.resolve();
+    }
+    permState.manualRetried = true;
+  }
+
+  // Client-side preflight + safe lossless repair mirroring firestore.rules isValidNoteShape
+  const preflight = preflightAndRepairQueuedPayload(
+    entry.operation,
+    entry.payload as SerializedNotePayload & Record<string, unknown>,
+  );
+
+  if (preflight.repairs.length > 0) {
+    lastPreflightRepairsByNote.set(noteId, preflight.repairs);
+    replacePendingWritePayload(userId, noteId, entry.version, preflight.repairedPayload);
+  } else {
+    lastPreflightRepairsByNote.delete(noteId);
+  }
+
+  if (!preflight.valid) {
+    lastPreflightViolationsByNote.set(noteId, preflight.violations);
+    lastAttemptAt = Date.now();
+    setErrorState(buildPreflightErrorDetail(noteId, preflight.violations));
+    emitQueueChange();
+    return Promise.resolve();
+  }
+  lastPreflightViolationsByNote.delete(noteId);
+
+  const effectiveEntry: QueuedNoteWrite = {
+    ...entry,
+    payload: preflight.repairedPayload,
+  };
+
   const dispatchedVersion = entry.version;
+  lastAttemptAt = Date.now();
   firestoreConfirmedSyncedByUser.get(userId)?.delete(noteId);
-  syncError = null;
+  setErrorState(null);
 
   const ref = doc(db, 'notes', noteId);
-  const firestorePayload = buildFirestoreDocumentPayload(entry);
+  const firestorePayload = buildFirestoreDocumentPayload(effectiveEntry);
 
   let writePromise: Promise<unknown>;
   try {
@@ -243,6 +458,9 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
   const trackedPromise = writePromise.then(
     () => {
       inFlightWrites.delete(noteId);
+      permissionDeniedByNote.delete(noteId);
+      lastPreflightViolationsByNote.delete(noteId);
+      clearConnectionBackoff();
       const removed = removePendingWrite(userId, noteId, dispatchedVersion);
 
       if (!removed && hasPendingWrite(userId, noteId)) {
@@ -260,7 +478,7 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
       }
 
       if (inFlightWrites.size === 0 && !hasPendingForUser(userId)) {
-        syncError = null;
+        setErrorState(null);
       }
       emitQueueChange();
     },
@@ -270,9 +488,21 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
       // Only surface a sync error if we believe we are online; offline waits quietly for reconnect.
       if (isOnline()) {
         console.error('Background note sync failed (kept locally):', err);
-        syncError = formatSyncError(err, 'Saved on this phone — could not sync yet.');
+        const detail = classifySyncError(err, {
+          noteId,
+          fallbackMessage: 'Saved on this phone — could not sync yet.',
+        });
+        if (detail.category === 'permission-denied') {
+          permissionDeniedByNote.set(noteId, {
+            version: dispatchedVersion,
+            manualRetried: Boolean(options?.manual),
+          });
+        } else if (detail.category === 'connection') {
+          recordConnectionBackoff();
+        }
+        setErrorState(detail);
       } else {
-        syncError = null;
+        setErrorState(null);
       }
       emitQueueChange();
     },
@@ -287,8 +517,8 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
  * Local-first coalesced note write:
  * - Always persists the latest payload locally first (succeeds synchronously with no network).
  * - When offline: queues locally without touching Firestore (zero radio churn).
- * - When online: dispatches at most ONE in-flight write per note without awaiting server ack
- *   for UI success. Newer edits while a write is pending coalesce into one follow-up write.
+ * - When online: preflights/repairs queued payload and dispatches at most ONE in-flight write
+ *   per note without awaiting server ack for UI success.
  */
 export function enqueueNoteWrite(
   userId: string,
@@ -301,12 +531,15 @@ export function enqueueNoteWrite(
 
   const serialized = serializeNotePayload(payload);
   const queued = upsertPendingWrite(userId, noteId, operation, serialized);
+  // A new user edit supersedes prior permission-denied/preflight blocks on this note
+  permissionDeniedByNote.delete(noteId);
+  lastPreflightViolationsByNote.delete(noteId);
   const ref = doc(db, 'notes', noteId);
 
   if (isOnline()) {
     void dispatchSingleNoteWrite(userId, noteId);
   } else {
-    syncError = null;
+    setErrorState(null);
     emitQueueChange();
   }
 
@@ -383,7 +616,12 @@ function areSetsEqual(a: Set<string> | undefined, b: Set<string>): boolean {
  */
 export async function flushPendingWrites(
   userId: string,
-  options?: { forceEnableNetwork?: boolean; timeoutMs?: number },
+  options?: {
+    forceEnableNetwork?: boolean;
+    timeoutMs?: number;
+    manual?: boolean;
+    bypassBackoff?: boolean;
+  },
 ): Promise<boolean> {
   if (!userId || !isOnline()) {
     return false;
@@ -392,6 +630,30 @@ export async function flushPendingWrites(
   // Single-flight guard: never run overlapping flushes or queue duplicate attempts
   if (activeFlushPromise && activeFlushUserId === userId) {
     return activeFlushPromise;
+  }
+
+  const isManual = Boolean(options?.manual);
+
+  // Respect error classification before hammering Firestore:
+  // 1. Unauthenticated requires re-sign-in, never blind retries
+  if (syncErrorDetail?.category === 'unauthenticated') {
+    return false;
+  }
+
+  // 2. Connection backoff: prevent hammering on flaky Wi-Fi/VPN (bounded exponential backoff).
+  //    Automatic flushes always honor backoff after the 1st failure; explicit manual Sync now
+  //    allows 1 immediate retry (e.g. after toggling VPN), then enforces backoff on repeated failures.
+  const backoffApplies = isManual
+    ? consecutiveConnectionFailures >= 2
+    : consecutiveConnectionFailures >= 1;
+  if (
+    !options?.bypassBackoff &&
+    backoffApplies &&
+    nextRetryAllowedAt !== null &&
+    Date.now() < nextRetryAllowedAt &&
+    hasPendingForUser(userId)
+  ) {
+    return false;
   }
 
   startupFlushAttemptedUsers.add(userId);
@@ -409,35 +671,90 @@ export async function flushPendingWrites(
         timeoutMs,
       );
     }
-    if (syncError !== null) {
-      syncError = null;
+    if (syncError !== null || syncErrorDetail !== null) {
+      setErrorState(null);
+      clearConnectionBackoff();
       emitQueueChange();
     }
     return true;
+  }
+
+  // 3. Check whether ALL queued notes are paused by permission-denied / preflight (no legacy FS pending)
+  if (noteIds.length > 0 && !hasFirestorePending && !hasInFlight) {
+    const anyDispatchable = noteIds.some((noteId) => {
+      const entry = pendingMap[noteId];
+      if (!entry) return false;
+      const permState = permissionDeniedByNote.get(noteId);
+      if (permState && permState.version === entry.version) {
+        if (!isManual || permState.manualRetried) return false;
+      }
+      return true;
+    });
+    if (!anyDispatchable) {
+      return false;
+    }
   }
 
   const runFlush = async (): Promise<boolean> => {
     const deadline = Date.now() + timeoutMs;
     const getRemainingMs = () => Math.max(0, deadline - Date.now());
 
+    lastAttemptAt = Date.now();
     isSyncing = true;
-    syncError = null;
+    const prevErrorDetail = syncErrorDetail;
+    setErrorState(null);
     emitQueueChange();
 
     try {
+      // Run preflight across queued notes BEFORE touching Firestore enableNetwork/setDoc
+      let allBlockedByPreflight = noteIds.length > 0 && !hasFirestorePending && !hasInFlight;
+      let firstPreflightError: SyncErrorDetail | null = null;
+      for (const noteId of noteIds) {
+        const entry = pendingMap[noteId];
+        if (!entry) continue;
+        const preflight = preflightAndRepairQueuedPayload(
+          entry.operation,
+          entry.payload as SerializedNotePayload & Record<string, unknown>,
+        );
+        if (preflight.repairs.length > 0) {
+          lastPreflightRepairsByNote.set(noteId, preflight.repairs);
+          replacePendingWritePayload(userId, noteId, entry.version, preflight.repairedPayload);
+        }
+        if (!preflight.valid) {
+          lastPreflightViolationsByNote.set(noteId, preflight.violations);
+          if (!firstPreflightError) {
+            firstPreflightError = buildPreflightErrorDetail(noteId, preflight.violations);
+          }
+        } else {
+          lastPreflightViolationsByNote.delete(noteId);
+          allBlockedByPreflight = false;
+        }
+      }
+
+      if (allBlockedByPreflight && firstPreflightError) {
+        setErrorState(firstPreflightError);
+        return false;
+      }
+
       if (options?.forceEnableNetwork || (noteIds.length === 0 && hasFirestorePending)) {
         const enableRes = await raceWithTimeoutOrOffline(
           setFirestoreNetworkEnabled(true, { force: true }),
           getRemainingMs(),
         );
         if (enableRes.status === 'offline') {
-          syncError = null;
+          setErrorState(null);
           return false;
         }
         if (enableRes.status === 'timeout') {
           console.warn(`Firestore enableNetwork timed out after ${timeoutMs}ms while online.`);
           if (isOnline() && hasPendingForUser(userId)) {
-            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+            recordConnectionBackoff();
+            setErrorState(
+              classifySyncError(null, {
+                isTimeout: true,
+                fallbackMessage: `Firestore enableNetwork timed out after ${timeoutMs}ms.`,
+              }),
+            );
           }
           return false;
         }
@@ -446,7 +763,7 @@ export async function flushPendingWrites(
       // Dispatch queued writes AND observe any already-in-flight writes for this user without duplicating setDoc
       const dispatchSet = new Set<Promise<void>>();
       for (const noteId of noteIds) {
-        dispatchSet.add(dispatchSingleNoteWrite(userId, noteId));
+        dispatchSet.add(dispatchSingleNoteWrite(userId, noteId, { manual: isManual }));
       }
       for (const info of inFlightWrites.values()) {
         if (info.userId === userId) {
@@ -460,7 +777,7 @@ export async function flushPendingWrites(
           getRemainingMs(),
         );
         if (dispatchRace.status === 'offline') {
-          syncError = null;
+          setErrorState(null);
           return false;
         }
         if (dispatchRace.status === 'timeout') {
@@ -468,10 +785,28 @@ export async function flushPendingWrites(
             `Note write flush timed out after ${timeoutMs}ms while online (writes remain safely queued).`,
           );
           if (isOnline() && hasPendingForUser(userId)) {
-            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+            recordConnectionBackoff();
+            setErrorState(
+              classifySyncError(null, {
+                isTimeout: true,
+                noteId: noteIds[0],
+                fallbackMessage: `Note write flush timed out after ${timeoutMs}ms.`,
+              }),
+            );
           }
           return false;
         }
+      }
+
+      // If dispatch already surfaced a classified error (e.g. permission-denied, preflight, unauthenticated),
+      // don't also wait for waitForPendingWrites on a doomed write.
+      if (
+        syncErrorDetail &&
+        (syncErrorDetail.category === 'permission-denied' ||
+          syncErrorDetail.category === 'preflight' ||
+          syncErrorDetail.category === 'unauthenticated')
+      ) {
+        return false;
       }
 
       // Drive any remaining Firestore-level pending writes (including legacy pre-1.9.8 mutations)
@@ -479,7 +814,13 @@ export async function flushPendingWrites(
       if (isOnline() && hasPendingForUser(userId)) {
         const remainingMs = getRemainingMs();
         if (remainingMs <= 0) {
-          syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+          recordConnectionBackoff();
+          setErrorState(
+            classifySyncError(null, {
+              isTimeout: true,
+              fallbackMessage: `Firestore sync timed out after ${timeoutMs}ms.`,
+            }),
+          );
           return false;
         }
 
@@ -488,12 +829,18 @@ export async function flushPendingWrites(
           remainingMs + 50,
         );
         if (waitRace.status === 'offline') {
-          syncError = null;
+          setErrorState(null);
           return false;
         }
         if (waitRace.status === 'timeout') {
           if (isOnline() && hasPendingForUser(userId)) {
-            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+            recordConnectionBackoff();
+            setErrorState(
+              classifySyncError(null, {
+                isTimeout: true,
+                fallbackMessage: `Firestore waitForPendingWrites timed out after ${timeoutMs}ms.`,
+              }),
+            );
           }
           return false;
         }
@@ -516,15 +863,27 @@ export async function flushPendingWrites(
             firestoreConfirmedSyncedByUser.set(userId, confirmedSynced);
           }
           if (!hasPendingForUser(userId) && !hasInFlightForUser(userId)) {
-            syncError = null;
+            setErrorState(null);
+            clearConnectionBackoff();
           }
         } else if (waitResult?.status === 'timeout' && isOnline() && hasPendingForUser(userId)) {
-          syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
-        } else if (waitResult?.status === 'error' && isOnline() && hasPendingForUser(userId)) {
-          syncError = formatSyncError(
-            waitResult.error,
-            'Sync failed — tap Sync now to retry.',
+          recordConnectionBackoff();
+          setErrorState(
+            classifySyncError(null, {
+              isTimeout: true,
+              fallbackMessage: `Firestore waitForPendingWrites timed out after ${remainingMs}ms.`,
+            }),
           );
+        } else if (waitResult?.status === 'error' && isOnline() && hasPendingForUser(userId)) {
+          const detail = classifySyncError(waitResult.error, {
+            fallbackMessage: 'Sync failed — tap Sync now to retry.',
+          });
+          if (detail.category === 'connection') {
+            recordConnectionBackoff();
+          }
+          setErrorState(detail);
+        } else if (!syncErrorDetail && prevErrorDetail && hasPendingForUser(userId)) {
+          setErrorState(prevErrorDetail);
         }
       }
 
@@ -577,12 +936,13 @@ export function reconcileSnapshotPendingState(
 
   let errorChanged = false;
   if (
-    syncError !== null &&
+    (syncError !== null || syncErrorDetail !== null) &&
     pendingSet.size === 0 &&
     Object.keys(readPendingWrites(userId)).length === 0 &&
     !hasInFlightForUser(userId)
   ) {
-    syncError = null;
+    setErrorState(null);
+    clearConnectionBackoff();
     errorChanged = true;
   }
 
@@ -599,6 +959,9 @@ export function reconcileSnapshotPendingState(
 
 export function clearNoteLocalSyncState(userId: string, noteId: string): void {
   inFlightWrites.delete(noteId);
+  permissionDeniedByNote.delete(noteId);
+  lastPreflightRepairsByNote.delete(noteId);
+  lastPreflightViolationsByNote.delete(noteId);
   firestorePendingByUser.get(userId)?.delete(noteId);
   firestoreConfirmedSyncedByUser.get(userId)?.delete(noteId);
   removePendingWrite(userId, noteId);
@@ -644,13 +1007,13 @@ export function isNotePendingSync(
 }
 
 /**
- * Manual "Sync now": single-flight, bounded sync attempt that forces enableNetwork(db)
- * even if cached state says enabled, then flushes coalesced app-queue writes and any
- * legacy Firestore pending writes once. Never spins indefinitely or queues duplicates.
+ * Manual "Sync now": respects error classification (preflight, permission-denied,
+ * unauthenticated, connection backoff), forces enableNetwork(db) when retrying,
+ * and stays single-flight & bounded.
  */
 export async function manualSyncNow(
   userId?: string | null,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; bypassBackoff?: boolean },
 ): Promise<boolean> {
   const targetUid = userId ?? activeUserId;
   if (!isOnline()) return false;
@@ -658,6 +1021,8 @@ export async function manualSyncNow(
     return flushPendingWrites(targetUid, {
       forceEnableNetwork: true,
       timeoutMs: options?.timeoutMs,
+      manual: true,
+      bypassBackoff: options?.bypassBackoff,
     });
   }
   const res = await raceWithTimeoutOrOffline(
@@ -665,6 +1030,136 @@ export async function manualSyncNow(
     options?.timeoutMs ?? FLUSH_SYNC_TIMEOUT_MS,
   );
   return res.status === 'settled';
+}
+
+/**
+ * Returns pending note titles for display inside the Sync Detail Sheet UI.
+ * (Titles are shown locally to the signed-in user only; never exported in copied diagnostics.)
+ */
+export function getPendingNoteSummaries(
+  userId?: string | null,
+  knownNotes?: ReadonlyArray<Pick<Note, 'docId' | 'title'>>,
+): PendingNoteSummary[] {
+  const resolvedUid = userId !== undefined ? userId : activeUserId;
+  if (!resolvedUid) return [];
+
+  const titleById = new Map<string, string>();
+  if (knownNotes) {
+    for (const note of knownNotes) {
+      if (note.docId && note.title) {
+        titleById.set(note.docId, note.title);
+      }
+    }
+  }
+
+  const summaries: PendingNoteSummary[] = [];
+  const seen = new Set<string>();
+  const queued = readPendingWrites(resolvedUid);
+
+  for (const [noteId, entry] of Object.entries(queued)) {
+    seen.add(noteId);
+    const title = entry.payload.title?.trim() || titleById.get(noteId) || 'Untitled note';
+    summaries.push({
+      noteId,
+      title,
+      operation: entry.operation,
+      source: 'queue',
+    });
+  }
+
+  const fsPending = firestorePendingByUser.get(resolvedUid);
+  if (fsPending) {
+    for (const noteId of fsPending) {
+      if (seen.has(noteId)) continue;
+      seen.add(noteId);
+      summaries.push({
+        noteId,
+        title: titleById.get(noteId) || 'Pending note',
+        source: 'firestore',
+      });
+    }
+  }
+
+  return summaries;
+}
+
+/**
+ * Builds a copy-safe diagnostics payload containing ONLY metadata, sizes/counts,
+ * app version, online state, error code/message, and queue metadata.
+ * STRICT GUARANTEE: NEVER includes note content, scripture text, or note titles.
+ */
+export function buildSyncDiagnosticsText(
+  userId?: string | null,
+  appVersion?: string,
+): string {
+  const resolvedUid = userId !== undefined ? userId : activeUserId;
+  const queuedMap = resolvedUid ? readPendingWrites(resolvedUid) : {};
+  const fsPendingIds = resolvedUid
+    ? Array.from(firestorePendingByUser.get(resolvedUid) ?? [])
+    : [];
+
+  const queuedEntries = Object.values(queuedMap).map((entry) => {
+    const preflight = preflightAndRepairQueuedPayload(
+      entry.operation,
+      entry.payload as SerializedNotePayload & Record<string, unknown>,
+    );
+    return {
+      noteId: entry.noteId,
+      operation: entry.operation,
+      version: entry.version,
+      queuedAt: new Date(entry.queuedAt).toISOString(),
+      inFlight: inFlightWrites.has(entry.noteId),
+      permissionPaused: Boolean(
+        permissionDeniedByNote.get(entry.noteId)?.version === entry.version,
+      ),
+      payloadMeta: summarizePayloadForDiagnostics(
+        entry.payload as SerializedNotePayload & Record<string, unknown>,
+      ),
+      repairs: lastPreflightRepairsByNote.get(entry.noteId) ?? preflight.repairs,
+      violations: (lastPreflightViolationsByNote.get(entry.noteId) ?? preflight.violations).map(
+        (v) => ({ field: v.field, rule: v.rule }),
+      ),
+    };
+  });
+
+  const resolvedVersion =
+    appVersion ||
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_VERSION) ||
+    'unknown';
+
+  const report = {
+    appVersion: resolvedVersion,
+    capturedAt: new Date().toISOString(),
+    isOnline: isOnline(),
+    navigatorOnLine: typeof navigator !== 'undefined' ? navigator.onLine : null,
+    isSyncing,
+    lastAttemptAt: lastAttemptAt ? new Date(lastAttemptAt).toISOString() : null,
+    nextRetryAllowedAt: nextRetryAllowedAt ? new Date(nextRetryAllowedAt).toISOString() : null,
+    consecutiveConnectionFailures,
+    error: syncErrorDetail
+      ? {
+          category: syncErrorDetail.category,
+          code: syncErrorDetail.code,
+          message: syncErrorDetail.message,
+          noteId: syncErrorDetail.noteId ?? null,
+          occurredAt: new Date(syncErrorDetail.occurredAt).toISOString(),
+          violations: syncErrorDetail.violations?.map((v) => ({
+            field: v.field,
+            rule: v.rule,
+          })),
+        }
+      : null,
+    firestorePending: {
+      hasPendingWrites: fsPendingIds.length > 0,
+      count: fsPendingIds.length,
+      noteIds: fsPendingIds,
+    },
+    queuedWritesCount: queuedEntries.length,
+    queuedWrites: queuedEntries,
+  };
+
+  return JSON.stringify(report, null, 2);
 }
 
 export function subscribeWriteQueue(listener: () => void): () => void {
@@ -683,6 +1178,9 @@ const DEFAULT_SYNC_SNAPSHOT: SyncStatusState = {
   pendingNoteIds: EMPTY_PENDING_SET,
   isSyncing: false,
   syncError: null,
+  syncErrorDetail: null,
+  lastAttemptAt: null,
+  nextRetryAllowedAt: null,
 };
 const syncSnapshotCacheByUid = new Map<
   string,
@@ -702,7 +1200,10 @@ function getSyncStatusSnapshot(userId?: string | null): SyncStatusState {
   const pendingNoteIds = getPendingNoteIdsForUser(resolvedUid);
   const sortedIds =
     pendingNoteIds.size > 0 ? Array.from(pendingNoteIds).sort().join(',') : '';
-  const semanticKey = `${online}|${isSyncing}|${syncError ?? ''}|${sortedIds}`;
+  const detailKey = syncErrorDetail
+    ? `${syncErrorDetail.category}|${syncErrorDetail.code}|${syncErrorDetail.occurredAt}`
+    : '';
+  const semanticKey = `${online}|${isSyncing}|${syncError ?? ''}|${detailKey}|${lastAttemptAt ?? ''}|${nextRetryAllowedAt ?? ''}|${sortedIds}`;
   if (cached && cached.semanticKey === semanticKey) {
     cached.revKey = revKey;
     return cached.snapshot;
@@ -714,6 +1215,9 @@ function getSyncStatusSnapshot(userId?: string | null): SyncStatusState {
     pendingNoteIds: pendingNoteIds.size > 0 ? pendingNoteIds : EMPTY_PENDING_SET,
     isSyncing,
     syncError,
+    syncErrorDetail,
+    lastAttemptAt,
+    nextRetryAllowedAt,
   };
   syncSnapshotCacheByUid.set(cacheBucket, { revKey, semanticKey, snapshot });
   return snapshot;
@@ -724,6 +1228,9 @@ export interface NoteSyncStatusState {
   isPending: boolean;
   isSyncing: boolean;
   syncError: string | null;
+  syncErrorDetail: SyncErrorDetail | null;
+  lastAttemptAt: number | null;
+  nextRetryAllowedAt: number | null;
 }
 
 const DEFAULT_NOTE_SYNC_SNAPSHOT: NoteSyncStatusState = {
@@ -731,6 +1238,9 @@ const DEFAULT_NOTE_SYNC_SNAPSHOT: NoteSyncStatusState = {
   isPending: false,
   isSyncing: false,
   syncError: null,
+  syncErrorDetail: null,
+  lastAttemptAt: null,
+  nextRetryAllowedAt: null,
 };
 const noteSyncSnapshotCache = new Map<string, { key: string; snapshot: NoteSyncStatusState }>();
 
@@ -743,7 +1253,11 @@ function getNoteSyncStatusSnapshot(
   const online = isOnline();
   const isPending = isNotePendingSync(resolvedUid, noteId);
   const effectiveError = isPending || !noteId ? syncError : null;
-  const key = `${online}|${isPending}|${isSyncing}|${effectiveError ?? ''}`;
+  const effectiveDetail = isPending || !noteId ? syncErrorDetail : null;
+  const detailKey = effectiveDetail
+    ? `${effectiveDetail.category}|${effectiveDetail.code}|${effectiveDetail.occurredAt}`
+    : '';
+  const key = `${online}|${isPending}|${isSyncing}|${effectiveError ?? ''}|${detailKey}|${lastAttemptAt ?? ''}|${nextRetryAllowedAt ?? ''}`;
   const cached = noteSyncSnapshotCache.get(cacheBucket);
   if (cached && cached.key === key) {
     return cached.snapshot;
@@ -753,6 +1267,9 @@ function getNoteSyncStatusSnapshot(
     isPending,
     isSyncing,
     syncError: effectiveError,
+    syncErrorDetail: effectiveDetail,
+    lastAttemptAt,
+    nextRetryAllowedAt,
   };
   noteSyncSnapshotCache.set(cacheBucket, { key, snapshot });
   return snapshot;
@@ -805,9 +1322,16 @@ export function resetWriteQueueForTests(): void {
   firestorePendingByUser.clear();
   firestoreConfirmedSyncedByUser.clear();
   startupFlushAttemptedUsers.clear();
+  permissionDeniedByNote.clear();
+  lastPreflightRepairsByNote.clear();
+  lastPreflightViolationsByNote.clear();
   activeUserId = null;
   isSyncing = false;
   syncError = null;
+  syncErrorDetail = null;
+  lastAttemptAt = null;
+  consecutiveConnectionFailures = 0;
+  nextRetryAllowedAt = null;
   activeFlushPromise = null;
   activeFlushUserId = null;
   if (reconnectUnsubscribe) {

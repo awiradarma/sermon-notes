@@ -48,6 +48,7 @@ import {
 } from './networkStatus';
 import {
   FLUSH_SYNC_TIMEOUT_MS,
+  buildSyncDiagnosticsText,
   enqueueNoteWrite,
   flushPendingWrites,
   getPendingNoteIdsForUser,
@@ -637,6 +638,220 @@ describe('Offline-first draft storage, write coalescing, network gating & quiet 
       // Zero extra flushes and zero redundant subscriber re-renders!
       expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
       expect(syncHookRenders - rendersBeforeRepeat).toBe(0);
+    });
+
+    it('auto-repairs >30 tags on queued payload via lossless clamp and syncs cleanly without altering local draft', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      const manyTags = Array.from({ length: 35 }, (_, i) => `tag-${i + 1}`);
+      saveEditorDraft({
+        noteId: 'many-tags-note',
+        userId: 'u1',
+        isNewNote: false,
+        title: 'Many Tags Sermon',
+        preacher: 'Pastor Sam',
+        sermonDate: '2026-12-27',
+        seriesTitle: '',
+        versesText: 'Romans 8:1',
+        tags: manyTags,
+        content: '<p>Full body preserved</p>',
+        isPublic: false,
+        savedLocallyAt: Date.now(),
+        hasSubmittedSave: true,
+      });
+
+      act(() => {
+        enqueueNoteWrite('u1', 'many-tags-note', 'update', {
+          title: 'Many Tags Sermon',
+          tags: manyTags,
+          content: '<p>Full body preserved</p>',
+        });
+      });
+
+      await waitFor(() => expect(fs.setDoc).toHaveBeenCalledTimes(1));
+      const sentPayload = fs.setDoc.mock.calls[0][1] as { tags: string[]; content: string };
+      expect(sentPayload.tags).toHaveLength(30);
+      expect(sentPayload.content).toBe('<p>Full body preserved</p>');
+      // Local editor draft was NOT truncated
+      expect(loadEditorDraft('u1', 'many-tags-note')?.tags).toHaveLength(35);
+    });
+
+    it('blocks preflight violation (oversized content / empty title) before dispatch without truncating or deleting draft', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      const statusHolder: { current?: ReturnType<typeof useSyncStatus> } = {};
+      function PreflightProbe() {
+        const s = useSyncStatus('u1');
+        React.useEffect(() => {
+          statusHolder.current = s;
+        }, [s]);
+        return null;
+      }
+      render(<PreflightProbe />);
+
+      const hugeBody = '<p>' + 'a'.repeat(200_050) + '</p>';
+      saveEditorDraft({
+        noteId: 'huge-note',
+        userId: 'u1',
+        isNewNote: false,
+        title: 'Oversized Sermon',
+        preacher: '',
+        sermonDate: '2026-12-27',
+        seriesTitle: '',
+        versesText: '',
+        tags: [],
+        content: hugeBody,
+        isPublic: false,
+        savedLocallyAt: Date.now(),
+        hasSubmittedSave: true,
+      });
+
+      act(() => {
+        enqueueNoteWrite('u1', 'huge-note', 'update', {
+          title: 'Oversized Sermon',
+          content: hugeBody,
+        });
+      });
+
+      // Doomed write is NEVER dispatched to Firestore
+      expect(fs.setDoc).not.toHaveBeenCalled();
+      await waitFor(() => expect(statusHolder.current?.syncErrorDetail?.category).toBe('preflight'));
+      expect(statusHolder.current?.syncErrorDetail?.code).toBe('preflight/content');
+      expect(statusHolder.current?.syncErrorDetail?.violations?.[0]?.field).toBe('content');
+
+      // Manual Sync now re-validates and still refuses to dispatch doomed write
+      const ok = await act(async () => await manualSyncNow('u1'));
+      expect(ok).toBe(false);
+      expect(fs.setDoc).not.toHaveBeenCalled();
+
+      // Local draft and queued body remain completely untouched (no truncation, no auto-delete)
+      expect(loadEditorDraft('u1', 'huge-note')?.content.length).toBe(hugeBody.length);
+      expect(readPendingWrites('u1')['huge-note']?.payload.content?.length).toBe(hugeBody.length);
+
+      // Diagnostics includes contentLength & violation rule, NEVER the body text
+      const diag = buildSyncDiagnosticsText('u1', '1.9.12');
+      expect(diag).toContain('"contentLength": 200057');
+      expect(diag).toContain('preflight/content');
+      expect(diag).not.toContain('aaaaaaaaaa');
+    });
+
+    it('classifies permission-denied and stops blind retry loops on auto flush and repeated manual Sync now until note is edited', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      const permErr = Object.assign(new Error('Missing or insufficient permissions.'), {
+        code: 'permission-denied',
+      });
+      fs.setDoc.mockRejectedValue(permErr);
+
+      const statusHolder: { current?: ReturnType<typeof useSyncStatus> } = {};
+      function PermProbe() {
+        const s = useSyncStatus('u1');
+        React.useEffect(() => {
+          statusHolder.current = s;
+        }, [s]);
+        return null;
+      }
+      render(<PermProbe />);
+
+      act(() => {
+        enqueueNoteWrite('u1', 'perm-note', 'update', {
+          title: 'Judge Not?',
+          content: '<p>Saved safely</p>',
+        });
+      });
+
+      await waitFor(() =>
+        expect(statusHolder.current?.syncErrorDetail?.category).toBe('permission-denied'),
+      );
+      expect(fs.setDoc).toHaveBeenCalledTimes(1);
+
+      // Automatic flushes MUST NOT blindly retry the same rejected version
+      await act(async () => {
+        await flushPendingWrites('u1');
+        await flushPendingWrites('u1');
+      });
+      expect(fs.setDoc).toHaveBeenCalledTimes(1);
+
+      // One explicit manual Sync now checks once; if rejected again, subsequent manual taps stop hammering
+      await act(async () => {
+        await manualSyncNow('u1');
+      });
+      expect(fs.setDoc).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await manualSyncNow('u1');
+        await manualSyncNow('u1');
+      });
+      expect(fs.setDoc).toHaveBeenCalledTimes(2);
+
+      // Editing the note (new version) clears the block and dispatches cleanly
+      fs.setDoc.mockResolvedValueOnce(undefined);
+      act(() => {
+        enqueueNoteWrite('u1', 'perm-note', 'update', {
+          title: 'Judge Not? (Updated)',
+          content: '<p>Saved safely</p>',
+        });
+      });
+      await waitFor(() => expect(fs.setDoc).toHaveBeenCalledTimes(3));
+      expect(readPendingWrites('u1')).toEqual({});
+    });
+
+    it('classifies timeout & unavailable as connection (mentioning VPN/network with backoff) and unauthenticated as re-auth without hammering', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      const statusHolder: { current?: ReturnType<typeof useSyncStatus> } = {};
+      function ClassProbe() {
+        const s = useSyncStatus('u1');
+        React.useEffect(() => {
+          statusHolder.current = s;
+        }, [s]);
+        return null;
+      }
+      render(<ClassProbe />);
+
+      // 1. Timeout classification mentions VPN / Wi-Fi connection and sets backoff
+      fs.setDoc.mockImplementationOnce(() => new Promise<void>(() => {}));
+      act(() => {
+        enqueueNoteWrite('u1', 'vpn-note', 'update', { title: 'VPN Test' });
+      });
+      await act(async () => {
+        await manualSyncNow('u1', { timeoutMs: 40 });
+      });
+      await waitFor(() => expect(statusHolder.current?.syncErrorDetail?.category).toBe('connection'));
+      expect(statusHolder.current?.syncErrorDetail?.code).toBe('timeout');
+      expect(statusHolder.current?.syncErrorDetail?.plainSummary).toMatch(/VPN|Wi-Fi|connection/i);
+      expect(statusHolder.current?.nextRetryAllowedAt).toBeGreaterThan(Date.now() - 100);
+
+      // Automatic flush during backoff cooldown is skipped (no hammering)
+      const callsBeforeBackoff = fs.enableNetwork.mock.calls.length;
+      const autoRes = await act(async () => await flushPendingWrites('u1'));
+      expect(autoRes).toBe(false);
+      expect(fs.enableNetwork.mock.calls.length).toBe(callsBeforeBackoff);
+
+      // 2. Unauthenticated classification stops both auto and manual retries until sign-in changes
+      resetWriteQueueForTests();
+      fs.setDoc.mockRejectedValueOnce(
+        Object.assign(new Error('Request had invalid authentication credentials'), {
+          code: 'unauthenticated',
+        }),
+      );
+      act(() => {
+        enqueueNoteWrite('u1', 'auth-note', 'update', { title: 'Auth Expired' });
+      });
+      await waitFor(() =>
+        expect(statusHolder.current?.syncErrorDetail?.category).toBe('unauthenticated'),
+      );
+      expect(statusHolder.current?.syncErrorDetail?.plainSummary).toMatch(/sign back in/i);
+
+      const setDocCountAfterAuthErr = fs.setDoc.mock.calls.length;
+      const manualAuthRes = await act(async () => await manualSyncNow('u1'));
+      expect(manualAuthRes).toBe(false);
+      expect(fs.setDoc.mock.calls.length).toBe(setDocCountAfterAuthErr);
     });
   });
 

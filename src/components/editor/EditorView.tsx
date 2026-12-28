@@ -34,6 +34,7 @@ import {
   ScriptureCopyrightFooter,
   ScriptureFallbackBanner,
 } from '../common/ScriptureFooter';
+import { SyncDetailSheet } from '../common/SyncDetailSheet';
 import {
   TipTapEditor,
   type EditorViewportSnapshot,
@@ -404,9 +405,10 @@ export function EditorView({
     return Boolean(initialPrefill);
   });
 
-  // Phone sheets
+  // Phone sheets & sync detail sheet
   const [isScriptureSheetOpen, setIsScriptureSheetOpen] = useState(false);
   const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
+  const [isSyncDetailOpen, setIsSyncDetailOpen] = useState(false);
   const focusVersesOnOpenRef = useRef(false);
   const returnToFocusModeRef = useRef(false);
   const savedEditorSnapshotRef = useRef<EditorViewportSnapshot | null>(null);
@@ -2233,10 +2235,13 @@ export function EditorView({
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <span
+            <button
+              type="button"
               data-testid="last-saved-indicator"
-              title={effectiveSyncError || undefined}
-              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
+              title={effectiveSyncError || 'View sync details'}
+              onMouseDown={preventFocusLoss}
+              onClick={() => setIsSyncDetailOpen(true)}
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium hover:text-foreground transition-colors cursor-pointer"
             >
               {isSaving || isAutoSaving ? (
                 isPhoneFocusMode ? (
@@ -2253,7 +2258,9 @@ export function EditorView({
                 ) : (
                   <>
                     <AlertCircle className="w-3 h-3 text-destructive shrink-0" />
-                    <span className="text-destructive font-semibold sm:hidden">Sync issue</span>
+                    <span className="text-destructive font-semibold sm:hidden underline decoration-destructive/50 underline-offset-2">
+                      Sync issue
+                    </span>
                     <span className="text-destructive font-semibold hidden sm:inline max-w-[200px] truncate">
                       {effectiveSyncError}
                     </span>
@@ -2290,7 +2297,7 @@ export function EditorView({
               ) : isPhoneFocusMode ? null : (
                 <span className="hidden xs:inline sm:inline">Draft</span>
               )}
-            </span>
+            </button>
 
             {showManualSyncNow && !isPhoneFocusMode && (
               <button
@@ -2739,6 +2746,13 @@ export function EditorView({
             </div>
           </div>
         </div>
+      )}
+      {isSyncDetailOpen && (
+        <SyncDetailSheet
+          open={isSyncDetailOpen}
+          onClose={() => setIsSyncDetailOpen(false)}
+          userId={user?.uid ?? null}
+        />
       )}
     </div>
   );
