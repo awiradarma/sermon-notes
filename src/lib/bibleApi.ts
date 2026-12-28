@@ -1,8 +1,5 @@
-import * as firebaseMod from './firebase';
-import { isOnline } from './networkStatus';
+import { auth } from './firebase';
 import type { PlanReading } from './readingPlan';
-
-const auth = firebaseMod.auth;
 
 /**
  * Client-side scripture loader routed strictly through the authenticated
@@ -14,7 +11,6 @@ export type BibleVersionCode = 'ESV' | 'WEB' | 'ASV' | 'KJV';
 
 export const DEFAULT_BIBLE_VERSION: BibleVersionCode = 'ESV';
 export const SCRIPTURE_TIMEOUT_MS = 10_000;
-export const ESV_SESSION_CACHE_MAX_ENTRIES = 5;
 
 export const BIBLE_VERSIONS: ReadonlyArray<{
   code: BibleVersionCode;
@@ -53,7 +49,6 @@ export interface FetchScriptureOptions {
   version?: string | null;
   planDate?: string;
   timeoutMs?: number;
-  force?: boolean;
 }
 
 export function normalizeBibleVersion(raw?: string | null): BibleVersionCode {
@@ -101,97 +96,11 @@ async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> 
   }
 }
 
-// In-memory-only caches (never persisted to localStorage, IndexedDB, Firestore, or Service Worker):
-// - nonEsvPassageCache: in-memory session cache for non-ESV public-domain translations
-// - esvSessionPassageCache: bounded LRU (last 5 passages) in-memory session cache for ESV
+// In-memory cache ONLY for non-ESV translations (ESV caching is strictly bounded server-side)
 const nonEsvPassageCache = new Map<string, ScriptureResult>();
-const esvSessionPassageCache = new Map<string, ScriptureResult>();
-
-export function normalizeScriptureCacheKey(
-  version: BibleVersionCode,
-  ref: string,
-): string {
-  const normalizedRef = ref
-    .split(/[;,]/)
-    .map((part) => part.trim().replace(/\s+/g, ' '))
-    .filter(Boolean)
-    .join('; ')
-    .toLowerCase();
-  return `${version}:${normalizedRef}`;
-}
-
-export function getCachedScripture(
-  ref: string,
-  version?: string | null,
-): ScriptureResult | null {
-  const trimmedRef = ref?.trim();
-  if (!trimmedRef) return null;
-
-  const resolvedVersion = version
-    ? normalizeBibleVersion(version)
-    : getPreferredBibleVersion();
-  const cacheKey = normalizeScriptureCacheKey(resolvedVersion, trimmedRef);
-
-  if (resolvedVersion === 'ESV') {
-    const cached = esvSessionPassageCache.get(cacheKey);
-    if (!cached) return null;
-    // Promote to most-recently-used position
-    esvSessionPassageCache.delete(cacheKey);
-    esvSessionPassageCache.set(cacheKey, cached);
-    return cached;
-  }
-
-  return nonEsvPassageCache.get(cacheKey) ?? null;
-}
-
-export function setCachedScripture(
-  ref: string,
-  result: ScriptureResult,
-  requestedVersion?: string | null,
-): void {
-  const trimmedRef = ref?.trim();
-  if (!trimmedRef || !result || result.fallback) return;
-
-  const resolvedVersion = requestedVersion
-    ? normalizeBibleVersion(requestedVersion)
-    : normalizeBibleVersion(result.version);
-  const cacheKey = normalizeScriptureCacheKey(resolvedVersion, trimmedRef);
-
-  if (resolvedVersion === 'ESV') {
-    if (result.version !== 'ESV') return;
-    // Bounded in-memory LRU: refresh order and evict oldest entry past cap
-    esvSessionPassageCache.delete(cacheKey);
-    esvSessionPassageCache.set(cacheKey, result);
-    while (esvSessionPassageCache.size > ESV_SESSION_CACHE_MAX_ENTRIES) {
-      const oldestKey = esvSessionPassageCache.keys().next().value;
-      if (oldestKey === undefined) break;
-      esvSessionPassageCache.delete(oldestKey);
-    }
-    return;
-  }
-
-  nonEsvPassageCache.set(cacheKey, result);
-}
-
-export function getEsvSessionCacheSize(): number {
-  return esvSessionPassageCache.size;
-}
 
 export function clearBiblePassageCache(): void {
   nonEsvPassageCache.clear();
-  esvSessionPassageCache.clear();
-}
-
-// Wire sign-out cleanup so signing out always clears in-memory ESV & non-ESV caches
-try {
-  if (
-    Object.prototype.hasOwnProperty.call(firebaseMod, 'registerSignOutCleanup') &&
-    typeof firebaseMod.registerSignOutCleanup === 'function'
-  ) {
-    firebaseMod.registerSignOutCleanup(clearBiblePassageCache);
-  }
-} catch {
-  // Ignore in partial test mocks
 }
 
 /**
@@ -199,7 +108,7 @@ try {
  * (including cache hits). ESV carries no FUMS token.
  */
 export function reportFums(fumsToken?: string | null): void {
-  if (!fumsToken || typeof window === 'undefined' || !isOnline()) return;
+  if (!fumsToken || typeof window === 'undefined') return;
   try {
     const win = window as Window & {
       fums?: (action: string, token: string) => void;
@@ -234,7 +143,8 @@ export async function fetchScripture(
   const trimmedRef = ref?.trim();
   if (!trimmedRef) return null;
 
-  if (!isScriptureAuthAvailable()) {
+  const token = await getFirebaseIdToken(false);
+  if (!token) {
     return null;
   }
 
@@ -242,23 +152,11 @@ export async function fetchScripture(
     ? normalizeBibleVersion(options.version)
     : getPreferredBibleVersion();
 
-  const online = isOnline();
-  const cached = !options?.force || !online ? getCachedScripture(trimmedRef, version) : null;
-  if (cached) {
-    if (cached.fumsToken) {
-      reportFums(cached.fumsToken);
-    }
+  const cacheKey = `${version}:${trimmedRef.toLowerCase()}`;
+  if (version !== 'ESV' && nonEsvPassageCache.has(cacheKey)) {
+    const cached = nonEsvPassageCache.get(cacheKey)!;
+    reportFums(cached.fumsToken);
     return cached;
-  }
-
-  // Offline gate: serve in-memory session cache only when offline; never hit /api/scripture or spam errors
-  if (!online) {
-    return null;
-  }
-
-  const token = await getFirebaseIdToken(false);
-  if (!token) {
-    return null;
   }
 
   const timeoutMs = options?.timeoutMs ?? SCRIPTURE_TIMEOUT_MS;
@@ -335,9 +233,9 @@ export async function fetchScripture(
       reportFums(result.fumsToken);
     }
 
-    // Store in module-level in-memory session cache only (ESV strictly bounded LRU, never fallback, never persisted)
-    if (!result.fallback) {
-      setCachedScripture(trimmedRef, result, version);
+    // Never store ESV or fallback responses in client cache
+    if (version !== 'ESV' && !result.fallback) {
+      nonEsvPassageCache.set(cacheKey, result);
     }
 
     return result;

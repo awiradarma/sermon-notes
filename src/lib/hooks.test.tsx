@@ -16,9 +16,6 @@ const fs = vi.hoisted(() => ({
   serverTimestamp: vi.fn(),
   Timestamp: { fromDate: vi.fn() },
   increment: vi.fn(),
-  disableNetwork: vi.fn().mockResolvedValue(undefined),
-  enableNetwork: vi.fn().mockResolvedValue(undefined),
-  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
 }))
 const useAuthMock = vi.hoisted(() => vi.fn())
 
@@ -36,8 +33,6 @@ import {
   resolveDisplayName,
   getDefaultAdvancedViews,
 } from './hooks'
-import { resetWriteQueueForTests } from './writeQueue'
-import { resetNetworkControllerForTests } from './networkStatus'
 
 const user = { uid: 'user-1' }
 
@@ -62,10 +57,6 @@ const noteData = (over: Record<string, unknown> = {}) => ({
 })
 
 beforeEach(() => {
-  localStorage.clear()
-  resetWriteQueueForTests()
-  resetNetworkControllerForTests()
-  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   fs.collection.mockImplementation((_db: unknown, name: string) => ({ _col: name }))
   fs.doc.mockImplementation((a: { _col?: string }, ...rest: string[]) =>
     a && '_col' in a ? { id: 'auto-id' } : { id: rest[rest.length - 1], path: rest.join('/') },
@@ -81,9 +72,6 @@ beforeEach(() => {
   fs.updateDoc.mockResolvedValue(undefined)
   fs.deleteDoc.mockResolvedValue(undefined)
   fs.getDoc.mockResolvedValue({ exists: () => false })
-  fs.disableNetwork.mockResolvedValue(undefined)
-  fs.enableNetwork.mockResolvedValue(undefined)
-  fs.waitForPendingWrites.mockResolvedValue(undefined)
   fs.onSnapshot.mockImplementation(() => vi.fn())
   useAuthMock.mockReturnValue({ user, loading: false })
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -201,16 +189,13 @@ describe('useNotes', () => {
     expect(fs.orderBy).toHaveBeenCalledWith('sermonDate', 'desc')
   })
 
-  it('exposes notes from the snapshot with includeMetadataChanges and clears loading', () => {
+  it('exposes notes from the snapshot and clears loading', () => {
     let cb!: SnapshotCb
-    let capturedOpts: unknown
-    fs.onSnapshot.mockImplementation((_q: unknown, opts: unknown, onNext: SnapshotCb) => {
-      capturedOpts = opts
+    fs.onSnapshot.mockImplementation((_q: unknown, onNext: SnapshotCb) => {
       cb = onNext
       return vi.fn()
     })
     const { result } = renderHook(() => useNotes())
-    expect(capturedOpts).toEqual({ includeMetadataChanges: true })
     expect(result.current.loading).toBe(true)
     act(() => cb({ docs: [snapDoc('a', noteData()), snapDoc('b', noteData({ title: 'Mercy' }))] }))
     expect(result.current.notes.map(n => n.title)).toEqual(['Grace', 'Mercy'])
@@ -219,7 +204,7 @@ describe('useNotes', () => {
 
   it('stops loading and logs on listener error', () => {
     let errCb!: ErrorCb
-    fs.onSnapshot.mockImplementation((_q: unknown, _opts: unknown, _n: SnapshotCb, onErr: ErrorCb) => {
+    fs.onSnapshot.mockImplementation((_q: unknown, _n: SnapshotCb, onErr: ErrorCb) => {
       errCb = onErr
       return vi.fn()
     })
@@ -348,16 +333,6 @@ describe('useNotes', () => {
       await result.current.updateNote('n1', { isPublic: true })
       expect(fs.getDoc).not.toHaveBeenCalled()
     })
-
-    it('skips profile metadata writes completely during autosave', async () => {
-      const { result } = renderHook(() => useNotes())
-      await result.current.updateNote(
-        'n1',
-        { preacher: 'Pastor Bob', tags: ['faith'] },
-        { isAutosave: true },
-      )
-      expect(fs.getDoc).not.toHaveBeenCalled()
-    })
   })
 
   describe('removeNote', () => {
@@ -445,34 +420,6 @@ describe('saveMetadataToProfile', () => {
     fs.getDoc.mockResolvedValue(existing({ knownPreachers: [], knownTags: [] }))
     await saveMetadataToProfile('u', '  ', ['x'])
     expect(fs.updateDoc.mock.calls[0][1]).toEqual({ knownTags: ['x'] })
-  })
-
-  it('skips profile reads/writes completely when offline', async () => {
-    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
-    await saveMetadataToProfile('u', 'Pastor Offline', ['grace'])
-    expect(fs.getDoc).not.toHaveBeenCalled()
-    expect(fs.setDoc).not.toHaveBeenCalled()
-    expect(fs.updateDoc).not.toHaveBeenCalled()
-  })
-
-  it('uses cachedProfile without getDoc and skips writes when nothing is new', async () => {
-    await saveMetadataToProfile('u', 'Alice', ['john'], {
-      knownPreachers: ['Alice'],
-      knownTags: ['john'],
-    })
-    expect(fs.getDoc).not.toHaveBeenCalled()
-    expect(fs.setDoc).not.toHaveBeenCalled()
-
-    await saveMetadataToProfile('u', 'Bob', ['john', 'mark'], {
-      knownPreachers: ['Alice'],
-      knownTags: ['john'],
-    })
-    expect(fs.getDoc).not.toHaveBeenCalled()
-    expect(fs.setDoc).toHaveBeenCalledWith(
-      expect.objectContaining({ path: 'userProfiles/u' }),
-      { userId: 'u', knownPreachers: ['Alice', 'Bob'], knownTags: ['john', 'mark'] },
-      { merge: true },
-    )
   })
 })
 

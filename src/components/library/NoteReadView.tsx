@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowLeft,
   PenSquare,
@@ -28,16 +28,7 @@ import {
   ScriptureCopyrightFooter,
   ScriptureFallbackBanner,
 } from '../common/ScriptureFooter';
-import { sanitizeHtml, sanitizeNoteBodyHtml } from '../../lib/sanitize';
-import {
-  clearNoteOpenTapMark,
-  getMsSinceNoteOpenTap,
-  getPerfNow,
-  recordTrace,
-} from '../../lib/perfTrace';
-import { SyncDetailSheet } from '../common/SyncDetailSheet';
-
-export const NOTE_READ_WATCHDOG_MS = 1500;
+import { sanitizeHtml } from '../../lib/sanitize';
 
 interface NoteReadViewProps {
   noteId: string;
@@ -64,10 +55,6 @@ export function NoteReadView({
   const [loadingScripture, setLoadingScripture] = useState(false);
   const [scriptureError, setScriptureError] = useState<string | null>(null);
   const [isScriptureOpen, setIsScriptureOpen] = useState(false);
-  const [watchdogTripped, setWatchdogTripped] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [isSyncDetailOpen, setIsSyncDetailOpen] = useState(false);
-  const paintedNoteIdRef = useRef<string | null>(null);
 
   // Monotonic sequence counter prevents stale responses without cancelling active fetches on re-render
   const fetchSeqRef = useRef(0);
@@ -148,117 +135,10 @@ export function NoteReadView({
     };
   }, []);
 
-  const activeFetched =
-    fetchedForVersion === preferredVersion ? fetchedScripture : null;
-  const usingStoredFallback = Boolean(!activeFetched && note?.scriptureContent);
-  const scriptureHtml = activeFetched?.html || note?.scriptureContent || null;
-  const displayedVersion = activeFetched?.version || noteStoredVersion || preferredVersion;
-
-  // Memoize DOMPurify passes so large (>=30 KB) notes don't re-sanitize on scripture toggles or snapshot ticks
-  // (sanitizeNoteBodyHtml uses a bounded sign-out-cleared LRU ONLY for user note bodies, NEVER scripture/ESV)
-  const sanitizedScriptureHtml = useMemo(
-    () => (scriptureHtml ? sanitizeHtml(scriptureHtml) : ''),
-    [scriptureHtml],
-  );
-  const sanitizedNoteContent = useMemo(
-    () => (note?.content ? sanitizeNoteBodyHtml(note.content) : ''),
-    [note?.content],
-  );
-
-  // Instrument note-open timing (tap -> mount -> first paint) & blank-screen watchdog (<= 1.5s)
-  useEffect(() => {
-    const mountPerf = getPerfNow();
-    recordTrace('note.read.mount', {
-      meta: {
-        hasNote: Boolean(note),
-        loading,
-        contentBytes: note?.content?.length ?? 0,
-        sinceTapMs: getMsSinceNoteOpenTap() ?? null,
-      },
-    });
-    if (note && paintedNoteIdRef.current !== `${noteId}:${reloadNonce}`) {
-      const markPainted = () => {
-        paintedNoteIdRef.current = `${noteId}:${reloadNonce}`;
-        setWatchdogTripped(false);
-        recordTrace('note.read.paint', {
-          durationMs: getPerfNow() - mountPerf,
-          meta: {
-            sinceTapMs: getMsSinceNoteOpenTap() ?? null,
-            contentBytes: note.content?.length ?? 0,
-          },
-        });
-        clearNoteOpenTapMark();
-      };
-      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-        const raf = window.requestAnimationFrame(markPainted);
-        return () => window.cancelAnimationFrame(raf);
-      }
-      const fallbackTimer = setTimeout(markPainted, 0);
-      return () => clearTimeout(fallbackTimer);
-    }
-  }, [noteId, note, loading, reloadNonce]);
-
-  useEffect(() => {
-    if (note) return;
-    const timer = setTimeout(() => {
-      setWatchdogTripped(true);
-      recordTrace('watchdog.triggered', {
-        durationMs: NOTE_READ_WATCHDOG_MS,
-        meta: { view: 'note_read', reason: loading ? 'stuck_loading' : 'missing_note' },
-      });
-    }, NOTE_READ_WATCHDOG_MS);
-    return () => clearTimeout(timer);
-  }, [note, loading, noteId, reloadNonce]);
-
-  // Never block on `loading` when the note is ALREADY present (e.g. from local pending queue/cache)
-  if (loading && !note) {
+  if (loading) {
     return (
-      <div className="flex flex-col flex-1 items-center justify-center gap-4 p-6 text-center">
+      <div className="flex flex-1 items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-        {watchdogTripped && (
-          <div
-            data-testid="note-read-watchdog"
-            role="status"
-            className="max-w-sm rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3 text-xs text-foreground"
-          >
-            <p className="font-semibold text-sm">Recovering…</p>
-            <p className="text-muted-foreground">
-              This note is taking longer than expected to open. Your local notes are safe.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                data-testid="watchdog-reload-btn"
-                onClick={() => {
-                  setWatchdogTripped(false);
-                  setReloadNonce((n) => n + 1);
-                  recordTrace('watchdog.recovered', { meta: { view: 'note_read', action: 'reload' } });
-                }}
-                className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-semibold"
-              >
-                Reload view
-              </button>
-              <button
-                type="button"
-                data-testid="watchdog-sync-details-btn"
-                onClick={() => setIsSyncDetailOpen(true)}
-                className="px-3 py-1.5 rounded-lg border border-border bg-card font-semibold"
-              >
-                Sync details
-              </button>
-              <button
-                type="button"
-                onClick={onBack}
-                className="px-3 py-1.5 rounded-lg border border-border bg-card font-medium"
-              >
-                Back to Notes
-              </button>
-            </div>
-          </div>
-        )}
-        {isSyncDetailOpen && (
-          <SyncDetailSheet open={isSyncDetailOpen} onClose={() => setIsSyncDetailOpen(false)} />
-        )}
       </div>
     );
   }
@@ -280,6 +160,12 @@ export function NoteReadView({
       </div>
     );
   }
+
+  const activeFetched =
+    fetchedForVersion === preferredVersion ? fetchedScripture : null;
+  const usingStoredFallback = Boolean(!activeFetched && note.scriptureContent);
+  const scriptureHtml = activeFetched?.html || note.scriptureContent || null;
+  const displayedVersion = activeFetched?.version || noteStoredVersion || preferredVersion;
 
   const handleToggleScripture = () => {
     const nextOpen = !isScriptureOpen;
@@ -308,9 +194,8 @@ export function NoteReadView({
 
   return (
     <div
-      key={reloadNonce}
       data-testid="note-read-view"
-      className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background"
+      className="flex flex-col flex-1 min-h-0 w-full overflow-y-auto bg-background animate-in fade-in duration-300"
     >
       <div className="w-full max-w-3xl mx-auto px-4 py-4 md:px-6 md:py-6 pb-24 space-y-5">
         {/* Top Action Bar */}
@@ -465,7 +350,7 @@ export function NoteReadView({
                       />
                       <div
                         className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
-                        dangerouslySetInnerHTML={{ __html: sanitizedScriptureHtml }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(scriptureHtml) }}
                       />
                       {activeFetched && (
                         <ScriptureCopyrightFooter scripture={activeFetched} compact />
@@ -500,7 +385,7 @@ export function NoteReadView({
           {note.content && note.content.replace(/<[^>]+>/g, '').trim() ? (
             <div
               className="prose dark:prose-invert max-w-[72ch] leading-relaxed"
-              dangerouslySetInnerHTML={{ __html: sanitizedNoteContent }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }}
             />
           ) : (
             <p className="text-sm text-muted-foreground italic">

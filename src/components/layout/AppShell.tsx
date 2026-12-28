@@ -60,27 +60,17 @@ export function AppShell({
     document.addEventListener('focusin', handleFocus);
     document.addEventListener('focusout', handleBlur);
 
-    let resizeRafId: number | null = null;
+    if (!window.visualViewport) {
+      return () => {
+        document.removeEventListener('focusin', handleFocus);
+        document.removeEventListener('focusout', handleBlur);
+      };
+    }
 
     const handleResize = () => {
-      if (!window.visualViewport) {
-        const activeEl = document.activeElement;
-        const isEditableFocused = Boolean(
-          activeEl &&
-            (activeEl.tagName === 'INPUT' ||
-              activeEl.tagName === 'TEXTAREA' ||
-              (activeEl as HTMLElement).contentEditable === 'true'),
-        );
-        if (!isEditableFocused) {
-          setIsKeyboardVisible((prev) => (prev ? false : prev));
-        }
-        return;
-      }
-      const vvHeight = window.visualViewport.height;
-      const isVisible =
-        Number.isFinite(vvHeight) && vvHeight > 0 && vvHeight < window.innerHeight * 0.85;
+      const isVisible = window.visualViewport!.height < window.innerHeight * 0.85;
       if (isVisible) {
-        setIsKeyboardVisible((prev) => (prev ? prev : true));
+        setIsKeyboardVisible(true);
       } else {
         const activeEl = document.activeElement;
         const isEditableFocused = Boolean(
@@ -90,56 +80,16 @@ export function AppShell({
               (activeEl as HTMLElement).contentEditable === 'true'),
         );
         if (!isEditableFocused) {
-          setIsKeyboardVisible((prev) => (prev ? false : prev));
+          setIsKeyboardVisible(false);
         }
       }
     };
 
-    const scheduleResize = () => {
-      if (typeof window.requestAnimationFrame === 'function') {
-        if (resizeRafId !== null) return;
-        resizeRafId = window.requestAnimationFrame(() => {
-          resizeRafId = null;
-          handleResize();
-        });
-      } else {
-        handleResize();
-      }
-    };
-
-    const handleResume = () => {
-      if (window.visualViewport) {
-        const vvHeight = window.visualViewport.height;
-        const isVisible =
-          Number.isFinite(vvHeight) && vvHeight > 0 && vvHeight < window.innerHeight * 0.85;
-        if (!isVisible) {
-          setIsKeyboardVisible((prev) => (prev ? false : prev));
-          return;
-        }
-      }
-      handleResize();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        handleResume();
-      }
-    };
-
-    window.addEventListener('pageshow', handleResume);
-    window.addEventListener('focus', handleResume);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.visualViewport?.addEventListener('resize', scheduleResize);
+    window.visualViewport.addEventListener('resize', handleResize);
     return () => {
-      if (resizeRafId !== null && typeof window.cancelAnimationFrame === 'function') {
-        window.cancelAnimationFrame(resizeRafId);
-      }
       document.removeEventListener('focusin', handleFocus);
       document.removeEventListener('focusout', handleBlur);
-      window.removeEventListener('pageshow', handleResume);
-      window.removeEventListener('focus', handleResume);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.visualViewport?.removeEventListener('resize', scheduleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
     };
   }, []);
 

@@ -7,12 +7,8 @@ const mocks = vi.hoisted(() => ({
   initializeFirestore: vi.fn(() => ({ name: 'db' })),
   persistentLocalCache: vi.fn((o: unknown) => ({ cache: o })),
   persistentMultipleTabManager: vi.fn(() => 'multi-tab'),
-  persistentSingleTabManager: vi.fn((o?: unknown) => ({ singleTab: o })),
   terminate: vi.fn().mockResolvedValue(undefined),
   clearIndexedDbPersistence: vi.fn().mockResolvedValue(undefined),
-  disableNetwork: vi.fn().mockResolvedValue(undefined),
-  enableNetwork: vi.fn().mockResolvedValue(undefined),
-  waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('firebase/app', () => ({ initializeApp: mocks.initializeApp }));
@@ -23,12 +19,8 @@ vi.mock('firebase/firestore', () => ({
   initializeFirestore: mocks.initializeFirestore,
   persistentLocalCache: mocks.persistentLocalCache,
   persistentMultipleTabManager: mocks.persistentMultipleTabManager,
-  persistentSingleTabManager: mocks.persistentSingleTabManager,
   terminate: mocks.terminate,
   clearIndexedDbPersistence: mocks.clearIndexedDbPersistence,
-  disableNetwork: mocks.disableNetwork,
-  enableNetwork: mocks.enableNetwork,
-  waitForPendingWrites: mocks.waitForPendingWrites,
 }));
 
 describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
@@ -87,28 +79,6 @@ describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
       { name: 'app' },
       { localCache: { cache: { tabManager: 'multi-tab' } } },
     );
-    expect(mod.ACTIVE_TAB_MANAGER).toBe('persistentMultipleTabManager');
-  });
-
-  it('uses persistentSingleTabManager({ forceOwnership: true }) in standalone iOS PWA mode to prevent leader lease starvation', async () => {
-    const origStandalone = Object.getOwnPropertyDescriptor(window.navigator, 'standalone');
-    Object.defineProperty(window.navigator, 'standalone', {
-      configurable: true,
-      value: true,
-    });
-    try {
-      const mod = await import('./firebase');
-      expect(mod.isStandalonePwa()).toBe(true);
-      expect(mod.ACTIVE_TAB_MANAGER).toBe('persistentSingleTabManager');
-      expect(mocks.persistentSingleTabManager).toHaveBeenCalledWith({ forceOwnership: true });
-      expect(mocks.persistentMultipleTabManager).not.toHaveBeenCalled();
-    } finally {
-      if (origStandalone) {
-        Object.defineProperty(window.navigator, 'standalone', origStandalone);
-      } else {
-        delete (window.navigator as unknown as Record<string, unknown>).standalone;
-      }
-    }
   });
 
   it('broadcasts sign-out across tabs, clears user storage, and clears Firestore IndexedDB', async () => {
@@ -140,28 +110,5 @@ describe('firebase bootstrap & multi-tab sign-out persistence cleanup', () => {
     expect(mocks.clearIndexedDbPersistence).toHaveBeenCalledWith(mod.db);
     expect(localStorage.getItem('sanctuary_display_name_u1')).toBeNull();
     expect(localStorage.getItem('sanctuary_advanced_views_u1')).toBeNull();
-  });
-
-  it('clears the in-memory ESV & non-ESV session scripture cache on sign-out', async () => {
-    const firebaseMod = await import('./firebase');
-    const bibleApi = await import('./bibleApi');
-
-    bibleApi.setCachedScripture(
-      'Luke 2:1-20',
-      {
-        ref: 'Luke 2:1-20',
-        version: 'ESV',
-        html: '<p>In those days a decree went out...</p>',
-        copyright: 'ESV Copyright',
-      },
-      'ESV',
-    );
-    expect(bibleApi.getCachedScripture('Luke 2:1-20', 'ESV')).not.toBeNull();
-    expect(bibleApi.getEsvSessionCacheSize()).toBe(1);
-
-    await firebaseMod.signOutAndClearLocalData();
-
-    expect(bibleApi.getCachedScripture('Luke 2:1-20', 'ESV')).toBeNull();
-    expect(bibleApi.getEsvSessionCacheSize()).toBe(0);
   });
 });

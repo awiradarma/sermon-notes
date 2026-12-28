@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, useContext } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { EmailVerificationBanner } from './components/common/EmailVerificationBanner';
 import { PwaUpdateBanner } from './components/common/PwaUpdateBanner';
@@ -14,10 +14,6 @@ import { PlanView } from './components/plan/PlanView';
 import { SettingsView } from './components/settings/SettingsView';
 import { MoreView } from './components/more/MoreView';
 import { useNotes, usePlanProgress, useUserProfile } from './lib/hooks';
-import { AppDataProvider } from './lib/AppDataProvider';
-import { AppDataContext } from './lib/appDataContext';
-import { isOnline } from './lib/networkStatus';
-import { markNoteOpenTap } from './lib/perfTrace';
 import {
   DEFAULT_PLAN_ID,
   PLAN_SERIES_TITLE,
@@ -45,7 +41,6 @@ function pushUrl(target: string) {
 
 function AppContent() {
   const { user } = useAuth();
-  const appData = useContext(AppDataContext);
   const { advancedViews } = useUserProfile();
   const { notes, removeNote } = useNotes();
   const plan = useMemo(() => getReadingPlan(DEFAULT_PLAN_ID), []);
@@ -54,7 +49,7 @@ function AppContent() {
 
   // Safely clean up any blank/identical duplicate reading-plan day reflections (keeps edited note)
   useEffect(() => {
-    if (!user || !removeNote || notes.length < 2 || !isOnline()) return;
+    if (!user || !removeNote || notes.length < 2) return;
     const dupIds = findSafeDuplicatePlanNoteIds(notes).filter(
       (id) => !cleanedDuplicateIdsRef.current.has(id),
     );
@@ -71,12 +66,6 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<string>(
     () => initialLink.tab || (user ? 'plan' : 'community'),
   );
-
-  // Quiet sermon-capture mode: pause non-essential listeners whenever the editor is active
-  const setSermonCaptureActive = appData?.setSermonCaptureActive;
-  useEffect(() => {
-    setSermonCaptureActive?.(activeTab === 'write');
-  }, [activeTab, setSermonCaptureActive]);
   const [deepLinkDateIso, setDeepLinkDateIso] = useState<string | null>(initialLink.planDateIso);
   const [deepLinkDay, setDeepLinkDay] = useState<number | null>(initialLink.planDay);
   const [graphDatasetId, setGraphDatasetId] = useState<string | null>(initialLink.graphDatasetId);
@@ -122,13 +111,10 @@ function AppContent() {
   }, [plan, startDate]);
 
   // Clear client scripture cache on account sign-out / switch
-  const prevUserUidRef = useRef<string | null>(user?.uid ?? null);
   useEffect(() => {
-    const nextUid = user?.uid ?? null;
-    if (!nextUid || (prevUserUidRef.current && prevUserUidRef.current !== nextUid)) {
+    if (!user) {
       clearBiblePassageCache();
     }
-    prevUserUidRef.current = nextUid;
   }, [user]);
 
   // Listen to browser back/forward for all real URLs & deep links
@@ -163,7 +149,6 @@ function AppContent() {
   };
 
   const handleOpenNoteRead = (noteId: string, returnTab: string = 'home') => {
-    markNoteOpenTap('read');
     setReturnTabAfterRead(returnTab);
     setViewingNoteId(noteId);
     setEditingNoteId(undefined);
@@ -179,7 +164,6 @@ function AppContent() {
   };
 
   const handleEditNote = (noteId: string, returnTab: string = 'home') => {
-    markNoteOpenTap('edit');
     setPlanPrefill(undefined);
     setViewingNoteId(null);
     setEditingNoteId(noteId);
@@ -209,7 +193,6 @@ function AppContent() {
   };
 
   const handleNewNote = () => {
-    markNoteOpenTap('new');
     setViewingNoteId(null);
     setEditingNoteId(undefined);
     setPlanPrefill(undefined);
@@ -409,14 +392,9 @@ function AppContent() {
 }
 
 function App() {
-  const initialIsWrite =
-    typeof window !== 'undefined' &&
-    parseDeepLink(window.location.pathname, window.location.search).tab === 'write';
   return (
     <AuthProvider>
-      <AppDataProvider initialSermonCaptureActive={initialIsWrite}>
-        <AppContent />
-      </AppDataProvider>
+      <AppContent />
     </AuthProvider>
   );
 }
