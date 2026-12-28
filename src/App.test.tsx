@@ -19,6 +19,15 @@ vi.mock('./components/auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: () => ({ user: authState.user, loading: false }),
 }));
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    disableNetwork: vi.fn().mockResolvedValue(undefined),
+    enableNetwork: vi.fn().mockResolvedValue(undefined),
+    waitForPendingWrites: vi.fn().mockResolvedValue(undefined),
+  };
+});
 vi.mock('./lib/firebase', () => ({
   auth: { signOut: authState.signOut },
   db: {},

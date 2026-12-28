@@ -51,13 +51,15 @@ describe('SyncIndicator', () => {
     expect(screen.getByText('Synced')).toBeInTheDocument()
   })
 
-  it('renders Offline indicator when navigator.onLine is false', () => {
+  it('renders Offline indicator when navigator.onLine is false and manual reconnect is OFF', () => {
+    setManualReconnect(false)
     setOnline(false)
     render(<SyncIndicator />)
     expect(screen.getByText('Offline (Saved locally)')).toBeInTheDocument()
   })
 
-  it('reacts to window offline and online events', () => {
+  it('reacts to window offline and online events when manual reconnect is OFF', () => {
+    setManualReconnect(false)
     setOnline(true)
     render(<SyncIndicator />)
     expect(screen.getByText('Synced')).toBeInTheDocument()
@@ -73,7 +75,8 @@ describe('SyncIndicator', () => {
     expect(screen.getByText('Synced')).toBeInTheDocument()
   })
 
-  it('shows Saved — syncing while writes are pending (online or offline) and Synced once confirmed', () => {
+  it('shows Saved — syncing while writes are pending (online or offline) and Synced once confirmed when manual reconnect is OFF', () => {
+    setManualReconnect(false)
     setOnline(false)
     render(<SyncIndicator />)
     expect(screen.getByText('Offline (Saved locally)')).toBeInTheDocument()
@@ -96,8 +99,7 @@ describe('SyncIndicator', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Sync issue: permission denied')
   })
 
-  it('in manual-reconnect mode: shows "Offline — tap Sync now", stays paused if still offline, and enables+flushes on tap when online', async () => {
-    setManualReconnect(true)
+  it('in default manual-reconnect mode (unset localStorage): shows "Offline — tap Sync now", stays paused if still offline, and enables+flushes on tap when online', async () => {
     setOnline(false)
     await syncFirestoreNetwork('offline')
 

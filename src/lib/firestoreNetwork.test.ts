@@ -46,10 +46,62 @@ describe('firestoreNetwork offline gating & reconnect flush', () => {
     }
   });
 
-  it('calls disableNetwork once on offline and enableNetwork + waitForPendingWrites on online transition', async () => {
+  it('defaults to manual reconnect ON when localStorage is unset and flushes once on cold start online', async () => {
+    expect(window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY)).toBeNull();
+
     const cleanup = initFirestoreNetworkLifecycle();
+    await waitFor(() => {
+      expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
+      expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);
+    });
     expect(fsMocks.disableNetwork).not.toHaveBeenCalled();
-    expect(fsMocks.enableNetwork).not.toHaveBeenCalled();
+
+    // Re-running init in the same session (e.g. StrictMode) must NOT trigger a second cold-start flush
+    const cleanup2 = initFirestoreNetworkLifecycle();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
+    expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);
+
+    // Go offline -> disableNetwork once
+    setOnline(false);
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('offline'));
+    await waitFor(() => expect(fsMocks.disableNetwork).toHaveBeenCalledTimes(1));
+
+    // Tapping Sync now while still offline must NOT call enableNetwork
+    await manualSyncNow();
+    expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
+
+    // In-session reconnect stays paused across online/resume events in default manual mode
+    setOnline(true);
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
+    expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);
+
+    // Tapping Sync now while online flushes once
+    await manualSyncNow();
+    expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(2);
+    expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(2);
+
+    cleanup2();
+    cleanup();
+  });
+
+  it('preserves stored OFF ("false") preference and auto-reconnects on offline -> online transition', async () => {
+    window.localStorage.setItem(MANUAL_RECONNECT_STORAGE_KEY, 'false');
+    resetFirestoreNetworkForTests();
+
+    const cleanup = initFirestoreNetworkLifecycle();
+    await waitFor(() => {
+      expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
+      expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);
+    });
+    expect(fsMocks.disableNetwork).not.toHaveBeenCalled();
 
     // Go offline (even with duplicate offline events) -> disableNetwork called ONCE
     setOnline(false);
@@ -58,25 +110,27 @@ describe('firestoreNetwork offline gating & reconnect flush', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(fsMocks.disableNetwork).toHaveBeenCalledTimes(1);
-    expect(fsMocks.enableNetwork).not.toHaveBeenCalled();
+    expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
 
-    // Return online -> enableNetwork + waitForPendingWrites called ONCE
+    // Return online -> enableNetwork + waitForPendingWrites called again automatically
     setOnline(true);
     window.dispatchEvent(new Event('online'));
     await waitFor(() => {
-      expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
-      expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);
+      expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(2);
+      expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(2);
     });
 
     cleanup();
   });
 
-  it('disables network immediately on cold start offline and bounds resume flush attempts', async () => {
+  it('disables network immediately on cold start offline and bounds resume flush attempts when manual mode is OFF', async () => {
+    setManualReconnect(false);
     setOnline(false);
     const cleanup = initFirestoreNetworkLifecycle();
     await Promise.resolve();
     await Promise.resolve();
     expect(fsMocks.disableNetwork).toHaveBeenCalledTimes(1);
+    expect(fsMocks.enableNetwork).not.toHaveBeenCalled();
 
     // Come back online with pending writes
     setOnline(true);
@@ -98,32 +152,22 @@ describe('firestoreNetwork offline gating & reconnect flush', () => {
     cleanup();
   });
 
-  it('manual-reconnect mode: stays paused across online/resume events, stays paused if Sync now tapped offline, and enables+flushes once Sync now tapped online', async () => {
-    setManualReconnect(true);
-    expect(window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY)).toBe('true');
-
-    const cleanup = initFirestoreNetworkLifecycle();
-
-    // Go offline -> disableNetwork once
+  it('cold start offline in default manual mode stays paused when online arrives until Sync now tap', async () => {
     setOnline(false);
-    window.dispatchEvent(new Event('offline'));
+    const cleanup = initFirestoreNetworkLifecycle();
     await waitFor(() => expect(fsMocks.disableNetwork).toHaveBeenCalledTimes(1));
-
-    // Tapping Sync now while still offline must NOT enableNetwork
-    await manualSyncNow();
     expect(fsMocks.enableNetwork).not.toHaveBeenCalled();
 
-    // Online + resume events must NOT auto-enable in manual mode
+    // Coming online later in the session must stay paused
     setOnline(true);
     window.dispatchEvent(new Event('online'));
     window.dispatchEvent(new Event('pageshow'));
-    document.dispatchEvent(new Event('visibilitychange'));
     await Promise.resolve();
     await Promise.resolve();
     expect(fsMocks.enableNetwork).not.toHaveBeenCalled();
     expect(fsMocks.waitForPendingWrites).not.toHaveBeenCalled();
 
-    // Tapping Sync now while online calls enableNetwork + waitForPendingWrites once
+    // Sync now flushes once online
     await manualSyncNow();
     expect(fsMocks.enableNetwork).toHaveBeenCalledTimes(1);
     expect(fsMocks.waitForPendingWrites).toHaveBeenCalledTimes(1);

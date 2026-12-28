@@ -17,13 +17,15 @@ export const isBrowserOnline = (): boolean =>
 
 function readManualReconnect(): boolean {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY) === 'true';
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(MANUAL_RECONNECT_STORAGE_KEY) !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 
 let appliedState: 'enabled' | 'disabled' = 'enabled';
+let coldStartSynced = false;
 let inFlight: Promise<void> | null = null;
 let lastFlushAt = 0;
 let uiState: FirestoreNetworkUiState = {
@@ -88,7 +90,14 @@ function enableAndFlush(): Promise<void> {
 }
 
 export function syncFirestoreNetwork(reason: 'init' | 'offline' | 'online' | 'resume'): Promise<void> {
-  if (!isBrowserOnline()) return disableOnce();
+  if (!isBrowserOnline()) {
+    if (reason === 'init') coldStartSynced = true;
+    return disableOnce();
+  }
+  if (reason === 'init' && !coldStartSynced) {
+    coldStartSynced = true;
+    return enableAndFlush();
+  }
   if (uiState.manualReconnect && appliedState === 'disabled') {
     emitUiState({ paused: true, stillOfflineNotice: false });
     return Promise.resolve();
@@ -131,6 +140,7 @@ export function initFirestoreNetworkLifecycle(): () => void {
 
 export function resetFirestoreNetworkForTests(): void {
   appliedState = 'enabled';
+  coldStartSynced = false;
   inFlight = null;
   lastFlushAt = 0;
   uiState = { manualReconnect: readManualReconnect(), paused: false, stillOfflineNotice: false };

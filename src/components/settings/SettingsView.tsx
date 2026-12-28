@@ -393,7 +393,7 @@ export function SettingsView({ preferredBibleId, onSaveBiblePrefs }: SettingsVie
                 <CloudOff className="w-4 h-4 text-primary" /> Manual reconnect
               </h4>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Stay paused after going offline to save battery. Tap &ldquo;Sync now&rdquo; in the header when you&apos;re ready to reconnect and sync.
+                Syncs automatically once when you open the app online. If you go offline during a session, syncing stays paused to save battery until you tap &ldquo;Sync now&rdquo; in the header.
               </p>
             </div>
             <button
