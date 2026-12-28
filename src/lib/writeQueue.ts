@@ -22,6 +22,8 @@ import {
 } from './networkStatus';
 import type { Note } from './types';
 
+export const FLUSH_SYNC_TIMEOUT_MS = 8_000;
+
 export interface SnapshotDocSyncState {
   docId: string;
   hasPendingWrites: boolean;
@@ -35,8 +37,11 @@ export interface SyncStatusState {
   syncError: string | null;
 }
 
-// Per-note in-flight version tracker (at most one active setDoc per noteId)
-const inFlightWrites = new Map<string, { userId: string; version: number }>();
+// Per-note in-flight version & promise tracker (at most one active setDoc per noteId)
+const inFlightWrites = new Map<
+  string,
+  { userId: string; version: number; promise: Promise<void> }
+>();
 // Firestore snapshot metadata tracking per user
 const firestorePendingByUser = new Map<string, Set<string>>();
 const firestoreConfirmedSyncedByUser = new Map<string, Set<string>>();
@@ -47,6 +52,8 @@ let activeUserId: string | null = null;
 let isSyncing = false;
 let syncError: string | null = null;
 let queueRevision = 0;
+let activeFlushPromise: Promise<boolean> | null = null;
+let activeFlushUserId: string | null = null;
 
 const queueListeners = new Set<() => void>();
 let reconnectUnsubscribe: (() => void) | null = null;
@@ -90,7 +97,12 @@ function ensureReconnectWired(): void {
 }
 
 function maybeRunStartupFlush(userId: string): void {
-  if (!userId || !isOnline() || startupFlushAttemptedUsers.has(userId)) {
+  if (
+    !userId ||
+    !isOnline() ||
+    startupFlushAttemptedUsers.has(userId) ||
+    activeFlushPromise
+  ) {
     return;
   }
   if (!hasPendingForUser(userId)) {
@@ -201,9 +213,11 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
   if (!isOnline()) {
     return Promise.resolve();
   }
-  if (inFlightWrites.has(noteId)) {
-    // Coalesce: one active write per note at a time; newer payload stays queued
-    return Promise.resolve();
+  const existingInFlight = inFlightWrites.get(noteId);
+  if (existingInFlight) {
+    // Coalesce: one active write per note at a time; newer payload stays queued and
+    // callers (like bounded flushPendingWrites) observe the existing promise without re-dispatching.
+    return existingInFlight.promise;
   }
 
   const pendingMap = readPendingWrites(userId);
@@ -213,10 +227,8 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
   }
 
   const dispatchedVersion = entry.version;
-  inFlightWrites.set(noteId, { userId, version: dispatchedVersion });
   firestoreConfirmedSyncedByUser.get(userId)?.delete(noteId);
   syncError = null;
-  emitQueueChange();
 
   const ref = doc(db, 'notes', noteId);
   const firestorePayload = buildFirestoreDocumentPayload(entry);
@@ -228,7 +240,7 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
     writePromise = Promise.reject(err);
   }
 
-  return writePromise.then(
+  const trackedPromise = writePromise.then(
     () => {
       inFlightWrites.delete(noteId);
       const removed = removePendingWrite(userId, noteId, dispatchedVersion);
@@ -247,7 +259,7 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
         clearEditorDraft(userId, noteId);
       }
 
-      if (inFlightWrites.size === 0) {
+      if (inFlightWrites.size === 0 && !hasPendingForUser(userId)) {
         syncError = null;
       }
       emitQueueChange();
@@ -265,6 +277,10 @@ function dispatchSingleNoteWrite(userId: string, noteId: string): Promise<void> 
       emitQueueChange();
     },
   );
+
+  inFlightWrites.set(noteId, { userId, version: dispatchedVersion, promise: trackedPromise });
+  emitQueueChange();
+  return trackedPromise;
 }
 
 /**
@@ -304,80 +320,226 @@ function hasInFlightForUser(userId: string): boolean {
   return false;
 }
 
+type BoundedRaceResult<T> =
+  | { status: 'settled'; value: T }
+  | { status: 'timeout' }
+  | { status: 'offline' };
+
+async function raceWithTimeoutOrOffline<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<BoundedRaceResult<T>> {
+  if (!isOnline()) {
+    return { status: 'offline' };
+  }
+  const safeTimeout = Math.max(0, timeoutMs);
+
+  return await new Promise<BoundedRaceResult<T>>((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubNet = subscribeNetworkStatus(() => {
+      if (!isOnline()) {
+        finish({ status: 'offline' });
+      }
+    });
+
+    const finish = (res: BoundedRaceResult<T>) => {
+      if (done) return;
+      done = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      unsubNet();
+      resolve(res);
+    };
+
+    timer = setTimeout(() => {
+      finish({ status: 'timeout' });
+    }, safeTimeout);
+
+    promise.then(
+      (value) => finish({ status: 'settled', value }),
+      () => finish({ status: 'settled', value: undefined as unknown as T }),
+    );
+  });
+}
+
+function areSetsEqual(a: Set<string> | undefined, b: Set<string>): boolean {
+  if (!a) return b.size === 0;
+  if (a.size !== b.size) return false;
+  for (const item of b) {
+    if (!a.has(item)) return false;
+  }
+  return true;
+}
+
 /**
  * Flushes all coalesced pending writes AND drives any legacy Firestore-only pending
  * mutations (e.g. pre-1.9.8 writes with `hasPendingWrites: true`) to completion.
- * Uses bounded waitForPendingWrites purely for status confirmation — never blocks editing/saving.
+ * Strictly single-flight and bounded end-to-end (<= timeoutMs, default 8s) so `isSyncing`
+ * can NEVER spin forever even if `enableNetwork`, `setDoc`, or `waitForPendingWrites` hangs.
+ * Never blocks editing/saving or deletes queued local data on timeout.
  */
 export async function flushPendingWrites(
   userId: string,
-  options?: { forceEnableNetwork?: boolean },
+  options?: { forceEnableNetwork?: boolean; timeoutMs?: number },
 ): Promise<boolean> {
   if (!userId || !isOnline()) {
     return false;
   }
 
+  // Single-flight guard: never run overlapping flushes or queue duplicate attempts
+  if (activeFlushPromise && activeFlushUserId === userId) {
+    return activeFlushPromise;
+  }
+
   startupFlushAttemptedUsers.add(userId);
 
+  const timeoutMs = options?.timeoutMs ?? FLUSH_SYNC_TIMEOUT_MS;
   const pendingMap = readPendingWrites(userId);
   const noteIds = Object.keys(pendingMap);
   const hasFirestorePending = (firestorePendingByUser.get(userId)?.size ?? 0) > 0;
+  const hasInFlight = hasInFlightForUser(userId);
 
-  if (noteIds.length === 0 && !hasFirestorePending) {
-    syncError = null;
-    emitQueueChange();
+  if (noteIds.length === 0 && !hasFirestorePending && !hasInFlight) {
+    if (options?.forceEnableNetwork) {
+      await raceWithTimeoutOrOffline(
+        setFirestoreNetworkEnabled(true, { force: true }),
+        timeoutMs,
+      );
+    }
+    if (syncError !== null) {
+      syncError = null;
+      emitQueueChange();
+    }
     return true;
   }
 
-  isSyncing = true;
-  syncError = null;
-  emitQueueChange();
+  const runFlush = async (): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs;
+    const getRemainingMs = () => Math.max(0, deadline - Date.now());
 
-  try {
-    if (options?.forceEnableNetwork || (noteIds.length === 0 && hasFirestorePending)) {
-      await setFirestoreNetworkEnabled(true, { force: true });
-    }
-
-    const dispatches = noteIds.map((noteId) => dispatchSingleNoteWrite(userId, noteId));
-    await Promise.allSettled(dispatches);
-
-    // Drive any remaining Firestore-level pending writes (including legacy pre-1.9.8 mutations)
-    if (isOnline() && hasPendingForUser(userId)) {
-      const waitResult = await waitForFirestoreSyncWithTimeout();
-      if (waitResult.status === 'synced') {
-        // Firestore confirmed all pending writes committed; clear legacy Firestore pending badges
-        // for any docs that have no newer app-queued or in-flight writes.
-        const remainingQueued = readPendingWrites(userId);
-        const fsPending = firestorePendingByUser.get(userId);
-        const confirmedSynced = firestoreConfirmedSyncedByUser.get(userId) ?? new Set<string>();
-        if (fsPending && fsPending.size > 0) {
-          for (const docId of Array.from(fsPending)) {
-            if (!remainingQueued[docId] && !inFlightWrites.has(docId)) {
-              fsPending.delete(docId);
-              confirmedSynced.add(docId);
-              clearEditorDraft(userId, docId);
-            }
-          }
-          firestoreConfirmedSyncedByUser.set(userId, confirmedSynced);
-        }
-        if (!hasPendingForUser(userId) && !hasInFlightForUser(userId)) {
-          syncError = null;
-        }
-      } else if (waitResult.status === 'timeout' && isOnline() && hasPendingForUser(userId)) {
-        syncError = 'Sync timed out — check connection and tap Sync now.';
-      } else if (waitResult.status === 'error' && isOnline() && hasPendingForUser(userId)) {
-        syncError = formatSyncError(
-          waitResult.error,
-          'Sync failed — tap Sync now to retry.',
-        );
-      }
-    }
-
-    return !hasPendingForUser(userId) && !syncError;
-  } finally {
-    isSyncing = false;
+    isSyncing = true;
+    syncError = null;
     emitQueueChange();
-  }
+
+    try {
+      if (options?.forceEnableNetwork || (noteIds.length === 0 && hasFirestorePending)) {
+        const enableRes = await raceWithTimeoutOrOffline(
+          setFirestoreNetworkEnabled(true, { force: true }),
+          getRemainingMs(),
+        );
+        if (enableRes.status === 'offline') {
+          syncError = null;
+          return false;
+        }
+        if (enableRes.status === 'timeout') {
+          console.warn(`Firestore enableNetwork timed out after ${timeoutMs}ms while online.`);
+          if (isOnline() && hasPendingForUser(userId)) {
+            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+          }
+          return false;
+        }
+      }
+
+      // Dispatch queued writes AND observe any already-in-flight writes for this user without duplicating setDoc
+      const dispatchSet = new Set<Promise<void>>();
+      for (const noteId of noteIds) {
+        dispatchSet.add(dispatchSingleNoteWrite(userId, noteId));
+      }
+      for (const info of inFlightWrites.values()) {
+        if (info.userId === userId) {
+          dispatchSet.add(info.promise);
+        }
+      }
+
+      if (dispatchSet.size > 0) {
+        const dispatchRace = await raceWithTimeoutOrOffline(
+          Promise.allSettled(Array.from(dispatchSet)),
+          getRemainingMs(),
+        );
+        if (dispatchRace.status === 'offline') {
+          syncError = null;
+          return false;
+        }
+        if (dispatchRace.status === 'timeout') {
+          console.warn(
+            `Note write flush timed out after ${timeoutMs}ms while online (writes remain safely queued).`,
+          );
+          if (isOnline() && hasPendingForUser(userId)) {
+            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+          }
+          return false;
+        }
+      }
+
+      // Drive any remaining Firestore-level pending writes (including legacy pre-1.9.8 mutations)
+      // within the remaining budget of the same overall flush timeout.
+      if (isOnline() && hasPendingForUser(userId)) {
+        const remainingMs = getRemainingMs();
+        if (remainingMs <= 0) {
+          syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+          return false;
+        }
+
+        const waitRace = await raceWithTimeoutOrOffline(
+          waitForFirestoreSyncWithTimeout(remainingMs),
+          remainingMs + 50,
+        );
+        if (waitRace.status === 'offline') {
+          syncError = null;
+          return false;
+        }
+        if (waitRace.status === 'timeout') {
+          if (isOnline() && hasPendingForUser(userId)) {
+            syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+          }
+          return false;
+        }
+
+        const waitResult = waitRace.value;
+        if (waitResult?.status === 'synced') {
+          // Firestore confirmed all pending writes committed; clear legacy Firestore pending badges
+          // for any docs that have no newer app-queued or in-flight writes.
+          const remainingQueued = readPendingWrites(userId);
+          const fsPending = firestorePendingByUser.get(userId);
+          const confirmedSynced = firestoreConfirmedSyncedByUser.get(userId) ?? new Set<string>();
+          if (fsPending && fsPending.size > 0) {
+            for (const docId of Array.from(fsPending)) {
+              if (!remainingQueued[docId] && !inFlightWrites.has(docId)) {
+                fsPending.delete(docId);
+                confirmedSynced.add(docId);
+                clearEditorDraft(userId, docId);
+              }
+            }
+            firestoreConfirmedSyncedByUser.set(userId, confirmedSynced);
+          }
+          if (!hasPendingForUser(userId) && !hasInFlightForUser(userId)) {
+            syncError = null;
+          }
+        } else if (waitResult?.status === 'timeout' && isOnline() && hasPendingForUser(userId)) {
+          syncError = 'Sync timed out — saved on this phone. Tap Sync now to retry.';
+        } else if (waitResult?.status === 'error' && isOnline() && hasPendingForUser(userId)) {
+          syncError = formatSyncError(
+            waitResult.error,
+            'Sync failed — tap Sync now to retry.',
+          );
+        }
+      }
+
+      return !hasPendingForUser(userId) && !syncError;
+    } finally {
+      isSyncing = false;
+      activeFlushPromise = null;
+      activeFlushUserId = null;
+      emitQueueChange();
+    }
+  };
+
+  activeFlushUserId = userId;
+  activeFlushPromise = runFlush();
+  return activeFlushPromise;
 }
 
 /**
@@ -392,6 +554,7 @@ export function reconcileSnapshotPendingState(
 ): void {
   if (!userId) return;
 
+  const prevPendingSet = firestorePendingByUser.get(userId);
   const pendingSet = new Set<string>();
   const confirmedSynced = firestoreConfirmedSyncedByUser.get(userId) ?? new Set<string>();
 
@@ -408,18 +571,25 @@ export function reconcileSnapshotPendingState(
     }
   }
 
+  const pendingChanged = !areSetsEqual(prevPendingSet, pendingSet);
   firestorePendingByUser.set(userId, pendingSet);
   firestoreConfirmedSyncedByUser.set(userId, confirmedSynced);
 
+  let errorChanged = false;
   if (
+    syncError !== null &&
     pendingSet.size === 0 &&
     Object.keys(readPendingWrites(userId)).length === 0 &&
     !hasInFlightForUser(userId)
   ) {
     syncError = null;
+    errorChanged = true;
   }
 
-  emitQueueChange();
+  // Only emit when pending set or error state actually changed (prevents snapshot render churn)
+  if (pendingChanged || errorChanged) {
+    emitQueueChange();
+  }
 
   // If legacy or cached Firestore pending writes appear on startup while online, flush once automatically
   if (pendingSet.size > 0) {
@@ -474,17 +644,27 @@ export function isNotePendingSync(
 }
 
 /**
- * Manual "Sync now": forces enableNetwork(db) even if cached state says enabled,
- * then flushes coalesced app-queue writes and any legacy Firestore pending writes once.
+ * Manual "Sync now": single-flight, bounded sync attempt that forces enableNetwork(db)
+ * even if cached state says enabled, then flushes coalesced app-queue writes and any
+ * legacy Firestore pending writes once. Never spins indefinitely or queues duplicates.
  */
-export async function manualSyncNow(userId?: string | null): Promise<boolean> {
+export async function manualSyncNow(
+  userId?: string | null,
+  options?: { timeoutMs?: number },
+): Promise<boolean> {
   const targetUid = userId ?? activeUserId;
   if (!isOnline()) return false;
-  await setFirestoreNetworkEnabled(true, { force: true });
   if (targetUid) {
-    return flushPendingWrites(targetUid, { forceEnableNetwork: false });
+    return flushPendingWrites(targetUid, {
+      forceEnableNetwork: true,
+      timeoutMs: options?.timeoutMs,
+    });
   }
-  return true;
+  const res = await raceWithTimeoutOrOffline(
+    setFirestoreNetworkEnabled(true, { force: true }),
+    options?.timeoutMs ?? FLUSH_SYNC_TIMEOUT_MS,
+  );
+  return res.status === 'settled';
 }
 
 export function subscribeWriteQueue(listener: () => void): () => void {
@@ -504,26 +684,38 @@ const DEFAULT_SYNC_SNAPSHOT: SyncStatusState = {
   isSyncing: false,
   syncError: null,
 };
-const syncSnapshotCacheByUid = new Map<string, { key: string; snapshot: SyncStatusState }>();
+const syncSnapshotCacheByUid = new Map<
+  string,
+  { revKey: string; semanticKey: string; snapshot: SyncStatusState }
+>();
 
 function getSyncStatusSnapshot(userId?: string | null): SyncStatusState {
   const resolvedUid = userId !== undefined ? userId : activeUserId;
   const cacheBucket = resolvedUid ?? '__anon__';
   const online = isOnline();
-  const key = `${online}|${queueRevision}|${getPendingWritesRevision()}`;
+  const revKey = `${online}|${queueRevision}|${getPendingWritesRevision()}`;
   const cached = syncSnapshotCacheByUid.get(cacheBucket);
-  if (cached && cached.key === key) {
+  if (cached && cached.revKey === revKey) {
     return cached.snapshot;
   }
+
   const pendingNoteIds = getPendingNoteIdsForUser(resolvedUid);
+  const sortedIds =
+    pendingNoteIds.size > 0 ? Array.from(pendingNoteIds).sort().join(',') : '';
+  const semanticKey = `${online}|${isSyncing}|${syncError ?? ''}|${sortedIds}`;
+  if (cached && cached.semanticKey === semanticKey) {
+    cached.revKey = revKey;
+    return cached.snapshot;
+  }
+
   const snapshot: SyncStatusState = {
     isOnline: online,
     pendingCount: pendingNoteIds.size,
-    pendingNoteIds,
+    pendingNoteIds: pendingNoteIds.size > 0 ? pendingNoteIds : EMPTY_PENDING_SET,
     isSyncing,
     syncError,
   };
-  syncSnapshotCacheByUid.set(cacheBucket, { key, snapshot });
+  syncSnapshotCacheByUid.set(cacheBucket, { revKey, semanticKey, snapshot });
   return snapshot;
 }
 
@@ -616,6 +808,8 @@ export function resetWriteQueueForTests(): void {
   activeUserId = null;
   isSyncing = false;
   syncError = null;
+  activeFlushPromise = null;
+  activeFlushUserId = null;
   if (reconnectUnsubscribe) {
     reconnectUnsubscribe();
     reconnectUnsubscribe = null;

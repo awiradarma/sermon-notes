@@ -232,4 +232,139 @@ describe('TipTapEditor', () => {
     expect(proseMirror.textContent).toContain('Main Point: Grace in Suffering')
     expect(proseMirror.textContent).toContain('Nested takeaway')
   })
+
+  it('preserves bullet-list toggle across blur and rerender with stale content prop, guards phone touch-blur, and only replaces content on explicit contentVersion hydration', async () => {
+    const user = userEvent.setup()
+    const onBodyActivity = vi.fn()
+    const onFocusChange = vi.fn()
+    const editorRef = createRef<TipTapEditorHandle>()
+
+    const { container, rerender } = render(
+      <TipTapEditor
+        ref={editorRef}
+        content="<p>Sermon point one</p>"
+        contentVersion={0}
+        onChange={vi.fn()}
+        onBodyActivity={onBodyActivity}
+        deferHtmlOnUpdate={true}
+        onFocusChange={onFocusChange}
+        phoneFocusMode={true}
+        isPhoneViewport={true}
+      />,
+    )
+    await screen.findByText('Sermon point one')
+
+    const proseMirror = container.querySelector('.ProseMirror') as HTMLElement
+    const toolbar = screen.getByTestId('formatting-toolbar')
+    const bulletBtn = screen.getByRole('button', { name: 'Bullet List' })
+
+    // Focus, simulate iOS touchstart on toolbar + blur before click -> must NOT exit focus mode or drop tap
+    fireEvent.focus(proseMirror)
+    expect(onFocusChange).toHaveBeenCalledWith(true)
+    onFocusChange.mockClear()
+
+    fireEvent.touchStart(toolbar)
+    fireEvent.blur(proseMirror)
+    expect(onFocusChange).not.toHaveBeenCalledWith(false)
+
+    await user.click(bulletBtn)
+    expect(editorRef.current?.getHTML()).toContain('<ul>')
+    expect(editorRef.current?.getHTML()).toContain('Sermon point one')
+    expect(bulletBtn).toHaveAttribute('aria-pressed', 'true')
+
+    // Now genuinely blur and rerender with the SAME stale content prop & unchanged contentVersion
+    fireEvent.blur(proseMirror)
+    rerender(
+      <TipTapEditor
+        ref={editorRef}
+        content="<p>Sermon point one</p>"
+        contentVersion={0}
+        onChange={vi.fn()}
+        onBodyActivity={onBodyActivity}
+        deferHtmlOnUpdate={true}
+        onFocusChange={onFocusChange}
+        phoneFocusMode={false}
+        isPhoneViewport={true}
+      />,
+    )
+
+    // Bullet edit MUST persist (never reverted by stale content prop on blur/rerender)
+    expect(editorRef.current?.getHTML()).toContain('<ul>')
+    expect(editorRef.current?.getHTML()).toContain('Sermon point one')
+
+    // Genuine hydration (contentVersion bumped) replaces content cleanly WITHOUT firing onBodyActivity
+    onBodyActivity.mockClear()
+    rerender(
+      <TipTapEditor
+        ref={editorRef}
+        content="<p>Hydrated note from switch</p>"
+        contentVersion={1}
+        onChange={vi.fn()}
+        onBodyActivity={onBodyActivity}
+        deferHtmlOnUpdate={true}
+        onFocusChange={onFocusChange}
+        phoneFocusMode={false}
+        isPhoneViewport={true}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(editorRef.current?.getHTML()).toBe('<p>Hydrated note from switch</p>')
+    })
+    expect(onBodyActivity).not.toHaveBeenCalled()
+  })
+
+  it('handles a synthetic >=30 KB nested-list Apple Notes-style note without losing content across bullet toggle, blur, and rerender', async () => {
+    const user = userEvent.setup()
+    const editorRef = createRef<TipTapEditorHandle>()
+    const section = [
+      '<h2>Section Heading: Grace and Endurance</h2>',
+      '<p>Anchor line to convert into a bullet point during live sermon editing.</p>',
+      '<ul>',
+      '<li><p><strong>Primary point:</strong> Hold fast to the gospel in every season of ministry.</p>',
+      '<ul><li><p><em>Nested observation:</em> Scripture interprets scripture with clarity and mercy.</p>',
+      '<ul><li><p>Deep nested takeaway from Apple Notes paste with detailed commentary and references.</p></li></ul>',
+      '</li></ul>',
+      '</li>',
+      '</ul>',
+    ].join('')
+    const largeNestedHtml = '<p>Target top line</p>' + Array.from({ length: 80 }, () => section).join('')
+    expect(largeNestedHtml.length).toBeGreaterThanOrEqual(30_000)
+
+    const onBodyActivity = vi.fn()
+    const { container, rerender } = render(
+      <TipTapEditor
+        ref={editorRef}
+        content={largeNestedHtml}
+        contentVersion={0}
+        onChange={vi.fn()}
+        onBodyActivity={onBodyActivity}
+        deferHtmlOnUpdate={true}
+      />,
+    )
+    await screen.findByText('Target top line')
+
+    const proseMirror = container.querySelector('.ProseMirror') as HTMLElement
+    fireEvent.focus(proseMirror)
+    await user.click(screen.getByTitle('Bullet List'))
+
+    // Blur and rerender with original stale prop -> edit persists and full >=30 KB doc remains intact
+    fireEvent.blur(proseMirror)
+    rerender(
+      <TipTapEditor
+        ref={editorRef}
+        content={largeNestedHtml}
+        contentVersion={0}
+        onChange={vi.fn()}
+        onBodyActivity={onBodyActivity}
+        deferHtmlOnUpdate={true}
+      />,
+    )
+
+    const html = editorRef.current?.getHTML() ?? ''
+    expect(html.length).toBeGreaterThanOrEqual(30_000)
+    expect(html.startsWith('<ul><li><p>Target top line</p></li></ul>')).toBe(true)
+    expect(html).toContain('Deep nested takeaway from Apple Notes paste')
+    expect(onBodyActivity).toHaveBeenCalledWith(true)
+  })
 })

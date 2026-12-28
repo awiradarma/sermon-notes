@@ -47,6 +47,7 @@ import {
   triggerReconnectSync,
 } from './networkStatus';
 import {
+  FLUSH_SYNC_TIMEOUT_MS,
   enqueueNoteWrite,
   flushPendingWrites,
   getPendingNoteIdsForUser,
@@ -506,6 +507,136 @@ describe('Offline-first draft storage, write coalescing, network gating & quiet 
       });
       await waitFor(() => expect(isNotePendingSync('u1', 'legacy-stuck')).toBe(false));
       await waitFor(() => expect(statusHolder.current?.syncError).toBeNull());
+    });
+
+    it('bounds flushPendingWrites / manualSyncNow spinner when setDoc never resolves, deduplicates concurrent Sync now taps, preserves local data, and recovers once setDoc resolves', async () => {
+      expect(FLUSH_SYNC_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      let resolveHungSetDoc!: () => void;
+      fs.setDoc.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveHungSetDoc = resolve;
+          }),
+      );
+
+      saveEditorDraft({
+        noteId: 'dec27-hung',
+        userId: 'u1',
+        isNewNote: false,
+        title: 'Dec 27 Sermon',
+        preacher: 'Pastor Bob',
+        sermonDate: '2026-12-27',
+        seriesTitle: '',
+        versesText: '',
+        tags: [],
+        content: '<p>Preserved sermon content</p>',
+        isPublic: false,
+        savedLocallyAt: Date.now(),
+        hasSubmittedSave: true,
+      });
+
+      const statusHolder: { current?: ReturnType<typeof useSyncStatus> } = {};
+      function HungProbe() {
+        const s = useSyncStatus('u1');
+        React.useEffect(() => {
+          statusHolder.current = s;
+        }, [s]);
+        return null;
+      }
+      render(<HungProbe />);
+
+      // Enqueue write while online -> setDoc is dispatched and hangs indefinitely
+      act(() => {
+        enqueueNoteWrite('u1', 'dec27-hung', 'update', {
+          title: 'Dec 27 Sermon',
+          content: '<p>Preserved sermon content</p>',
+        });
+      });
+      expect(fs.setDoc).toHaveBeenCalledTimes(1);
+      expect(isNotePendingSync('u1', 'dec27-hung')).toBe(true);
+
+      // Two overlapping manual Sync now clicks must share ONE single-flight bounded flush (no duplicate setDoc/enableNetwork)
+      let p1!: Promise<boolean>;
+      let p2!: Promise<boolean>;
+      act(() => {
+        p1 = manualSyncNow('u1', { timeoutMs: 80 });
+        p2 = manualSyncNow('u1', { timeoutMs: 80 });
+      });
+      await waitFor(() => expect(statusHolder.current?.isSyncing).toBe(true));
+
+      // Both calls MUST settle within the bounded timeout without duplicating enableNetwork/setDoc
+      const [flushResult1, flushResult2] = await act(async () => await Promise.all([p1, p2]));
+      expect(flushResult1).toBe(false);
+      expect(flushResult2).toBe(false);
+      await waitFor(() => expect(statusHolder.current?.isSyncing).toBe(false));
+      expect(statusHolder.current?.syncError).toMatch(/timed out/i);
+      expect(fs.setDoc).toHaveBeenCalledTimes(1);
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
+
+      // Local pending write & draft MUST remain intact (zero data loss)
+      expect(readPendingWrites('u1')['dec27-hung']).toBeDefined();
+      expect(loadEditorDraft('u1', 'dec27-hung')?.content).toBe('<p>Preserved sermon content</p>');
+
+      // Once network recovers and the hung setDoc resolves + snapshot confirms synced -> clears cleanly
+      await act(async () => {
+        resolveHungSetDoc();
+        await Promise.resolve();
+      });
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'dec27-hung', hasPendingWrites: false }]);
+      });
+      await waitFor(() => expect(isNotePendingSync('u1', 'dec27-hung')).toBe(false));
+      await waitFor(() => expect(statusHolder.current?.syncError).toBeNull());
+      expect(loadEditorDraft('u1', 'dec27-hung')).toBeNull();
+    });
+
+    it('never enters a flush loop or re-renders sync subscribers on repeated identical snapshot reconciles during a stuck sync', async () => {
+      setNavigatorOnline(true);
+      initNetworkController();
+
+      // Keep waitForPendingWrites pending briefly then resolve cleanly
+      fs.waitForPendingWrites.mockResolvedValue(undefined);
+
+      let syncHookRenders = 0;
+      function SyncRenderCounter() {
+        useSyncStatus('u1');
+        return null;
+      }
+      render(
+        <React.Profiler
+          id="sync-counter"
+          onRender={() => {
+            syncHookRenders += 1;
+          }}
+        >
+          <SyncRenderCounter />
+        </React.Profiler>,
+      );
+
+      // First snapshot with pending doc triggers at most ONE startup flush
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'stuck-1', hasPendingWrites: true }]);
+      });
+      await waitFor(() => expect(fs.enableNetwork).toHaveBeenCalledTimes(1));
+
+      // Re-seed pending state after startup flush and fire 10 identical snapshot metadata ticks
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'stuck-1', hasPendingWrites: true }]);
+      });
+      const rendersBeforeRepeat = syncHookRenders;
+      for (let i = 0; i < 10; i++) {
+        act(() => {
+          reconcileSnapshotPendingState('u1', [{ docId: 'stuck-1', hasPendingWrites: true }]);
+        });
+      }
+
+      // Zero extra flushes and zero redundant subscriber re-renders!
+      expect(fs.enableNetwork).toHaveBeenCalledTimes(1);
+      expect(syncHookRenders - rendersBeforeRepeat).toBe(0);
     });
   });
 

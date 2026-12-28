@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ArrowLeft,
   PenSquare,
@@ -135,6 +135,23 @@ export function NoteReadView({
     };
   }, []);
 
+  const activeFetched =
+    fetchedForVersion === preferredVersion ? fetchedScripture : null;
+  const usingStoredFallback = Boolean(!activeFetched && note?.scriptureContent);
+  const scriptureHtml = activeFetched?.html || note?.scriptureContent || null;
+  const displayedVersion = activeFetched?.version || noteStoredVersion || preferredVersion;
+
+  // Memoize DOMPurify passes so large (>=30 KB) notes don't re-sanitize on scripture toggles or snapshot ticks
+  // (component-scoped only — never persists or caches ESV text at module scope)
+  const sanitizedScriptureHtml = useMemo(
+    () => (scriptureHtml ? sanitizeHtml(scriptureHtml) : ''),
+    [scriptureHtml],
+  );
+  const sanitizedNoteContent = useMemo(
+    () => (note?.content ? sanitizeHtml(note.content) : ''),
+    [note?.content],
+  );
+
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -160,12 +177,6 @@ export function NoteReadView({
       </div>
     );
   }
-
-  const activeFetched =
-    fetchedForVersion === preferredVersion ? fetchedScripture : null;
-  const usingStoredFallback = Boolean(!activeFetched && note.scriptureContent);
-  const scriptureHtml = activeFetched?.html || note.scriptureContent || null;
-  const displayedVersion = activeFetched?.version || noteStoredVersion || preferredVersion;
 
   const handleToggleScripture = () => {
     const nextOpen = !isScriptureOpen;
@@ -350,7 +361,7 @@ export function NoteReadView({
                       />
                       <div
                         className="prose dark:prose-invert prose-sm max-w-[72ch] text-muted-foreground"
-                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(scriptureHtml) }}
+                        dangerouslySetInnerHTML={{ __html: sanitizedScriptureHtml }}
                       />
                       {activeFetched && (
                         <ScriptureCopyrightFooter scripture={activeFetched} compact />
@@ -385,7 +396,7 @@ export function NoteReadView({
           {note.content && note.content.replace(/<[^>]+>/g, '').trim() ? (
             <div
               className="prose dark:prose-invert max-w-[72ch] leading-relaxed"
-              dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }}
+              dangerouslySetInnerHTML={{ __html: sanitizedNoteContent }}
             />
           ) : (
             <p className="text-sm text-muted-foreground italic">

@@ -384,4 +384,87 @@ describe('v1.9.10 Part A (performance) & Part B (note-state clarity & draft life
     expect(loadActiveNewDraft('u1')).toBeNull();
     clearEditorDraft('u1', 'dec27-note');
   });
+
+  it('v1.9.11: zero render churn while typing during a simulated stuck sync and full >=30 KB nested-list content survives edit, save, and reopen', async () => {
+    const nestedSection = [
+      '<h2>Main Point</h2>',
+      '<ul><li><p><strong>Key truth:</strong> Hold fast to the word of life.</p>',
+      '<ul><li><p><em>Nested bullet:</em> Practical sermon application for the week ahead.</p></li></ul>',
+      '</li></ul>',
+    ].join('');
+    const largeContent = Array.from({ length: 170 }, () => nestedSection).join('');
+    expect(largeContent.length).toBeGreaterThanOrEqual(30_000);
+
+    const largeNote: Note = {
+      ...dec27Note,
+      docId: 'dec27-large',
+      title: 'Dec 27 Long Sermon',
+      content: largeContent,
+    };
+
+    const persistedUpdates: Array<{ id: string; data: Partial<Note> }> = [];
+    const updateNote = vi.fn().mockImplementation(async (id: string, data: Partial<Note>) => {
+      persistedUpdates.push({ id, data });
+      if (typeof data.content === 'string') {
+        largeNote.content = data.content;
+      }
+    });
+
+    useNotesMock.mockReturnValue({
+      notes: [largeNote],
+      loading: false,
+      pendingNoteIds: new Set<string>(['dec27-large']),
+      addNote: vi.fn().mockResolvedValue({ id: 'gen-1' }),
+      updateNote,
+      removeNote: vi.fn().mockResolvedValue(undefined),
+      generateNoteId: vi.fn(() => 'gen-1'),
+    });
+
+    // Simulate a stuck Firestore pending state on dec27-large
+    act(() => {
+      reconcileSnapshotPendingState('u1', [{ docId: 'dec27-large', hasPendingWrites: true }]);
+    });
+
+    let editorRenders = 0;
+    const first = render(
+      <Profiler id="editor-stuck" onRender={() => { editorRenders += 1; }}>
+        <EditorView existingNoteId="dec27-large" />
+      </Profiler>,
+    );
+
+    const rendersBeforeTyping = editorRenders;
+    const updatedLargeHtml =
+      '<ul><li><p>Newly bulleted top line</p></li></ul>' + largeContent;
+
+    // 25 typing events + 10 repeated snapshot reconciles during stuck sync -> 0 extra EditorView re-renders
+    for (let i = 0; i < 25; i++) {
+      act(() => {
+        tipTapCallbacks.liveHtml = updatedLargeHtml;
+        tipTapCallbacks.onBodyActivity?.(true);
+      });
+    }
+    for (let i = 0; i < 10; i++) {
+      act(() => {
+        reconcileSnapshotPendingState('u1', [{ docId: 'dec27-large', hasPendingWrites: true }]);
+      });
+    }
+    expect(editorRenders - rendersBeforeTyping).toBe(0);
+
+    // Explicit Save preserves the entire >=30 KB note + new bullet intact
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('sticky-save-btn'));
+    });
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    expect(persistedUpdates[0].data.content).toBe(updatedLargeHtml);
+    expect((persistedUpdates[0].data.content ?? '').length).toBeGreaterThanOrEqual(30_000);
+    first.unmount();
+
+    // Clear draft as if synced, reopen -> full >=30 KB edited content is intact
+    clearEditorDraft('u1', 'dec27-large');
+    const reopened = render(<EditorView existingNoteId="dec27-large" />);
+    const textarea = screen.getByLabelText('Sermon Body') as HTMLTextAreaElement;
+    expect(textarea.value).toBe(updatedLargeHtml);
+    expect(textarea.value.length).toBeGreaterThanOrEqual(30_000);
+    reopened.unmount();
+  });
 });

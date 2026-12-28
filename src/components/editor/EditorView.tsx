@@ -342,10 +342,12 @@ export function EditorView({
   const [tags, setTags] = useState<string[]>(
     restoredDraft ? restoredDraft.tags : initialPrefill ? initialPrefill.tags : [],
   );
-  // External content prop for TipTapEditor (only updated on hydration/restore/reset, NEVER on body typing)
+  // External content prop + explicit hydration version for TipTapEditor
+  // (only incremented on genuine hydration/restore/reset, NEVER on typing or toolbar edits)
   const [editorExternalContent, setEditorExternalContent] = useState(
     restoredDraft ? restoredDraft.content : '',
   );
+  const [editorContentVersion, setEditorContentVersion] = useState(0);
   const contentRef = useRef<string>(restoredDraft ? restoredDraft.content : '');
   const [isPublic, setIsPublic] = useState<boolean>(() =>
     restoredDraft ? restoredDraft.isPublic : initialPrefill ? defaultReflectionPublic : false,
@@ -926,6 +928,10 @@ export function EditorView({
       contentRef.current = note.content;
       lastState.current.content = note.content;
       setEditorExternalContent(note.content);
+      setEditorContentVersion((v) => v + 1);
+      const hasBodyText = hasVisibleBodyText(note.content);
+      hasStartedTypingRef.current = hasBodyText;
+      setHasStartedTyping(hasBodyText);
       setIsPublic(note.isPublic);
       setPlanId(note.planId);
       setPlanDay(note.planDay);
@@ -1592,7 +1598,7 @@ export function EditorView({
     (focused: boolean) => {
       if (focused) {
         setIsBodyFocused(true);
-        if (!hasStartedTypingRef.current && hasVisibleBodyText(syncBodyFromEditor())) {
+        if (!hasStartedTypingRef.current && hasVisibleBodyText(contentRef.current)) {
           hasStartedTypingRef.current = true;
           setHasStartedTyping(true);
         }
@@ -1606,7 +1612,7 @@ export function EditorView({
         }
       }
     },
-    [isPhoneViewport, isDetailsSheetOpen, isScriptureSheetOpen, syncBodyFromEditor],
+    [isPhoneViewport, isDetailsSheetOpen, isScriptureSheetOpen],
   );
 
   const handleKeyboardDone = useCallback(() => {
@@ -2301,7 +2307,7 @@ export function EditorView({
                 <RefreshCw
                   className={`w-3 h-3 ${noteSyncStatus.isSyncing ? 'animate-spin' : ''}`}
                 />
-                <span>Sync now</span>
+                <span>{noteSyncStatus.isSyncing ? 'Syncing…' : 'Sync now'}</span>
               </button>
             )}
 
@@ -2596,6 +2602,7 @@ export function EditorView({
           key="main-body-editor"
           ref={editorHandleRef}
           content={editorExternalContent}
+          contentVersion={editorContentVersion}
           onChange={handleContentChange}
           onBodyActivity={handleBodyActivity}
           deferHtmlOnUpdate={true}
