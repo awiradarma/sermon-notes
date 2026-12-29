@@ -14,7 +14,7 @@ import {
   isOfflineLikeWriteError,
   resetNoteSyncStatus,
 } from './noteSyncStatus';
-import { isSyncOnline } from './firestoreNetwork';
+import { isSyncOnline, registerFirestoreRecoveryListener } from './firestoreNetwork';
 
 // Convert Firestore timestamps to Dates
 export const mapNote = (docSnap: any): Note => {
@@ -85,6 +85,7 @@ let sharedNotesState: SharedNotesState = EMPTY_NOTES_STATE;
 let activeNotesUid: string | null = null;
 let notesSubscriberCount = 0;
 let notesUnsubscribe: (() => void) | null = null;
+let notesRecoveryUnsub: (() => void) | null = null;
 let notesHasFirstSnapshot = false;
 const notesStoreListeners = new Set<() => void>();
 const pendingNoteWriteIds = new Set<string>();
@@ -96,11 +97,32 @@ function notifyNotesStore(): void {
   notesStoreListeners.forEach((fn) => fn());
 }
 
-function teardownSharedNotes(): void {
-  if (notesUnsubscribe) {
-    notesUnsubscribe();
+function attachSharedNotesListener(uid: string): void {
+  if (notesUnsubscribe) { notesUnsubscribe(); notesUnsubscribe = null; }
+  const q = query(collection(db, 'notes'), where('userId', '==', uid), orderBy('sermonDate', 'desc'));
+  notesUnsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+    if (activeNotesUid !== uid) return;
+    const pending = Boolean(snapshot.metadata?.hasPendingWrites || snapshot.docs.some((d) => d.metadata?.hasPendingWrites));
+    if (!pending) pendingNoteWriteIds.clear();
+    else snapshot.docs.forEach((d) => { if (d.metadata?.hasPendingWrites) pendingNoteWriteIds.add(d.id); else if (d.metadata?.hasPendingWrites === false) pendingNoteWriteIds.delete(d.id); });
+    emitNoteSyncStatus({ hasPendingWrites: pending });
+    const listChanged = snapshot.docs.length !== sharedNotesState.notes.length || snapshot.docs.some((d, i) => d.id !== sharedNotesState.notes[i]?.docId);
+    if (notesHasFirstSnapshot && !listChanged && typeof snapshot.docChanges === 'function' && snapshot.docChanges().length === 0) return;
+    notesHasFirstSnapshot = true;
+    sharedNotesState = { uid, notes: snapshot.docs.map(mapNote), loading: false };
+    notifyNotesStore();
+  }, (err) => {
+    console.error('Error fetching notes:', err);
+    if (activeNotesUid !== uid) return;
     notesUnsubscribe = null;
-  }
+    sharedNotesState = { ...sharedNotesState, loading: false };
+    notifyNotesStore();
+  });
+}
+
+function teardownSharedNotes(): void {
+  if (notesUnsubscribe) { notesUnsubscribe(); notesUnsubscribe = null; }
+  if (notesRecoveryUnsub) { notesRecoveryUnsub(); notesRecoveryUnsub = null; }
   activeNotesUid = null;
   notesSubscriberCount = 0;
   notesHasFirstSnapshot = false;
@@ -116,47 +138,10 @@ function retainSharedNotes(uid: string): () => void {
     notifyNotesStore();
   }
   notesSubscriberCount += 1;
-  if (!notesUnsubscribe) {
-    const q = query(
-      collection(db, 'notes'),
-      where('userId', '==', uid),
-      orderBy('sermonDate', 'desc'),
-    );
-    notesUnsubscribe = onSnapshot(
-      q,
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        if (activeNotesUid !== uid) return;
-        const pending = Boolean(
-          snapshot.metadata?.hasPendingWrites ||
-            snapshot.docs.some((d) => d.metadata?.hasPendingWrites),
-        );
-        if (!pending) {
-          pendingNoteWriteIds.clear();
-        } else {
-          snapshot.docs.forEach((d) => {
-            if (d.metadata?.hasPendingWrites) pendingNoteWriteIds.add(d.id);
-            else if (d.metadata?.hasPendingWrites === false) pendingNoteWriteIds.delete(d.id);
-          });
-        }
-        emitNoteSyncStatus({ hasPendingWrites: pending });
-        const hasDocChanges =
-          !notesHasFirstSnapshot ||
-          typeof snapshot.docChanges !== 'function' ||
-          snapshot.docChanges().length > 0;
-        if (!hasDocChanges) return;
-        notesHasFirstSnapshot = true;
-        sharedNotesState = { uid, notes: snapshot.docs.map(mapNote), loading: false };
-        notifyNotesStore();
-      },
-      (err) => {
-        console.error('Error fetching notes:', err);
-        if (activeNotesUid !== uid) return;
-        sharedNotesState = { ...sharedNotesState, loading: false };
-        notifyNotesStore();
-      },
-    );
+  if (!notesRecoveryUnsub && typeof registerFirestoreRecoveryListener === 'function') {
+    notesRecoveryUnsub = registerFirestoreRecoveryListener(() => { if (activeNotesUid === uid && notesSubscriberCount > 0) attachSharedNotesListener(uid); });
   }
+  if (!notesUnsubscribe) attachSharedNotesListener(uid);
   return () => {
     if (activeNotesUid !== uid) return;
     notesSubscriberCount = Math.max(0, notesSubscriberCount - 1);
@@ -192,19 +177,26 @@ export function useNotes() {
 
   const generateNoteId = useCallback(() => doc(collection(db, 'notes')).id, []);
 
-  const trackNoteWrite = useCallback((docId: string, writePromise: Promise<unknown>) => {
+  const trackNoteWrite = useCallback((docId: string, writePromise: Promise<unknown>, expectInList = false) => {
     pendingNoteWriteIds.add(docId);
     emitNoteSyncStatus({ hasPendingWrites: true, syncError: null });
     void Promise.resolve(writePromise).then(
       () => {
         pendingNoteWriteIds.delete(docId);
-        emitNoteSyncStatus({ syncError: null });
+        emitNoteSyncStatus({ hasPendingWrites: pendingNoteWriteIds.size > 0, syncError: null });
+        if (
+          activeNotesUid &&
+          notesSubscriberCount > 0 &&
+          (!notesUnsubscribe || (expectInList && notesHasFirstSnapshot && !sharedNotesState.notes.some((n) => n.docId === docId)))
+        ) {
+          attachSharedNotesListener(activeNotesUid);
+        }
       },
       (err) => {
         console.error('Note sync error:', err);
         if (!isOfflineLikeWriteError(err)) {
           pendingNoteWriteIds.delete(docId);
-          emitNoteSyncStatus({ hasPendingWrites: false, syncError: formatWriteError(err) });
+          emitNoteSyncStatus({ hasPendingWrites: pendingNoteWriteIds.size > 0, syncError: formatWriteError(err) });
         }
       },
     );
@@ -234,7 +226,7 @@ export function useNotes() {
       heartCount: 0,
       updatedAt: serverTimestamp(),
       sermonDate: Timestamp.fromDate(note.sermonDate)
-    }, { merge: true }));
+    }, { merge: true }), true);
 
     return ref;
   }, [user, trackNoteWrite]);
@@ -403,100 +395,107 @@ function writeStoredDisplayName(uid: string, value: string): void {
   }
 }
 
+interface SharedProfileState { uid: string | null; profile: UserProfile | null; loading: boolean; localAdvanced: boolean | null; localDisplayName: string | null }
+const EMPTY_PROFILE_STATE: SharedProfileState = { uid: null, profile: null, loading: false, localAdvanced: null, localDisplayName: null };
+let sharedProfileState: SharedProfileState = EMPTY_PROFILE_STATE, activeProfileUid: string | null = null, profileSubscriberCount = 0;
+let profileUnsubscribe: (() => void) | null = null, profileRecoveryUnsub: (() => void) | null = null;
+const profileStoreListeners = new Set<() => void>();
+const notifyProfileStore = () => profileStoreListeners.forEach((fn) => fn());
+
+function attachSharedProfileListener(uid: string): void {
+  if (profileUnsubscribe) { profileUnsubscribe(); profileUnsubscribe = null; }
+  profileUnsubscribe = onSnapshot(doc(db, 'userProfiles', uid), (snap) => {
+    if (activeProfileUid !== uid) return;
+    if (snap.exists()) {
+      const data = snap.data() as UserProfile;
+      if (typeof data.advancedViews === 'boolean') writeStoredAdvancedViews(uid, data.advancedViews);
+      if (data.displayName?.trim()) writeStoredDisplayName(uid, data.displayName);
+      sharedProfileState = { uid, profile: data, loading: false, localAdvanced: typeof data.advancedViews === 'boolean' ? data.advancedViews : sharedProfileState.localAdvanced, localDisplayName: data.displayName?.trim() || sharedProfileState.localDisplayName };
+    } else {
+      sharedProfileState = { ...sharedProfileState, uid, profile: null, loading: false };
+    }
+    notifyProfileStore();
+  }, (err) => {
+    console.error('Error fetching userProfile:', err);
+    if (activeProfileUid !== uid) return;
+    profileUnsubscribe = null;
+    sharedProfileState = { ...sharedProfileState, uid, loading: false };
+    notifyProfileStore();
+  });
+}
+
+function teardownSharedProfile(): void {
+  if (profileUnsubscribe) { profileUnsubscribe(); profileUnsubscribe = null; }
+  if (profileRecoveryUnsub) { profileRecoveryUnsub(); profileRecoveryUnsub = null; }
+  activeProfileUid = null; profileSubscriberCount = 0; sharedProfileState = EMPTY_PROFILE_STATE;
+}
+
+function retainSharedProfile(uid: string): () => void {
+  if (activeProfileUid !== uid) {
+    teardownSharedProfile();
+    activeProfileUid = uid;
+    sharedProfileState = { uid, profile: null, loading: true, localAdvanced: readStoredAdvancedViews(uid), localDisplayName: readStoredDisplayName(uid) };
+    notifyProfileStore();
+  }
+  profileSubscriberCount += 1;
+  if (!profileRecoveryUnsub && typeof registerFirestoreRecoveryListener === 'function') {
+    profileRecoveryUnsub = registerFirestoreRecoveryListener(() => { if (activeProfileUid === uid && profileSubscriberCount > 0) attachSharedProfileListener(uid); });
+  }
+  if (!profileUnsubscribe) attachSharedProfileListener(uid);
+  return () => { if (activeProfileUid === uid) { profileSubscriberCount = Math.max(0, profileSubscriberCount - 1); if (profileSubscriberCount === 0) teardownSharedProfile(); } };
+}
+
 export function useUserProfile() {
   const { user } = useAuth();
-  const [profileState, setProfileState] = useState<{
-    uid: string | null;
-    profile: UserProfile | null;
-    loading: boolean;
-  }>({ uid: user?.uid ?? null, profile: null, loading: Boolean(user) });
-  const [localAdvancedState, setLocalAdvancedState] = useState<{
-    uid: string | null;
-    value: boolean | null;
-  }>(() => ({
-    uid: user?.uid ?? null,
-    value: user ? readStoredAdvancedViews(user.uid) : null,
-  }));
-  const [localDisplayNameState, setLocalDisplayNameState] = useState<{
-    uid: string | null;
-    value: string | null;
-  }>(() => ({
-    uid: user?.uid ?? null,
-    value: user ? readStoredDisplayName(user.uid) : null,
-  }));
+  const snapshot = useSyncExternalStore(
+    (cb) => { profileStoreListeners.add(cb); return () => profileStoreListeners.delete(cb); },
+    () => sharedProfileState,
+    () => sharedProfileState,
+  );
 
   useEffect(() => {
-    if (!user) return;
-
-    const uid = user.uid;
-    const ref = doc(db, 'userProfiles', uid);
-    const unsubscribe = onSnapshot(
-      ref,
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as UserProfile;
-          setProfileState({ uid, profile: data, loading: false });
-          if (typeof data.advancedViews === 'boolean') {
-            writeStoredAdvancedViews(uid, data.advancedViews);
-            setLocalAdvancedState({ uid, value: data.advancedViews });
-          }
-          if (data.displayName?.trim()) {
-            writeStoredDisplayName(uid, data.displayName);
-            setLocalDisplayNameState({ uid, value: data.displayName.trim() });
-          }
-        } else {
-          setProfileState({ uid, profile: null, loading: false });
-        }
-      },
-      (err) => {
-        console.error('Error fetching userProfile:', err);
-        setProfileState({ uid, profile: null, loading: false });
-      },
-    );
-
-    return unsubscribe;
+    if (!user) {
+      teardownSharedProfile();
+      notifyProfileStore();
+      return;
+    }
+    return retainSharedProfile(user.uid);
   }, [user]);
 
-  const profile = user && profileState.uid === user.uid ? profileState.profile : null;
-  const loading = Boolean(user) && (profileState.uid !== user?.uid || profileState.loading);
-  const localAdvancedOverride =
-    user && localAdvancedState.uid === user.uid
-      ? localAdvancedState.value
-      : user
-        ? readStoredAdvancedViews(user.uid)
-        : null;
-  const cachedDisplayName =
-    user && localDisplayNameState.uid === user.uid
-      ? localDisplayNameState.value
-      : user
-        ? readStoredDisplayName(user.uid)
-        : null;
+  const profile = user && snapshot.uid === user.uid ? snapshot.profile : null;
+  const loading = Boolean(user) && (snapshot.uid !== user?.uid || snapshot.loading);
+  const localAdvancedOverride = user && snapshot.uid === user.uid ? snapshot.localAdvanced : user ? readStoredAdvancedViews(user.uid) : null;
+  const cachedDisplayName = user && snapshot.uid === user.uid ? snapshot.localDisplayName : user ? readStoredDisplayName(user.uid) : null;
 
   const updateUserProfile = useCallback(
     async (updates: Partial<Omit<UserProfile, 'userId'>>) => {
       if (!user) throw new Error('Must be logged in');
       const ref = doc(db, 'userProfiles', user.uid);
-      if (typeof updates.advancedViews === 'boolean') {
-        writeStoredAdvancedViews(user.uid, updates.advancedViews);
-        setLocalAdvancedState({ uid: user.uid, value: updates.advancedViews });
-      }
-      if (typeof updates.displayName === 'string' && updates.displayName.trim()) {
-        writeStoredDisplayName(user.uid, updates.displayName);
-        setLocalDisplayNameState({ uid: user.uid, value: updates.displayName.trim() });
-      }
+      if (typeof updates.advancedViews === 'boolean') writeStoredAdvancedViews(user.uid, updates.advancedViews);
+      if (typeof updates.displayName === 'string' && updates.displayName.trim()) writeStoredDisplayName(user.uid, updates.displayName);
 
-      const payload: Record<string, unknown> = {
-        userId: user.uid,
-        ...updates,
-      };
+      const payload: Record<string, unknown> = { userId: user.uid, ...updates };
       if (!profile) {
         payload.knownPreachers = updates.knownPreachers ?? [];
         payload.knownTags = updates.knownTags ?? [];
         payload.displayName = updates.displayName ?? resolveDisplayName(user, null);
         payload.themePreference = updates.themePreference ?? 'auto';
       }
-
+      if (activeProfileUid === user.uid) {
+        const mergedProfile = { ...(sharedProfileState.profile ?? {}), ...payload } as UserProfile;
+        sharedProfileState = {
+          uid: user.uid,
+          profile: mergedProfile,
+          loading: false,
+          localAdvanced: typeof updates.advancedViews === 'boolean' ? updates.advancedViews : sharedProfileState.localAdvanced,
+          localDisplayName: typeof updates.displayName === 'string' && updates.displayName.trim() ? updates.displayName.trim() : sharedProfileState.localDisplayName,
+        };
+        notifyProfileStore();
+      }
       await setDoc(ref, payload, { merge: true });
+      if (activeProfileUid === user.uid && profileSubscriberCount > 0 && !profileUnsubscribe) {
+        attachSharedProfileListener(user.uid);
+      }
     },
     [user, profile],
   );

@@ -4,6 +4,7 @@ import { db } from './firebase';
 import { getNoteSyncStatus } from './noteSyncStatus';
 
 const FLUSH_COOLDOWN_MS = 10_000;
+const LONG_HIDE_MS = 5 * 60_000;
 export const MANUAL_RECONNECT_STORAGE_KEY = 'sanctuary_manual_reconnect';
 
 export interface FirestoreNetworkUiState {
@@ -28,12 +29,16 @@ let appliedState: 'enabled' | 'disabled' = 'enabled';
 let coldStartSynced = false;
 let inFlight: Promise<void> | null = null;
 let lastFlushAt = 0;
+let hiddenAt = 0;
 let uiState: FirestoreNetworkUiState = {
   manualReconnect: readManualReconnect(),
   paused: false,
   stillOfflineNotice: false,
 };
 const uiListeners = new Set<() => void>();
+const recoveryListeners = new Set<() => void>();
+export const registerFirestoreRecoveryListener = (cb: () => void): (() => void) => { recoveryListeners.add(cb); return () => recoveryListeners.delete(cb); };
+const notifyRecoveryListeners = () => recoveryListeners.forEach((cb) => cb());
 
 function emitUiState(next: Partial<FirestoreNetworkUiState>): void {
   const manualReconnect = next.manualReconnect ?? uiState.manualReconnect;
@@ -77,13 +82,14 @@ function disableOnce(): Promise<void> {
   });
 }
 
-function enableAndFlush(): Promise<void> {
+function enableAndFlush(notifyRecovery = true): Promise<void> {
   appliedState = 'enabled';
   lastFlushAt = Date.now();
   emitUiState({ paused: false, stillOfflineNotice: false });
   return runTransition(async () => {
     try {
       await enableNetwork(db);
+      if (notifyRecovery) notifyRecoveryListeners();
       if (typeof waitForPendingWrites === 'function') void Promise.resolve(waitForPendingWrites(db)).catch(() => {});
     } catch (err) { console.error('Firestore enableNetwork failed:', err); }
   });
@@ -96,7 +102,7 @@ export function syncFirestoreNetwork(reason: 'init' | 'offline' | 'online' | 're
   }
   if (reason === 'init' && !coldStartSynced) {
     coldStartSynced = true;
-    return enableAndFlush();
+    return enableAndFlush(false);
   }
   if (uiState.manualReconnect && appliedState === 'disabled') {
     emitUiState({ paused: true, stillOfflineNotice: false });
@@ -108,7 +114,7 @@ export function syncFirestoreNetwork(reason: 'init' | 'offline' | 'online' | 're
     ((reason === 'online' || reason === 'resume' || reason === 'init') &&
       getNoteSyncStatus().hasPendingWrites &&
       Date.now() - lastFlushAt >= FLUSH_COOLDOWN_MS);
-  return wasDisabled || shouldFlush ? enableAndFlush() : Promise.resolve();
+  return wasDisabled || shouldFlush ? enableAndFlush(wasDisabled) : Promise.resolve();
 }
 
 export function manualSyncNow(): Promise<void> {
@@ -116,7 +122,7 @@ export function manualSyncNow(): Promise<void> {
     emitUiState({ paused: true, stillOfflineNotice: true });
     return disableOnce();
   }
-  return enableAndFlush();
+  return enableAndFlush(true);
 }
 
 export function initFirestoreNetworkLifecycle(): () => void {
@@ -124,7 +130,13 @@ export function initFirestoreNetworkLifecycle(): () => void {
   emitUiState({ manualReconnect: readManualReconnect() });
   const onOffline = () => { void syncFirestoreNetwork('offline'); };
   const onOnline = () => { void syncFirestoreNetwork('online'); };
-  const onResume = () => { if (typeof document === 'undefined' || document.visibilityState === 'visible') void syncFirestoreNetwork('resume'); };
+  const onResume = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    const wasLongHide = hiddenAt > 0 && Date.now() - hiddenAt >= LONG_HIDE_MS;
+    hiddenAt = 0;
+    if (wasLongHide && isBrowserOnline() && appliedState === 'enabled' && !uiState.paused) notifyRecoveryListeners();
+    void syncFirestoreNetwork('resume');
+  };
   void syncFirestoreNetwork('init');
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
@@ -143,6 +155,7 @@ export function resetFirestoreNetworkForTests(): void {
   coldStartSynced = false;
   inFlight = null;
   lastFlushAt = 0;
+  hiddenAt = 0;
   uiState = { manualReconnect: readManualReconnect(), paused: false, stillOfflineNotice: false };
   uiListeners.forEach((fn) => fn());
 }
