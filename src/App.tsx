@@ -65,7 +65,7 @@ function AppContent() {
   const initialLink = parseDeepLink(window.location.pathname, window.location.search);
 
   const [activeTab, setActiveTab] = useState<string>(
-    () => initialLink.tab || (user ? 'plan' : 'community'),
+    () => initialLink.tab || 'plan',
   );
   const [deepLinkDateIso, setDeepLinkDateIso] = useState<string | null>(initialLink.planDateIso);
   const [deepLinkDay, setDeepLinkDay] = useState<number | null>(initialLink.planDay);
@@ -128,7 +128,7 @@ function AppContent() {
   useEffect(() => {
     const onPopState = () => {
       const parsed = parseDeepLink(window.location.pathname, window.location.search);
-      const nextTab = parsed.tab || (user ? 'plan' : 'community');
+      const nextTab = parsed.tab || 'plan';
       setActiveTab(nextTab);
       setDeepLinkDateIso(parsed.planDateIso);
       setDeepLinkDay(parsed.planDay);
@@ -146,7 +146,7 @@ function AppContent() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [user]);
+  }, []);
 
   const handleSaveBiblePrefs = (val: string) => {
     const normalized = normalizeBibleVersion(val);

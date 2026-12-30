@@ -90,15 +90,24 @@ describe('CommunityFeed', () => {
     });
   });
 
-  it('shows sign-in gate with zero note content when signed out', () => {
+  it('shows sign-in gate with invite-code mention and zero note content when signed out', async () => {
+    const user = userEvent.setup();
     useAuthMock.mockReturnValue({ user: null, loading: false });
     const onRequestSignIn = vi.fn();
     render(<CommunityFeed onRequestSignIn={onRequestSignIn} />);
 
     expect(screen.getByTestId('community-signin-gate')).toBeInTheDocument();
     expect(screen.getByText(/Community is for Group Members/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /New here\? You'll need the church invite code to register — ask Andre or your group leader\./i,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Sermon on the Mount')).not.toBeInTheDocument();
     expect(screen.queryByText('Day 1 — Genesis 1 · Matthew 1')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Sign In/i }));
+    expect(onRequestSignIn).toHaveBeenCalledTimes(1);
   });
 
   it('renders spinner while loading', () => {

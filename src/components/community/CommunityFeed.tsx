@@ -143,6 +143,9 @@ export function CommunityFeed({ onGoToToday, onRequestSignIn }: CommunityFeedPro
           <p className="text-sm text-muted-foreground leading-relaxed">
             Shared notes and reflections are private to our church group. Sign in to view and share with the group.
           </p>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            New here? You&apos;ll need the church invite code to register — ask Andre or your group leader.
+          </p>
           {onRequestSignIn && (
             <button
               type="button"

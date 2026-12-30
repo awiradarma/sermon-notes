@@ -56,6 +56,12 @@ vi.mock('./lib/hooks', () => ({
     ],
     loading: false,
     removeNote: authState.removeNote,
+    updateNote: vi.fn().mockResolvedValue(undefined),
+  }),
+  usePublicNotes: () => ({
+    publicNotes: [],
+    loading: false,
+    likeNote: vi.fn().mockResolvedValue(undefined),
   }),
   usePlanProgress: () => ({
     progress: null,
@@ -129,9 +135,6 @@ vi.mock('./components/library/InsightsView', () => ({
       <button onClick={onExploreCanon}>Go Canon</button>
     </div>
   ),
-}));
-vi.mock('./components/community/CommunityFeed', () => ({
-  CommunityFeed: () => <div data-testid="community-view">Community</div>,
 }));
 vi.mock('./components/graph/GraphView', () => ({
   GraphView: ({
@@ -215,11 +218,12 @@ describe('App', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('defaults signed-out visitors to Community, gates protected tabs, and allows public Today & Explore via More', async () => {
+  it('defaults signed-out visitors on / to Today (PlanView), gates protected tabs and Community, and allows public Explore via More', async () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(screen.getByTestId('community-view')).toBeInTheDocument();
+    expect(screen.getByTestId('plan-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('community-signin-gate')).not.toBeInTheDocument();
 
     const desktopNav = screen.getByRole('navigation', { name: 'Primary navigation' });
     await user.click(within(desktopNav).getByRole('button', { name: 'Notes' }));
@@ -227,6 +231,13 @@ describe('App', () => {
 
     await user.click(within(desktopNav).getByRole('button', { name: 'New note' }));
     expect(screen.getByTestId('login-screen')).toBeInTheDocument();
+
+    // Tapping Community signed out shows the Community gate with invite-code mention
+    await user.click(within(desktopNav).getByRole('button', { name: 'Community' }));
+    expect(screen.getByTestId('community-signin-gate')).toBeInTheDocument();
+    expect(
+      screen.getByText(/New here\? You'll need the church invite code to register — ask Andre or your group leader\./i),
+    ).toBeInTheDocument();
 
     // Today works publicly
     await user.click(within(desktopNav).getByRole('button', { name: 'Today' }));
@@ -237,6 +248,35 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: /Explore/i }));
     expect(screen.getByTestId('graph-view')).toHaveAttribute('data-public', 'true');
     expect(screen.getByTestId('graph-view')).toHaveAttribute('data-advanced', 'false');
+  });
+
+  it('opens /community deep link to the Community gate with invite copy when signed out, and popstate to / returns to Today', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/community');
+    renderApp();
+
+    expect(screen.getByTestId('community-signin-gate')).toBeInTheDocument();
+    expect(screen.getByText(/Community is for Group Members/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/New here\? You'll need the church invite code to register — ask Andre or your group leader\./i),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('plan-view')).not.toBeInTheDocument();
+
+    // Browser Back / popstate to / signed out lands on Today (PlanView), not Community gate
+    act(() => {
+      window.history.replaceState(null, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(screen.getByTestId('plan-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('community-signin-gate')).not.toBeInTheDocument();
+
+    // Deep link to /community -> Sign In button opens LoginScreen
+    act(() => {
+      window.history.replaceState(null, '', '/community');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await user.click(screen.getByRole('button', { name: /Sign In/i }));
+    expect(screen.getByTestId('login-screen')).toBeInTheDocument();
   });
 
   it('opens /plan/2027-01-01 deep link directly for signed-out visitors', () => {

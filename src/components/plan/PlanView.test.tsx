@@ -246,6 +246,13 @@ describe('PlanView (Today tab)', () => {
     );
 
     expect(screen.getByText(/Follow along with the Two-Year Bible Reading Plan/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Sign in to check off daily readings, track your streak, and write private or community reflections\. New here\? Registration needs the church invite code — ask Andre or your group leader\./i,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(onRequestSignIn).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Genesis 1')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Overview/i }));

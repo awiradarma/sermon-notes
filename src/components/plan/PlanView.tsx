@@ -463,7 +463,7 @@ export function PlanView({
                 Follow along with the Two-Year Bible Reading Plan
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Sign in to check off daily readings, track your streak, and write private or community reflections.
+                Sign in to check off daily readings, track your streak, and write private or community reflections. New here? Registration needs the church invite code — ask Andre or your group leader.
               </p>
             </div>
             <button
